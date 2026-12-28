@@ -105,7 +105,7 @@ fn u_grid(u_max: f64) -> Vec<f64> {
     (0..NU_GRID).map(|i| 1.0 + (u_max - 1.0) * (i as f64 / (NU_GRID - 1) as f64).powi(2)).collect()
 }
 
-fn lagrange4(x: &[f64], v: f64) -> (usize, [f64; 4]) {
+pub fn lagrange4(x: &[f64], v: f64) -> (usize, [f64; 4]) {
     let k = x.partition_point(|a| *a <= v).saturating_sub(1);
     let i = k.saturating_sub(1).min(x.len() - 4);
     let mut w = [1.0; 4];
@@ -213,7 +213,7 @@ impl ThermalStar {
 
 /// pre / (exp(x s) - 1) for a block, vectorised.
 #[inline]
-fn planck_block(x: &[f64], pre: &[f64], s: f64, out: &mut [f64]) {
+pub fn planck_block(x: &[f64], pre: &[f64], s: f64, out: &mut [f64]) {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
         // SAFETY: the features were just detected.

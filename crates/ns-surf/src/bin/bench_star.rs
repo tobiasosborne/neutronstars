@@ -10,7 +10,7 @@ fn main() {
     let nu: Vec<f64> = (0..340).map(|i| kev_to_hz(0.001 * 2000f64.powf(i as f64 / 339.0))).collect();
     let map = MapKind::FluxTube { depth: 0.003, chi: 0.003 };
     let mut out = vec![0.0; L_EVEN * nu.len()];
-    let mut time = |name: &str, f: &mut dyn FnMut(usize)| {
+    let time = |name: &str, f: &mut dyn FnMut(usize)| {
         let mut best = f64::INFINITY;
         for _ in 0..7 {
             let t = Instant::now();

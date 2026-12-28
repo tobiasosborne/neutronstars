@@ -7,9 +7,12 @@ pub mod engine;
 pub mod fits;
 pub mod infer;
 pub mod ism;
+pub mod joint;
+pub mod kernel;
 pub mod lens;
 pub mod quad;
 pub mod star;
+pub mod surfaces;
 pub mod tmap;
 pub mod xray;
 

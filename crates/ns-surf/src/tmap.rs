@@ -38,6 +38,10 @@ pub enum MapKind {
     Slab { chi: f64 },
     /// Two-dimensional flux-tube conduction, `depth` = L_eff/R.
     FluxTube { depth: f64, chi: f64 },
+    /// Phenomenological: two polar caps with |cos theta_B| > edge at T_pole, the
+    /// rest at `cold` T_pole, smoothed over 0.05 in the cosine. Not derived
+    /// from heat transport; it asks what the data want.
+    Caps { edge: f64, cold: f64 },
 }
 
 /// f(theta_B) of the flux-tube map; `c` = |cos theta_B|.
@@ -63,6 +67,10 @@ impl MapKind {
         let c = c.abs();
         match *self {
             MapKind::Uniform => 1.0,
+            MapKind::Caps { edge, cold } => {
+                let step = |x: f64| 1.0 / (1.0 + (-(x - edge) / 0.05).exp());
+                cold + (1.0 - cold) * step(c) / step(1.0)
+            }
             MapKind::Slab { chi } => {
                 let (cos2, sin2) = incl2(c, a_dip);
                 (cos2 + chi * sin2).sqrt().sqrt()
