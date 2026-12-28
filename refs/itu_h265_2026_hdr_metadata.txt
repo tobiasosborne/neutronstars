@@ -1,0 +1,307 @@
+   values of n_frames[ i ] equal to 0 and 1 when counting (e.g., counting n_frames[ i ] from 0 to 29, then incrementing
+   seconds_value[ i ] and counting n_frames[ i ] from 0 to 29, etc., until the seconds_value[ i ] is zero and minutes_value[ i ] is not an
+   integer multiple of ten, then counting n_frames[ i ] from 2 to 29, then incrementing seconds_value[ i ] and counting n_frames[ i ]
+   from 0 to 29, etc.). This counting method is well known in the industry and is often referred to as "NTSC drop-frame" counting.
+
+When vps_timing_info_present_flag is equal to 1, counting_type[ i ] is equal to 5 or 6 and cnt_dropped_flag[ i ] is equal
+to 1, n_frames[ i ] shall not be equal to 1 plus the value of n_frames[ i ] for the previous set of clock timestamp syntax
+elements in output order (when present) modulo MaxFPS unless discontinuity_flag[ i ] is equal to 1.
+   NOTE 8 – When counting_type[ i ] is equal to 5 or 6, the need for increasingly large magnitudes of tOffset in Equation D-26 when
+   using fixed non-integer frame rates can be avoided by occasionally skipping over some values of n_frames[ i ] when counting. The
+   specific values of n_frames[ i ] that are skipped are not specified when counting_type[ i ] is equal to 5 or 6.
+
+seconds_flag[ i ] equal to 1 specifies that seconds_value[ i ] and minutes_flag[ i ] are present when
+full_timestamp_flag[ i ] is equal to 0. seconds_flag[ i ] equal to 0 specifies that seconds_value[ i ] and minutes_flag[ i ]
+are not present.
+seconds_value[ i ] specifies the value of sS used to compute clockTimestamp[ i ]. The value of seconds_value[ i ] shall
+be in the range of 0 to 59, inclusive. When seconds_value[ i ] is not present, its value is inferred to be equal to the value
+of seconds_value[ i ] for the previous set of clock timestamp syntax elements in decoding order, and it is required that
+such a previous seconds_value[ i ] shall have been present.
+minutes_flag[ i ] equal to 1 specifies that minutes_value[ i ] and hours_flag[ i ] are present when full_timestamp_flag[ i ]
+is equal to 0 and seconds_flag[ i ] is equal to 1. minutes_flag[ i ] equal to 0 specifies that minutes_value[ i ] and
+hours_flag[ i ] are not present.
+minutes_value[ i ] specifies the value of mM used to compute clockTimestamp[ i ]. The value of minutes_value[ i ] shall
+be in the range of 0 to 59, inclusive. When minutes_value[ i ] is not present, its value is inferred to be equal to the value
+of minutes_value[ i ] for the previous set of clock timestamp syntax elements in decoding order, and it is required that
+such a previous minutes_value[ i ] shall have been present.
+hours_flag[ i ] equal to 1 specifies that hours_value[ i ] is present when full_timestamp_flag[ i ] is equal to 0 and
+seconds_flag[ i ] is equal to 1 and minutes_flag[ i ] is equal to 1.
+hours_value[ i ] specifies the value of hH used to compute clockTimestamp[ i ]. The value of hours_value[ i ] shall be in
+the range of 0 to 23, inclusive. When hours_value[ i ] is not present, its value is inferred to be equal to the value of
+hours_value[ i ] for the previous set of clock timestamp syntax elements in decoding order, and it is required that such a
+previous hours_value[ i ] shall have been present.
+time_offset_length[ i ] greater than 0 specifies the length in bits of the time_offset_value[ i ] syntax element.
+time_offset_length[ i ] equal to 0 specifies that the time_offset_value[ i ] syntax element is not present. When
+counting_type[ i ] is equal to 0, time_offset_length[ i ] shall be equal to 0.
+   NOTE 9 – time_offset_length[ i ] is expected to be the same for all values of i for all pictures in the CVS.
+
+time_offset_value[ i ] specifies the value of tOffset used to compute clockTimestamp[ i ]. The number of bits used to
+represent time_offset_value[ i ] is equal to time_offset_length[ i ]. When time_offset_value[ i ] is not present, its value is
+inferred to be equal to 0.
+
+D.3.28     Mastering display colour volume SEI message semantics
+This SEI message identifies the colour volume (the colour primaries, white point, and luminance range) of a display
+considered to be the mastering display for the associated video content – e.g., the colour volume of a display that was
+used for viewing while authoring the video content. The described mastering display is a three-colour additive display
+system that has been configured to use the indicated mastering colour volume.
+This SEI message does not identify the measurement methodologies and procedures used for determining the indicated
+values or provide any description of the mastering environment. It also does not provide information on colour
+transformations that would be appropriate to preserve creative intent on displays with colour volumes different from that
+of the described mastering display.
+The information conveyed in this SEI message is intended to be adequate for purposes corresponding to the use of SMPTE
+ST 2086 (2018).
+When a mastering display colour volume SEI message is present for any picture of a CLVS of a particular layer, a
+mastering display colour volume SEI message shall be present for the first picture of the CLVS. The mastering display
+colour volume SEI message persists for the current layer in decoding order from the current picture until the end of the
+CLVS. All mastering display colour volume SEI messages that apply to the same CLVS shall have the same content.
+display_primaries_x[ c ], when in the range of 5 to 37 000, inclusive, specifies the normalized x chromaticity coordinate
+of the colour primary component c of the mastering display, according to the CIE 1931 definition of x as specified in
+
+
+368         Rec. ITU-T H.265 (V11) (01/2026)
+ISO/CIE 11664-1 (see also ISO/CIE 11664-3 and CIE 15), in increments of 0.00002. When display_primaries_x[ c ] is
+not in the range of 5 to 37 000, inclusive, the normalized x chromaticity coordinate of the colour primary component c of
+the mastering display is unknown or unspecified or specified by other means not specified in this Specification.
+display_primaries_y[ c ], when in the range of 5 to 42 000, inclusive, specifies the normalized y chromaticity coordinate
+of the colour primary component c of the mastering display, according to the CIE 1931 definition of y as specified in
+ISO/CIE 11664-1 (see also ISO/CIE 11664-3 and CIE 15), in increments of 0.00002. When display_primaries_y[ c ] is
+not in the range of 5 to 42 000, inclusive, the normalized y chromaticity coordinate of the colour primary component c of
+the mastering display is unknown or unspecified or specified by other means not specified in this Specification.
+For describing mastering displays that use red, green, and blue colour primaries, it is suggested that index value c equal
+to 0 should correspond to the green primary, c equal to 1 should correspond to the blue primary, and c equal to 2 should
+correspond to the red colour primary (see also Annex E and Table E.3).
+white_point_x, when in the range of 5 to 37 000, inclusive, specifies the normalized x chromaticity coordinate of the
+white point of the mastering display, according to the CIE 1931 definition of x as specified in ISO/CIE 11664-1 (see also
+ISO/CIE 11664-3 and CIE 15), in normalized increments of 0.00002. When white_point_x is not in the range of 5 to
+37 000, inclusive, the normalized x chromaticity coordinate of the white point of the mastering display is indicated to be
+unknown or unspecified or specified by other means not specified in this Specification.
+white_point_y, when in the range of 5 to 42 000, inclusive, specifies the normalized y chromaticity coordinate of the
+white point of the mastering display, according to the CIE 1931 definition of y as specified in ISO/CIE 11664-1 (see also
+ISO/CIE 11664-3 and CIE 15), in normalized increments of 0.00002. When white_point_y is not in the range of 5 to
+42 000, inclusive, the normalized y chromaticity coordinate of the white point of the mastering display is indicated to be
+unknown or unspecified or specified by other means not specified in this Specification.
+   NOTE 1 – SMPTE ST 2086 (2018) specifies that the normalized x and y chromaticity coordinate values for the mastering display
+   colour primaries and white point are to be represented with four decimal places. This would correspond with using values of the
+   syntax elements display_primaries_x[ c ], display_primaries_y[ c ], white_point_x, and white_point_y, as defined in this
+   Specification, that are multiples of 5.
+   NOTE 2 – An example of the use of values outside the range for which semantics are specified in this Specification is that
+   ANSI/CTA 861-G (2016) uses normalized (x, y) chromaticity coordinate values of (0,0) for the white point to indicate that the
+   white point chromaticity is unknown.
+
+max_display_mastering_luminance, when in the range of 50 000 to 100 000 000, specifies the nominal maximum
+display luminance of the mastering display in units of 0.0001 candelas per square metre. When
+max_display_mastering_luminance is not in the range of 50 000 to 100 000 000, the nominal maximum display
+luminance of the mastering display is indicated to be unknown or unspecified or specified by other means not specified
+in this Specification.
+   NOTE 3 – SMPTE ST 2086 (2018) specifies that the nominal maximum display luminance of the mastering display is to be
+   specified as a multiple of 1 candela per square meter. This would correspond with using values of the syntax element
+   max_display_mastering_luminance, as defined in this Specification, that are a multiple of 10 000.
+   NOTE 4 – An example of the use of values outside the range for which semantics are specified in this Specification is that
+   ANSI/CTA 861-G (2016) uses the value 0 for the nominal maximum display luminance of the mastering display to indicate that
+   the nominal maximum display luminance of the mastering display is unknown.
+
+min_display_mastering_luminance, when in the range of 1 to 50 000, specifies the nominal minimum display
+luminance of the mastering display in units of 0.0001 candelas per square metre. When
+min_display_mastering_luminance is not in the range of 1 to 50 000, the nominal minimum display luminance of the
+mastering display is unknown or unspecified or specified by other means not specified in this Specification. When
+max_display_mastering_luminance is equal to 50 000, min_display_mastering_luminance shall not be equal to 50 000.
+   NOTE 5 – SMPTE ST 2086 (2018) specifies that the nominal minimum display luminance of the mastering display is to be
+   specified as a multiple of 0.0001 candelas per square metre, which corresponds to the semantics specified in this Specification.
+   NOTE 6 – An example of the use of values outside the range for which semantics are specified in this Specification is that
+   ANSI/CTA 861-G (2016) uses the value 0 for the nominal minimum display luminance of the mastering display to indicate that
+   the nominal minimum display luminance of the mastering display is unknown.
+   NOTE 7 – Another example of the potential use of values outside the range for which semantics are specified in this Specification
+   is that SMPTE ST 2086 (2018) indicates that values outside the specified range can be used to indicate that the black level and
+   contrast of the mastering display have been adjusted using picture line-up generation equipment (PLUGE).
+
+At the minimum luminance, the mastering display is considered to have the same nominal chromaticity as the white point.
+
+D.3.29    Segmented rectangular frame packing arrangement SEI message semantics
+This SEI message informs the decoder that the output cropped decoded picture contains samples of multiple distinct
+spatially packed constituent frames that are packed into one frame using a rectangular region frame packing arrangement.
+This information can be used by the decoder to appropriately rearrange the samples and process the samples of the
+constituent frames appropriately for display or other purposes (which are outside the scope of this Specification).
+
+                                                                                Rec. ITU-T H.265 (V11) (01/2026)               369
+where matrixInput[ c ] is the input sample value of the c-th colour component and matrixOutput[ c ] is the output sample
+value of the c-th colour component.
+post_lut_num_val_minus1[ c ] has the same semantics as pre_lut_num_val_minus1[ c ], with "pre" replaced by "post",
+except that the default end points of the input values are 0 and 2 colour_remap_output_bit_depth − 1 for the c-th colour component.
+The value of post_lut_num_val_minus1[ c ] shall be in the range of 0 to 32, inclusive.
+post_lut_coded_value[ c ][ i ] has the same semantics as pre_lut_coded_value[ c ][ i ], with "pre" replaced by "post",
+except      that  the     number       of    bits   used     to    represent     post_lut_coded_value[ c ][ i ]     is
+( ( colour_remap_output_bit_depth + 7 ) >> 3 ) << 3.
+post_lut_target_value[ c ][ i ] has the same semantics as pre_lut_target_value[ c ][ i ], with "pre" replaced by "post"
+except that colour_remap_input_bit_depth is replaced by colour_remap_output_bit_depth in the semantics.
+
+D.3.34     Deinterlaced field identification SEI message semantics
+The deinterlaced picture information SEI message indicates that the current picture represents a frame that was
+interpolated via a deinterlacing process prior to encoding, and indicates the field parity of the associated source field prior
+to the deinterlacing process. When a progressive-to-interlace conversion process is applied to the decoded picture prior
+to display, it is recommended that the field of the decoded frame with the indicated field parity should be used.
+When the value of field_seq_flag of any active SPS for any picture in the current access unit is equal to 1, the deinterlaced
+field identification SEI message shall not be present.
+deinterlaced_picture_source_parity_flag equal to 0 indicates that the current picture was deinterlaced using a top field
+picture as the associated source field. deinterlaced_picture_source_parity_flag equal to 1 indicates that the current picture
+was deinterlaced using a bottom field picture as the associated source field.
+
+D.3.35 Content light level information SEI message semantics
+This SEI message identifies upper bounds for the nominal target brightness light level of the pictures of the CLVS.
+The information conveyed in this SEI message is intended to be adequate for purposes corresponding to the use of the
+Consumer Electronics Association 861.3 specification.
+The semantics of the content light level information SEI message are defined in relation to the values of samples in a
+4:4:4 representation of red, green, and blue colour primary intensities in the linear light domain for the pictures of the
+CLVS, in units of candelas per square metre. However, this SEI message does not, by itself, identify a conversion process
+for converting the sample values of a decoded picture to the samples in a 4:4:4 representation of red, green, and blue
+colour primary intensities in the linear light domain for the picture.
+   NOTE 1 – Other syntax elements, such as colour_primaries, transfer_characteristics, matrix_coeffs, and the chroma resampling
+   filter hint SEI message, when present, can assist in the identification of such a conversion process.
+
+Given the red, green, and blue colour primary intensities in the linear light domain for the location of a luma sample in a
+corresponding 4:4:4 representation, denoted as E R, EG, and EB, the maximum component intensity is defined as E Max =
+Max( ER, Max( EG, EB ) ). The light level corresponding to the stimulus is then defined as the CIE 1931 luminance
+corresponding to equal amplitudes of EMax for all three colour primary intensities for red, green, and blue (with appropriate
+scaling to reflect the nominal luminance level associated with peak white – e.g., ordinarily scaling to associate peak white
+with 10 000 candelas per square metre when transfer_characteristics is equal to 16).
+   NOTE 2 – Since the maximum value EMax is used in this definition at each sample location, rather than a direct conversion from
+   ER, EG, and EB to the corresponding CIE 1931 luminance, the CIE 1931 luminance at a location can in some cases be less than the
+   indicated light level. This situation would occur, for example, when ER and EG are very small and EB is large, in which case the
+   indicated light level would be much larger than the true CIE 1931 luminance associated with the ( E R, EG, EB ) triplet.
+
+All content light level information SEI messages that apply to the same CLVS shall have the same content.
+max_content_light_level, when not equal to 0, indicates an upper bound on the maximum light level among all individual
+samples in a 4:4:4 representation of red, green, and blue colour primary intensities (in the linear light domain) for the
+pictures of the CLVS, in units of candelas per square metre. When equal to 0, no such upper bound is indicated by
+max_content_light_level.
+max_pic_average_light_level, when not equal to 0, indicates an upper bound on the maximum average light level among
+the samples in a 4:4:4 representation of red, green, and blue colour primary intensities (in the linear light domain) for any
+individual picture of the CLVS, in units of candelas per square metre. When equal to 0, no such upper bound is indicated
+by max_pic_average_light_level.
+   NOTE 3 – When the visually relevant region does not correspond to the entire cropped decoded picture, such as for "letterbox"
+   encoding of video content with a wide picture aspect ratio within a taller cropped decoded picture, the indicated average is expected
+   to be performed only within the visually relevant region.
+
+
+
+                                                                                  Rec. ITU-T H.265 (V11) (01/2026)                 389
+       Table E.4 – Transfer characteristics interpretation using the transfer_characteristics syntax element
+
+Value                                  Transfer characteristic                                        Informative remark
+  5       Assumed display gamma 2.8                                                           Rec. ITU-R BT.470-6 System B, G
+                                                                                              (historical)
+                                                                                              Rec. ITU-R BT.1700-0 625 PAL and
+                                                                                              625 SECAM
+  6       V = α * Lc0.45 − ( α − 1 )                      for 1 >= Lc >= β                    Rec. ITU-R BT.601-7 525 or 625
+          V = 4.500 * Lc                                  for β > Lc >= 0                     Rec. ITU-R BT.1358-1 525 or 625
+                                                                                              (historical)
+                                                                                              Rec. ITU-R BT.1700-0 NTSC
+                                                                                              SMPTE ST 170 (2004)
+                                                                                              (functionally the same as the values
+                                                                                              1, 14, and 15)
+  7       V = α * Lc0.45 − ( α − 1 )                      for 1 >= Lc >= β                    SMPTE ST 240 (1999, historical)
+          V = 4.0 * Lc                                    for β > Lc >= 0
+  8       V = Lc                                          for all values of Lc                Linear transfer characteristics
+  9       V = 1.0 + Log10( Lc ) ÷ 2                       for 1 >= Lc >= 0.01                 Logarithmic transfer characteristic
+          V = 0.0                                         for 0.01 > Lc >= 0                  (100:1 range)
+  10      V = 1.0 + Log10( Lc ) ÷ 2.5                     for 1 >= Lc >= Sqrt( 10 ) ÷ 1 000   Logarithmic transfer characteristic
+          V = 0.0                                         for Sqrt( 10 ) ÷ 1 000 > Lc >= 0    (100 * Sqrt( 10 ) : 1 range)
+  11      V = α * Lc0.45 − ( α − 1 )                      for Lc >= β                         IEC 61966-2-4
+          V = 4.500 * Lc                                  for β > Lc > −β
+          V = −α * ( −Lc )0.45 + ( α − 1 )                for −β >= Lc
+  12      V = α * Lc0.45 − ( α − 1 )                      for 1.33 > Lc >= β                  Rec. ITU-R BT.1361-0 extended
+          V = 4.500 * Lc                                  for β > Lc >= −γ                    colour gamut system (historical)
+          V = −( α * ( −4 * Lc )0.45 − ( α − 1 ) ) ÷ 4    for −γ > Lc >= −0.25
+  13      –     If matrix_coeffs is equal to 0                                                IEC 61966-2-1 sRGB (with
+                                                                                              matrix_coeffs equal to 0)
+                  V = α * Lc( 1 ÷ 2.4 ) − ( α − 1 )       for 1 >= Lc >= β
+                                                                                              IEC 61966-2-1 sYCC (with
+                  V = 12.92 * Lc                           for β > Lc >= 0                    matrix_coeffs equal to 5)
+          –     Otherwise
+                 V = α * Lc( 1 ÷ 2.4 ) − ( α − 1 )        for Lc >= β
+                  V = 12.92 * Lc                             for β > Lc > −β
+                  V = − α * ( −Lc ) ( 1 ÷ 2.4 ) + ( α − 1 ) for −β >= Lc
+  14      V =α * Lc0.45 − ( α − 1 )                       for 1 >= Lc >= β                    Rec. ITU-R BT.2020-2
+                                                                                              (functionally the same as the values
+          V = 4.500 * Lc                                  for β > Lc >= 0                     1, 6, and 15)
+  15      V =α * Lc0.45 − ( α − 1 )                       for 1 >= Lc >= β                    Rec. ITU-R BT.2020-2
+                                                                                              (functionally the same as the values
+          V = 4.500 * Lc                                  for β > Lc >= 0                     1, 6, and 14)
+  16      V = ( ( c1 + c2 * Lon ) ÷ ( 1 + c3 * Lon ) )m  for all values of Lo                 SMPTE ST 2084 (2014) for 10, 12,
+          c1 = c3 − c2 + 1 = 3 424 ÷ 4 096 = 0.835 937 5                                      14, and 16-bit systems
+          c2 = 32 * 2 413 ÷ 4 096 = 18.851 562 5                                              Rec. ITU-R BT.2100-2 perceptual
+          c3 = 32 * 2 392 ÷ 4 096 = 18.687 5                                                  quantization (PQ) system
+          m = 128 * 2 523 ÷ 4 096 = 78.843 75
+          n = 0.25 * 2 610 ÷ 4 096 = 0.159 301 757 812 5
+          for which Lo equal to 1 for peak white is ordinarily intended to correspond to a
+          reference output luminance level of 10 000 candelas per square metre
+  17      V = ( 48 * Lo ÷ 52.37 )( 1 ÷ 2.6 )             for all values of Lo                 SMPTE ST 428-1 (2006)
+          for which Lo equal to 1 for peak white is ordinarily intended to correspond to a
+          reference output luminance level of 48 candelas per square metre
+  18      V = a * Ln( 12 * Lc − b ) + c                  for 1 >= Lc > 1 ÷ 12                 Association of Radio Industries and
+          V = Sqrt( 3 ) * Lc0.5                         for 1 ÷ 12 >= Lc >= 0                 Businesses (ARIB) STD-B67
+                                                                                              Rec. ITU-R BT.2100-2 hybrid log-
+          a = 0.178 832 77, b = 0.284 668 92, c = 0.559 910 73                                gamma (HLG) system
+19..255   Reserved                                                                            For future use by ITU-T | ISO/IEC
+
+
+
+
+                                                                                 Rec. ITU-T H.265 (V11) (01/2026)                    435
+      where the constants NB, PB, NR, and PR are determined by application of the transfer characteristics function to
+      expressions involving the constants KB and KR as follows:
+
+                NB = ( 1 − KB )′                                                                                               (E-62)
+
+                PB = 1 − ( KB )′                                                                                               (E-63)
+
+                NR = ( 1 − KR )′                                                                                               (E-64)
+
+                PR = 1 − ( KR )′                                                                                               (E-65)
+
+–     Otherwise, if matrix_coeffs is equal to 11, the following equations apply:
+
+                E′Y = E′G                                                                                                      (E-66)
+
+                E′PB = 0.5 * ( 0.986 566 * E′B − E′Y )                                                                         (E-67)
+
+                E′PR = 0.5 * ( E′R − 0.991 902 * E′Y )                                                                         (E-68)
+
+    NOTE 13 – In this case, for purposes of the Y′D′ZD′X nomenclature used in Table E.5, E′PB can be referred to as D′Z and E′PR can
+    be referred to as D′X.
+–     Otherwise, if matrix_coeffs is equal to 14, the following equations apply:
+      –    If transfer_characteristics is not equal to 18, the following equations apply:
+
+                E′Y = 0.5 * ( E′L + E′M )                                                                                      (E-69)
+
+                E′PB = ( 6 610 * E′L − 13 613 * E′M + 7 003 * E′S ) ÷ 4 096                                                    (E-70)
+
+                E′PR = ( 17 933 * E′L − 17 390 * E′M − 543 * E′S ) ÷ 4 096                                                     (E-71)
+
+      –    Otherwise, the following equations apply:
+
+                E′Y = 0.5 * ( E′L + E′M )                                                                                      (E-72)
+
+                E′PB = ( 3 625 * E′L − 7 465 * E′M + 3 840 * E′S ) ÷ 4 096                                                     (E-73)
+
+                E′PR = ( 9 500 * E′L − 9 212 * E′M − 288 * E′S ) ÷ 4 096                                                       (E-74)
+
+    NOTE 14 – In this case, for purposes of the ICTCP nomenclature used in Table E.5, E′Y, E′PB, and E′PR of Equations E-69, E-70,
+    and E-71 or Equations E-72, E-73, and E-74 can be referred to as I, CT, and CP, respectively. Equations E-69 to E-71 were
+    designed specifically for use with transfer_characteristics equal to 16 (PQ), and Equations E-72 to E-74 were designed specifically
+    for use with transfer_characteristics equal to 18 (HLG).
+–     Otherwise (matrix_coeffs is equal to 15), the following equations apply:
+
+                E′Y = ( 1 638 * E′L + 1 638 * E′M + 820 * E′S ) ÷ 4 096                                                        (E-75)
+
+                E′PB = ( 18 248 * E′L − 19 870 * E′M + 1 622 * E′S ) ÷ 4 096                                                   (E-76)
+
+                E′PR = ( 3 300 * E′L + 1 463 * E′M − 4 763 * E′S ) ÷ 4 096                                                     (E-77)
+
+    NOTE 15 – In this case, for purposes of the IPT-C2 nomenclature used in Table E.5, E′Y, E′PB, and E′PR of Equations E-75 to E-77
+    may be referred to as I, P, and T, respectively.
+
+
+
+
+440         Rec. ITU-T H.265 (V11) (01/2026)
+
