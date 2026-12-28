@@ -157,11 +157,11 @@ pub struct DiscSample {
     pub cos_theta: f64,
 }
 
-/// Evaluate the surface seen at (q, az): camera-frame Stokes in the frame's
+/// Evaluate the surface seen at (q, az), swept angle `psi`: camera-frame Stokes in the frame's
 /// basis (Q > 0 along image up, angle counter-clockwise on screen).
 #[allow(clippy::too_many_arguments)]
 pub fn sample(
-    geom: &DiscGeom, view: &View, ev: &CameraEvent, optics: &dyn Optics, lens: &dyn RadialLens, surf: &dyn SurfaceRadiance,
+    geom: &DiscGeom, view: &View, ev: &CameraEvent, optics: &dyn Optics, psi: f64, surf: &dyn SurfaceRadiance,
     pose: &StarPose, q: f64, az: f64, nu: &[f64], nu_em: &mut [f64], st: &mut [[f64; 4]], out: &mut [[f64; 4]],
 ) -> DiscSample {
     let mu = 1.0 - q * q;
@@ -173,7 +173,6 @@ pub fn sample(
     let m = comb(view.s_hat, cos_t, p, sin_t);
     let (d_b, n_cam) = view.to_camera(m);
     // Surface point and local photon direction (gr.emission-angle-*).
-    let psi = lens.swept_angle(if q >= 1.0 { lens.theta_limb() } else { sin_t.asin().min(lens.theta_limb()) });
     let (sp, cp) = psi.sin_cos();
     let n_hat = comb(ev.r_hat, cp, p, sp);
     let t_hat = comb(ev.r_hat, sp, p, -cp);
@@ -225,9 +224,13 @@ impl DiscImage {
         let geom = DiscGeom::new(cam, view, table);
         let nb = nu.len();
         let (nq, naz) = (grid.n_q, grid.n_az);
-        let eval = |q: f64, az: f64| {
+        let swept = |q: f64| {
+            let sin_t = q * (2.0 - q * q).sqrt() * geom.sin_l;
+            lens.swept_angle(if q >= 1.0 { lens.theta_limb() } else { sin_t.asin().min(lens.theta_limb()) })
+        };
+        let eval = |q: f64, psi: f64, az: f64| {
             let (mut e, mut st, mut o) = (vec![0.0; nb], vec![[0.0; 4]; nb], vec![[0.0; 4]; nb]);
-            let s = sample(&geom, view, ev, optics, lens, surf, pose, q, az, nu, &mut e, &mut st, &mut o);
+            let s = sample(&geom, view, ev, optics, psi, surf, pose, q, az, nu, &mut e, &mut st, &mut o);
             (s, o)
         };
         // Solid angle of a quadrature node: dOmega_cam = dOmega_static/D_b^2 and
@@ -236,8 +239,10 @@ impl DiscImage {
             w * daz * geom.sin_l * geom.sin_l * (1.0 - q * q) * 2.0 * q / (cos_t * d_b * d_b)
         };
         let daz = 2.0 * PI / naz as f64;
+        let q_of = |i: usize| i as f64 / (nq - 1) as f64;
+        let psi: Vec<f64> = (0..nq).into_par_iter().map(|i| swept(q_of(i))).collect();
         let nodes: Vec<Vec<[f64; 4]>> =
-            (0..nq * naz).into_par_iter().map(|k| eval((k / naz) as f64 / (nq - 1) as f64, (k % naz) as f64 * daz).1).collect();
+            (0..nq * naz).into_par_iter().map(|k| eval(q_of(k / naz), psi[k / naz], (k % naz) as f64 * daz).1).collect();
         let polarised = nodes.iter().any(|o| o.iter().any(|s| s[1] != 0.0 || s[2] != 0.0 || s[3] != 0.0));
         let nc = if polarised { 4 * nb } else { nb };
         let pick = |o: &[[f64; 4]], c: usize| o[c % nb][c / nb];
@@ -293,8 +298,9 @@ impl DiscImage {
             .par_iter()
             .map(|&(q, w)| {
                 let mut f = vec![0.0; nb];
+                let psi = swept(q);
                 for k in 0..naz / 2 {
-                    let (s, o) = eval(q, 2.0 * k as f64 * daz);
+                    let (s, o) = eval(q, psi, 2.0 * k as f64 * daz);
                     let om = weight(q, w, 2.0 * daz, s.cos_theta, s.d_b);
                     f.iter_mut().zip(&o).for_each(|(f, o)| *f += o[0] * om);
                 }

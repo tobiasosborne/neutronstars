@@ -99,6 +99,8 @@ impl PointCatalogue {
             s = e;
         }
         let nk = library.n_nu;
+        // Chunk spectra keep every `st`-th sample, at most 3.5% apart.
+        let st = (1..=nk - 1).filter(|s| (nk - 1) % s == 0 && (nk - 1) / s >= 3 && *s as f64 * library.dln_nu <= 0.035).max().unwrap_or(1);
         let built: Vec<(Chunk, Vec<f32>)> = bounds
             .par_iter()
             .map(|&(start, len)| {
@@ -118,7 +120,7 @@ impl PointCatalogue {
                 let rad = r.map(|i| norm(cross(c, [x[i] as f64, y[i] as f64, z[i] as f64])).asin()).fold(0.0, f64::max);
                 (
                     Chunk { start, len, center: c.map(|v| v as f32), radius: rad as f32 * 1.0001 + 2e-7 },
-                    sp.iter().map(|v| *v as f32).collect(),
+                    sp.iter().step_by(st).map(|v| *v as f32).collect(),
                 )
             })
             .collect();
@@ -128,7 +130,7 @@ impl PointCatalogue {
             chunks.push(c);
             cs.extend(s);
         }
-        let chunk_spec = SpectralLibrary { spectra: cs, ..library.clone() };
+        let chunk_spec = SpectralLibrary { ln_nu0: library.ln_nu0, dln_nu: library.dln_nu * st as f64, n_nu: (nk - 1) / st + 1, spectra: cs };
         let groups = chunks
             .chunks(GROUP)
             .map(|g| {
