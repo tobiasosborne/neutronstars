@@ -1,0 +1,255 @@
+mod common;
+use common::*;
+use ns_core::spectral::planck_nu;
+use ns_render::math::*;
+use ns_render::mock::*;
+use ns_render::*;
+use std::f64::consts::PI;
+
+fn flux_in_image(f: &Frame, cam: &Camera, b: usize) -> f64 {
+    let nb = f.nu.len();
+    let mut s = 0.0;
+    for y in 0..f.height {
+        for x in 0..f.width {
+            s += f.i[(y * f.width + x) * nb + b] as f64 * cam.omega_pix(x as f64 + 0.5, y as f64 + 0.5);
+        }
+    }
+    s
+}
+
+/// A sphere of isotropic radiance B seen by a camera at rest in flat space has
+/// integral I dOmega = 2 pi B (1 - cos theta_l), sin theta_l = R/r, exactly,
+/// whatever its size on the image.
+#[test]
+fn static_star_flux_is_the_closed_form_through_the_transition() {
+    let c = cam(256, 256, 10.0);
+    let s = bb();
+    println!("{:>12} {:>7} {:>22} {:>22} {:>9} {:>9}", "radius [px]", "mode", "2 pi B (1-cos th)", "image flux", "rel err", "ref err");
+    for px in [0.02, 0.5, 1.0, 3.0, 8.0, 20.0, 44.9, 44.999, 45.001, 45.1, 60.0, 100.0] {
+        let r = 1.2e6 / (px / c.f_px as f64).sin();
+        let o = flat(r, 0.0);
+        let f = render_frame(&scene(&o, &s, None, None), &c, 0.0, &NU8);
+        for b in [0, 7] {
+            let half: f64 = 0.5 * (1.2e6 / r).asin();
+            let e = 4.0 * PI * planck_nu(NU8[b], s.t_k) * half.sin().powi(2);
+            let g = flux_in_image(&f, &c, b);
+            let (d, q) = (g / e - 1.0, f.report.star_flux[b] / e - 1.0);
+            println!("{:12.4} {:>7} {e:22.12e} {g:22.12e} {d:+9.1e} {q:+9.1e}", f.report.star_radius_px, f.report.star_mode);
+            assert!(d.abs() < 1e-6, "radius {px} px band {b}: {d:e}");
+            assert!(q.abs() < 1e-7); // f32 grid nodes
+        }
+    }
+}
+
+/// A limb-darkened, position-dependent, polarised surface: the image must
+/// reproduce the high-order quadrature flux on both sides of the switch.
+struct Patterned;
+impl SurfaceRadiance for Patterned {
+    fn source(&self) -> Provenance {
+        Provenance::new("MOCK patterned surface", &[])
+    }
+    fn radiance(&self, n: V3, k: V3, _p: f64, nu: &[f64], out: &mut [[f64; 4]]) {
+        let mu = dot(n, k).clamp(0.0, 1.0);
+        for (v, o) in nu.iter().zip(out) {
+            let i = 1e-2 * (v / 5e14).powi(2) * (0.4 + 0.6 * mu) * (1.0 + 0.3 * n[2] + 0.2 * n[0] * n[1]);
+            *o = [i, 0.3 * i * (1.0 - mu * mu), 0.1 * i * (1.0 - mu * mu) * n[0], 0.05 * i * n[1] * mu];
+        }
+    }
+}
+
+#[test]
+fn patterned_star_flux_is_conserved_by_the_raster_and_the_cloud() {
+    let c = cam(512, 256, 12.0);
+    println!("{:>11} {:>7} {:>9} {:>9} {:>9} {:>9}", "radius [px]", "mode", "I", "Q", "U", "V");
+    let mut bad = false;
+    for px in [2.0, 10.0, 44.99, 45.01, 60.0, 110.0] {
+        for beta in [0.0, 0.35] {
+            let o = flat(1.2e6 / (px / c.f_px as f64).sin(), beta);
+            let f = render_frame(&scene(&o, &Patterned, None, None), &c, 0.0, &NU8);
+            let r = &f.report;
+            let e: Vec<f64> = (0..4).map(|s| (r.star_flux_image[8 * s + 3] - r.star_flux[8 * s + 3]) / r.star_flux[3]).collect();
+            println!("{:11.3} {:>7} {:+9.1e} {:+9.1e} {:+9.1e} {:+9.1e}  beta {beta}", r.star_radius_px, r.star_mode, e[0], e[1], e[2], e[3]);
+            bad |= e.iter().any(|v| v.abs() >= 1e-6);
+        }
+    }
+    assert!(!bad, "a flux error above 1e-6 in the table");
+}
+
+/// R2: a black-body cavity stays a black body at T D in every pixel, for any
+/// lens and any motion (invariance of I_nu/nu^3).
+struct Cavity(SpectralLibrary);
+impl DiffuseSky for Cavity {
+    fn source(&self) -> Provenance {
+        Provenance::new("MOCK isotropic cavity", &[])
+    }
+    fn components(&self) -> &SpectralLibrary {
+        &self.0
+    }
+    fn weights(&self, _d: V3, out: &mut [f32]) {
+        out[0] = 1.0;
+    }
+}
+
+#[test]
+fn isotropic_sky_stays_planckian_at_the_shifted_temperature() {
+    let t = 6000.0;
+    let sky = Cavity(SpectralLibrary::tabulate(LIB_RANGE.0, LIB_RANGE.1, 200, 1, |_, nu| planck_nu(nu, t)));
+    for p in [Projection::Pinhole, Projection::Equidistant] {
+        let c = Camera::with_hfov(960, 540, 1.2, p, Pointing::Track);
+        let o = ToyOptics { flat: flat(1e7, 0.5), rg_over_r: 0.04, r_g: 4e5 };
+        let ev = o.event(3e-4);
+        let f = render_frame(&scene(&o, &bb(), None, Some(&sky)), &c, 3e-4, &NU8);
+        let g = 1.0 / (1.0f64 - 0.25).sqrt();
+        let v = camera::View::new(&c, &ev);
+        let mut worst = 0f64;
+        let mut n = 0;
+        for y in 0..540 {
+            for x in 0..960 {
+                let m = c.ray(x as f64 + 0.5, y as f64 + 0.5);
+                if m[2].acos() < 0.25 {
+                    continue; // the star and its limb pixels
+                }
+                // Doppler factor from the camera-frame angle, independent of View.
+                let w = add(comb(v.triad[0], m[0], v.triad[1], m[1]), scale(v.triad[2], m[2]));
+                let d = 1.0 / (g * (1.0 - dot(ev.beta, w))) / ev.lapse;
+                for b in 0..8 {
+                    let e = planck_nu(NU8[b], t * d);
+                    worst = worst.max((f.i[(y * 960 + x) * 8 + b] as f64 / e - 1.0).abs());
+                    n += 1;
+                }
+            }
+        }
+        println!("{p:?}: {n} pixel-bands against B_nu(T D/lapse), worst rel err {worst:.1e} (tol 3e-4: block interpolation, falls as 1/f_px^2, 22 times smaller at 4k)");
+        assert!(worst < 3e-4);
+    }
+}
+
+/// One star: position from the exact map, flux from mag D^3/D_b^2 F(nu/D).
+#[test]
+fn point_sources_carry_exact_flux_to_the_exact_place() {
+    let lib = blackbody_library(4, (3000.0, 30000.0), LIB_RANGE, 200, 5e14);
+    let t = |s: usize| 3000.0 * 10f64.powf(s as f64 / 3.0);
+    let o = ToyOptics { flat: flat(1e7, 0.4), rg_over_r: 0.04, r_g: 4e5 };
+    let c = cam(256, 144, 50.0);
+    let ev = o.event(0.0);
+    let v = camera::View::new(&c, &ev);
+    let lt = lens::LensTable::new(&*o.lens(ev.r_cm));
+    let mut worst = (0f64, 0f64);
+    let mut n = 0;
+    for k in 0..120u64 {
+        // Pick an image position, find the source that lies behind it.
+        let (px, py) = (8.0 + 240.0 * uniform(3, 4 * k), 8.0 + 128.0 * uniform(3, 4 * k + 1));
+        let (d, m) = v.to_static(c.ray(px, py));
+        let s = v.s_hat;
+        let th = norm(cross(m, s)).atan2(dot(m, s));
+        if th < lt.theta_limb * 1.02 {
+            continue;
+        }
+        let phi = lt.sky_angle(th);
+        let p = unit(comb(m, 1.0, s, -dot(m, s)));
+        let dir = unit(comb(s, phi.cos(), p, phi.sin()));
+        let sp = (k % 4) as usize;
+        let cat = PointCatalogue::build(&[dir], &[1e-22], &[sp as u16], lib.clone(), Provenance::new("MOCK one star", &[]));
+        let f = render_frame(&scene(&o, &Dark, Some(&cat), None), &c, 0.0, &NU8);
+        // Magnification by differencing the supplied lens itself.
+        let h = 1e-6;
+        let l = o.lens(ev.r_cm);
+        let dphi = (l.sky_angle(th + h) - l.sky_angle(th - h)) / (2.0 * h);
+        let mag = (th.sin() / phi.sin() / dphi).abs();
+        let dt = d / ev.lapse;
+        let mut cx = [0.0; 3];
+        for y in 0..144 {
+            for x in 0..256 {
+                let q = f.i[(y * 256 + x) * 8 + 4] as f64 * c.omega_pix(x as f64 + 0.5, y as f64 + 0.5);
+                // The other image of the star is far away: gate to 5 pixels.
+                if (x as f64 + 0.5 - px).abs() < 5.0 && (y as f64 + 0.5 - py).abs() < 5.0 {
+                    cx = add(cx, [q, q * (x as f64 + 0.5), q * (y as f64 + 0.5)]);
+                }
+            }
+        }
+        let e = mag * dt.powi(3) / (d * d) * 1e-22 * planck_nu(NU8[4] / dt, t(sp)) / planck_nu(5e14, t(sp));
+        if (cx[0] / e - 1.0).abs() > 2e-5 {
+            println!("   flux err {:+.1e} at theta {th:.4}, Phi {phi:+.4}, mag {mag:.3}, spectrum {sp}", cx[0] / e - 1.0);
+        }
+        worst.0 = worst.0.max((cx[0] / e - 1.0).abs());
+        worst.1 = worst.1.max((cx[1] / cx[0] - px).hypot(cx[2] / cx[0] - py));
+        n += 1;
+    }
+    println!("{n} single-star frames: worst flux error {:.1e} (tol 2e-5), worst centroid error {:.1e} px (tol 4.3e-3 = sqrt2 x 2.3e-3 alias ripple + phase step)", worst.0, worst.1);
+    assert!(n > 90 && worst.0 < 2e-5 && worst.1 < 4.3e-3);
+}
+
+/// No emission from the star.
+struct Dark;
+impl SurfaceRadiance for Dark {
+    fn source(&self) -> Provenance {
+        Provenance::new("MOCK dark star", &[])
+    }
+    fn radiance(&self, _n: V3, _k: V3, _p: f64, _nu: &[f64], out: &mut [[f64; 4]]) {
+        out.fill([0.0; 4]);
+    }
+}
+
+/// The chunk polynomials and the aggregation against one-by-one exact
+/// transforms of every star, on a whole frame.
+#[test]
+fn chunked_catalogue_equals_the_exact_transform() {
+    let cat = catalogue(60_000, 5, unit([0.1, 0.4, 1.0]), LIB_RANGE);
+    let o = ToyOptics { flat: flat(1e7, 0.4), rg_over_r: 0.04, r_g: 4e5 };
+    let c = cam(480, 270, 60.0);
+    let ev = o.event(0.0);
+    let v = camera::View::new(&c, &ev);
+    let lt = lens::LensTable::new(&*o.lens(ev.r_cm));
+    let f = render_frame(&scene(&o, &Dark, Some(&cat), None), &c, 0.0, &NU8);
+    let tb = stars::ImageTables::new(&lt);
+    let sx = stars::StarXform::new(&cat, &lt, &tb, &v, &c);
+    let mut exp = 0.0;
+    let mut n = 0;
+    for i in 0..cat.len() {
+        let d = unit([cat.x[i] as f64, cat.y[i] as f64, cat.z[i] as f64]);
+        for w in [stars::Image::Primary, stars::Image::Secondary] {
+            if let Some((x, y, db, wt)) = sx.exact(d, w) {
+                // Skip footprints cut by the border: count the kept fraction.
+                let keep = |u: f64, n: f64| if u > 3.0 && u < n - 3.0 { 1.0 } else { f64::NAN };
+                let k: f64 = keep(x, 480.0) * keep(y, 270.0);
+                if !k.is_nan() {
+                    exp += wt * cat.amp[i] as f64 * cat.library.eval(cat.spec[i] as usize, NU8[4] * ev.lapse / db);
+                }
+                if x > -3.0 && x < 483.0 && y > -3.0 && y < 273.0 {
+                    n += 1;
+                }
+            }
+        }
+    }
+    println!("star images: exact count {n}, renderer {}", f.report.sources_drawn);
+    assert_eq!(n, f.report.sources_drawn);
+    let inner: f64 = flux_in_image(&f, &c, 4);
+    println!("flux of images fully inside {exp:.9e}; image total {inner:.9e} (includes border footprints)");
+    assert!(inner > exp * (1.0 - 1e-4) && inner < exp * 1.05);
+    let g = render_frame(&Scene { lod_px: 0.3, ..scene(&o, &Dark, Some(&cat), None) }, &c, 0.0, &NU8);
+    let gi = flux_in_image(&g, &c, 4);
+    println!("aggregated {} of {} images, flux ratio - 1 = {:+.1e} (tol 1e-4)", g.report.sources_aggregated, n, gi / inner - 1.0);
+    assert!((gi / inner - 1.0).abs() < 1e-4);
+}
+
+#[test]
+fn frames_are_bit_identical_for_any_thread_count() {
+    let pole = unit([0.1, 0.4, 1.0]);
+    let cat = catalogue(50_000, 5, pole, LIB_RANGE);
+    let sky = BandSky::new(pole, LIB_RANGE);
+    let o = ToyOptics { flat: flat(1e7, 0.4), rg_over_r: 0.04, r_g: 4e5 };
+    let c = cam(640, 360, 60.0);
+    let run = |n: usize| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(n).build().unwrap();
+        pool.install(|| render_frame(&scene(&o, &Patterned, Some(&cat), Some(&sky)), &c, 2e-4, &NU8))
+    };
+    let a = run(1);
+    for n in [2, 5, 12] {
+        let b = run(n);
+        let (si, sq, sr) = (a.i.iter().zip(&b.i).filter(|(x, y)| x.to_bits() != y.to_bits()).count(), a.quv == b.quv, a.report == b.report);
+        println!("   differing I values {si}, quv equal {sq}, report equal {sr}, NaN {}", a.i.iter().filter(|v| v.is_nan()).count());
+        let same = a.i.iter().zip(&b.i).all(|(x, y)| x.to_bits() == y.to_bits()) && a.quv == b.quv && a.report == b.report;
+        println!("{n:2} threads against 1: {} values, bit-identical: {same}", a.i.len());
+        assert!(same);
+    }
+}
