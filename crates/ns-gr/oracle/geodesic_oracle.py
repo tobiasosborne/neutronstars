@@ -26,7 +26,7 @@ mp.dps = 62
 BITS = 210
 ONE = 1 << BITS
 ORDER = 64
-EVENT_TOL = 1 << 30  # 2^-180 = 6e-55, above the rounding noise of the Taylor sums
+EVENT_TOL = 1 << 52  # 2^-158 = 3e-48 rad: above the rounding noise 2^-210 / (dv/dphi) for v down to 1e-15
 
 
 def fx(x):
