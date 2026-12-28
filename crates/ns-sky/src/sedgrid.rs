@@ -123,6 +123,34 @@ impl SedGrid {
         Self { locus, shapes, alias, unsolved }
     }
 
+    /// Relative importance of a shape for the diffuse basis: Gaussian in the
+    /// offset from the locus, flat in colour. Row 0 (the Sun) counts like the locus.
+    pub fn weight(&self, sed: usize) -> f64 {
+        if sed < FIRST_GRID_SED || sed >= FIRST_GRID_SED + NC * ND {
+            return 1.0;
+        }
+        let id = (sed - FIRST_GRID_SED) % ND;
+        let used = self.alias[sed - FIRST_GRID_SED] as usize == id;
+        if used { (-0.5 * (offset_of(id) / 0.05).powi(2)).exp().max(1e-3) } else { 0.0 }
+    }
+
+    pub fn save(&self, dir: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        self.locus.save(&dir.join("locus.csv"))?;
+        std::fs::write(dir.join("shapes.bin"), bytemuck::cast_slice(&self.shapes))?;
+        std::fs::write(dir.join("alias.bin"), bytemuck::cast_slice(&self.alias))
+    }
+    pub fn load(dir: &std::path::Path) -> Result<Self, String> {
+        let rd = |n: &str| std::fs::read(dir.join(n)).map_err(|e| format!("{}/{n}: {e}", dir.display()));
+        let shapes: Vec<f32> = bytemuck::pod_collect_to_vec(&rd("shapes.bin")?);
+        let alias: Vec<u16> = bytemuck::pod_collect_to_vec(&rd("alias.bin")?);
+        if shapes.len() != NC * ND * N_NU || alias.len() != NC * ND {
+            return Err(format!("SED grid in {} has the wrong size", dir.display()));
+        }
+        let unsolved = alias.iter().enumerate().filter(|(i, a)| **a as usize != i % ND).count();
+        Ok(Self { locus: Locus::load(&dir.join("locus.csv"))?, shapes, alias, unsolved })
+    }
+
     /// Grid cell for a VEGAMAG colour pair.
     #[inline]
     pub fn assign(&self, bp_rp: f64, bp_g: f64) -> (u16, Fit) {

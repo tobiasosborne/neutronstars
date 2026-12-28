@@ -118,3 +118,16 @@ impl ToGaia {
         std::array::from_fn(|k| self.y[k][i] + (self.y[k][i + 1] - self.y[k][i]) * f)
     }
 }
+
+/// Level-12 pixels touched by a circle of radius `r` (rad, a few arcsec) around `u`.
+pub fn pixels_around(u: crate::vec3::V3, r: f64) -> impl Iterator<Item = u64> {
+    use crate::vec3::*;
+    // any tangent pair will do
+    let a = if u[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+    let e1 = unit(cross(a, u));
+    let e2 = cross(u, e1);
+    (0..9).map(move |k| {
+        let d = add(scale(e1, ((k % 3) as f64 - 1.0) * r), scale(e2, ((k / 3) as f64 - 1.0) * r));
+        crate::healpix::vec2pix(12, unit(add(u, d)))
+    })
+}
