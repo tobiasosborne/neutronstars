@@ -105,6 +105,41 @@ pub fn disc_nodes(lens: &Lens, a_dip: f64, cos_zeta: f64, n_mu: usize, n_phi: us
     out
 }
 
+/// The part of the disc quadrature that does not depend on the pole direction:
+/// lensing at the mu nodes and the azimuth nodes.
+#[derive(Clone, Debug)]
+pub struct DiscRule {
+    /// (mu, w_mu, sin psi, cos psi)
+    ring: Vec<(f64, f64, f64, f64)>,
+    cos_phi: Vec<f64>,
+}
+
+impl DiscRule {
+    pub fn new(lens: &Lens, n_mu: usize, n_phi: usize) -> DiscRule {
+        let dphi = std::f64::consts::PI / n_phi as f64;
+        DiscRule {
+            ring: gauss_on(n_mu, 0.0, 1.0)
+                .into_iter()
+                .map(|(mu, w)| {
+                    let (s, c) = lens.psi(mu).sin_cos();
+                    (mu, 2.0 * dphi * mu * w, s, c)
+                })
+                .collect(),
+            cos_phi: (0..n_phi).map(|j| (dphi * (j as f64 + 0.5)).cos()).collect(),
+        }
+    }
+    /// Visit (weight, cos theta_B) of every node: all an isotropic emitter needs.
+    #[inline]
+    pub fn colatitudes(&self, cz: f64, mut f: impl FnMut(f64, f64)) {
+        let sz = (1.0 - cz * cz).sqrt();
+        for &(_, w, sp, cp) in &self.ring {
+            for cf in &self.cos_phi {
+                f(w, (sp * cf * sz + cp * cz).clamp(-1.0, 1.0));
+            }
+        }
+    }
+}
+
 /// Geometry of a star with its dipole.
 #[derive(Clone, Debug)]
 pub struct Geometry {

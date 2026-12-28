@@ -9,14 +9,22 @@ use crate::quad::gauss_legendre;
 #[derive(Clone, Debug)]
 pub struct Lens {
     pub x_g: f64,
-    nodes: Vec<(f64, f64)>,
+    nodes: &'static [(f64, f64)],
+}
+
+/// The 96-point rule, computed once per process.
+fn rule() -> &'static [(f64, f64)] {
+    static RULE: std::sync::OnceLock<Vec<(f64, f64)>> = std::sync::OnceLock::new();
+    RULE.get_or_init(|| {
+        let (x, w) = gauss_legendre(96);
+        x.into_iter().zip(w).collect()
+    })
 }
 
 impl Lens {
     pub fn new(x_g: f64) -> Lens {
         assert!((0.0..0.66).contains(&x_g), "Lens: compactness r_g/R = {x_g} outside [0, 0.66)");
-        let (x, w) = gauss_legendre(96);
-        Lens { x_g, nodes: x.into_iter().zip(w).collect() }
+        Lens { x_g, nodes: rule() }
     }
     /// Angle between the local normal and the direction to a distant observer
     /// for a ray leaving at cosine `mu` (gr bending integral, Beloborodov 2002).
@@ -39,7 +47,7 @@ impl Lens {
         let half = 0.5 / (hi + lo);
         let mid = lo + half;
         let mut sum = 0.0;
-        for &(z, w) in &self.nodes {
+        for &(z, w) in self.nodes {
             let t = mid + half * z;
             let x2 = half * (1.0 + z) * (t + lo); // t^2 - lo^2
             let den = p0 * t * t - x2 * x2 * ((1.0 - 3.0 * u) + u * x2);

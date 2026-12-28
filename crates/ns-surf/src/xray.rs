@@ -167,8 +167,14 @@ pub fn add_response(arf: &Path, rmf: &Path, exposure: f64, chan_bin: &[Option<us
         if area[i] <= 0.0 {
             continue;
         }
-        let e = 0.5 * (mlo[i] + mhi[i]);
-        let Some((j0, w)) = nodes.weights(e) else { continue };
+        // Three-point Gauss inside each photon-energy bin (pn bins are wide).
+        let (mid, half) = (0.5 * (mlo[i] + mhi[i]), 0.5 * (mhi[i] - mlo[i]));
+        let mut row: Vec<(usize, f64)> = Vec::with_capacity(12);
+        for (z, wz) in [(-0.7745966692414834, 5.0 / 18.0), (0.0, 8.0 / 18.0), (0.7745966692414834, 5.0 / 18.0)] {
+            if let Some((j0, w)) = nodes.weights(mid + z * half) {
+                row.extend((0..4).map(|q| (j0 + q, wz * w[q])));
+            }
+        }
         let amp = area[i] * (ahi[i] - alo[i]) * exposure;
         let (fc, nc, mat) = (m.cell("F_CHAN", i), m.cell("N_CHAN", i), m.cell("MATRIX", i));
         let groups = m.cell("N_GRP", i)[0] as usize;
@@ -177,8 +183,8 @@ pub fn add_response(arf: &Path, rmf: &Path, exposure: f64, chan_bin: &[Option<us
             for c in 0..nc[g] as usize {
                 let ch = fc[g] as usize + c - first;
                 if let Some(k) = chan_bin.get(ch).copied().flatten() {
-                    for (q, wq) in w.iter().enumerate() {
-                        resp[k * n + j0 + q] += amp * mat[p] * wq;
+                    for (j, w) in &row {
+                        resp[k * n + j] += amp * mat[p] * w;
                     }
                 }
                 p += 1;

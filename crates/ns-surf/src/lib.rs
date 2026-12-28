@@ -3,12 +3,14 @@
 pub mod condensed;
 pub mod consts;
 pub mod cplx;
+pub mod engine;
 pub mod fits;
 pub mod infer;
 pub mod ism;
 pub mod lens;
 pub mod quad;
 pub mod star;
+pub mod tmap;
 pub mod xray;
 
 /// Stokes radiance. Basis: s = n x k / |n x k|, p = s x k; Q > 0 along s.
