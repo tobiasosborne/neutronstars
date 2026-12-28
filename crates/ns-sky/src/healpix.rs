@@ -31,10 +31,10 @@ pub fn pixel_area(level: u32) -> f64 {
     4.0 * PI / npix(level) as f64
 }
 
-/// Nested pixel containing unit vector `u`.
+/// Base face and the continuous pixel coordinates (x, y) in [0, nside) of `u`.
 #[inline]
-pub fn vec2pix(level: u32, u: V3) -> u64 {
-    let nside = 1u64 << level;
+fn face_xy(level: u32, u: V3) -> (i64, f64, f64) {
+    let nside = 1i64 << level;
     let ns = nside as f64;
     let z = u[2];
     let za = z.abs();
@@ -45,35 +45,36 @@ pub fn vec2pix(level: u32, u: V3) -> u64 {
     if tt >= 4.0 {
         tt -= 4.0;
     }
-    let (face, ix, iy);
     if za <= 2.0 / 3.0 {
         let t1 = ns * (0.5 + tt);
         let t2 = ns * z * 0.75;
-        let jp = (t1 - t2) as i64;
-        let jm = (t1 + t2) as i64;
-        let (ifp, ifm) = (jp >> level, jm >> level);
-        face = if ifp == ifm { (ifp & 3) + 4 } else if ifp < ifm { ifp & 3 } else { (ifm & 3) + 8 };
-        ix = jm & (nside as i64 - 1);
-        iy = nside as i64 - 1 - (jp & (nside as i64 - 1));
+        let (p, m) = (t1 - t2, t1 + t2);
+        let (ifp, ifm) = (p as i64 >> level, m as i64 >> level);
+        let face = if ifp == ifm { (ifp & 3) + 4 } else if ifp < ifm { ifp & 3 } else { (ifm & 3) + 8 };
+        // y runs against p; keep the pixel of `p as i64` at exact borders
+        let (fp, fm) = (p - (ifp << level) as f64, m - (ifm << level) as f64);
+        (face, fm, (ns - fp).min(ns - fp.floor() - f64::EPSILON * ns))
     } else {
         let ntt = (tt as i64).min(3);
         let tp = tt - ntt as f64;
         // sqrt(3(1-|z|)) without cancellation near the pole
         let rho2 = u[0] * u[0] + u[1] * u[1];
         let tmp = ns * (3.0 * rho2 / (1.0 + za)).sqrt();
-        let jp = ((tp * tmp) as i64).min(nside as i64 - 1);
-        let jm = (((1.0 - tp) * tmp) as i64).min(nside as i64 - 1);
+        let top = ns * (1.0 - f64::EPSILON);
+        let (p, m) = ((tp * tmp).min(top), ((1.0 - tp) * tmp).min(top));
         if z >= 0.0 {
-            face = ntt;
-            ix = nside as i64 - 1 - jm;
-            iy = nside as i64 - 1 - jp;
+            (ntt, (ns - m).min(top), (ns - p).min(top))
         } else {
-            face = ntt + 8;
-            ix = jp;
-            iy = jm;
+            (ntt + 8, p, m)
         }
     }
-    ((face as u64) << (2 * level)) | spread(ix as u64) | (spread(iy as u64) << 1)
+}
+
+/// Nested pixel containing unit vector `u`.
+#[inline]
+pub fn vec2pix(level: u32, u: V3) -> u64 {
+    let (face, x, y) = face_xy(level, u);
+    ((face as u64) << (2 * level)) | spread(x as u64) | (spread(y as u64) << 1)
 }
 
 /// Point at fractional position (`fx`, `fy`) in [0,1]^2 inside nested pixel `pix`.
@@ -109,4 +110,37 @@ pub fn pix2vec_at(level: u32, pix: u64, fx: f64, fy: f64) -> V3 {
 
 pub fn pix2vec(level: u32, pix: u64) -> V3 {
     pix2vec_at(level, pix, 0.5, 0.5)
+}
+
+/// The four pixels whose centres surround `u`, with bilinear weights in the
+/// pixel coordinates (x, y) of the base face that holds `u`. Beyond a face edge
+/// the neighbour is the pixel that shares the edge (or corner).
+#[inline]
+pub fn interp4(level: u32, u: V3) -> [(u64, f64); 4] {
+    let n = 1i64 << level;
+    let (face, x, y) = face_xy(level, u);
+    let (px, py) = (x - 0.5, y - 0.5);
+    let (i, j) = (px.floor(), py.floor());
+    let (fx, fy) = (px - i, py - j);
+    let (i, j) = (i as i64, j as i64);
+    let w = [(1.0 - fx) * (1.0 - fy), fx * (1.0 - fy), (1.0 - fx) * fy, fx * fy];
+    let nest = |i: i64, j: i64| ((face as u64) << (2 * level)) | spread(i as u64) | (spread(j as u64) << 1);
+    let inside = |k: i64| (0..n).contains(&k);
+    if inside(i) && inside(i + 1) && inside(j) && inside(j + 1) {
+        return [(nest(i, j), w[0]), (nest(i + 1, j), w[1]), (nest(i, j + 1), w[2]), (nest(i + 1, j + 1), w[3])];
+    }
+    let at = |i: i64, j: i64| -> u64 {
+        if inside(i) && inside(j) {
+            return nest(i, j);
+        }
+        let (ci, cj) = (i.clamp(0, n - 1), j.clamp(0, n - 1));
+        // step from the centre of the last pixel inside through its edge midpoint, 2 % beyond:
+        // pixel rows kink at the polar face edges, so a full step could miss the neighbour
+        let to = |k: i64, c: i64| if k == c { 0.5 } else if k < 0 { 0.0 } else { 1.0 };
+        let edge = pix2vec_at(level, nest(ci, cj), to(i, ci), to(j, cj));
+        let c = pix2vec(level, nest(ci, cj));
+        let step = |k: usize| edge[k] + 0.02 * (edge[k] - c[k]);
+        vec2pix(level, unit([step(0), step(1), step(2)]))
+    };
+    [(at(i, j), w[0]), (at(i + 1, j), w[1]), (at(i, j + 1), w[2]), (at(i + 1, j + 1), w[3])]
 }

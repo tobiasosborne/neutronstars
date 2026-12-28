@@ -202,6 +202,9 @@ struct Diffuse {
     basis: Vec<f32>,
 }
 
+/// Number of spectral coefficients per pixel of the diffuse map.
+pub const DIFFUSE_K: usize = 10;
+
 pub struct Sky {
     stars: Mmap,
     cells: Mmap,
@@ -247,7 +250,7 @@ impl Sky {
                 let basis: Vec<f32> = bytemuck::cast_slice(&map(&dir.join("basis.bin"))?).to_vec();
                 let k = basis.len() / N_NU;
                 let m = map(&dir.join("diffuse.bin"))?;
-                if m.len() != npix(level) * k * 4 || basis.len() != k * N_NU {
+                if m.len() != npix(level) * k * 4 || basis.len() != k * N_NU || k != DIFFUSE_K {
                     return Err("diffuse.bin size disagrees with meta.txt".into());
                 }
                 Some(Diffuse { level, k, map: m, basis })
@@ -415,14 +418,35 @@ impl Sky {
         let d = self.diffuse.as_ref().expect("catalogue has no diffuse light");
         (d.k, &d.basis)
     }
+    /// Spectral coefficients of the diffuse light towards `dir`, bilinear
+    /// between pixel centres. Multiply by `diffuse_at_nu` rows (or your own
+    /// band integrals of `diffuse_basis`) to get intensities at many
+    /// frequencies for the price of one lookup.
+    #[inline]
+    pub fn diffuse_spectrum(&self, dir: V3) -> [f32; DIFFUSE_K] {
+        let d = self.diffuse.as_ref().expect("catalogue has no diffuse light");
+        let all: &[f32] = bytemuck::cast_slice(&d.map);
+        let mut c = [0f32; DIFFUSE_K];
+        for (p, w) in crate::healpix::interp4(d.level, dir) {
+            let row: &[f32; DIFFUSE_K] = all[p as usize * DIFFUSE_K..][..DIFFUSE_K].try_into().unwrap();
+            for k in 0..DIFFUSE_K {
+                c[k] += w as f32 * row[k];
+            }
+        }
+        c
+    }
+    /// Values of the basis spectra at `nu`: I_nu = sum_k spectrum[k] * row[k].
+    pub fn diffuse_at_nu(&self, nu: f64) -> [f32; DIFFUSE_K] {
+        let d = self.diffuse.as_ref().expect("catalogue has no diffuse light");
+        let (i, t) = locate(nu);
+        std::array::from_fn(|k| (d.basis[k * N_NU + i] as f64 * (1.0 - t) + d.basis[k * N_NU + i + 1] as f64 * t) as f32)
+    }
     /// Diffuse I_nu, erg s^-1 cm^-2 Hz^-1 sr^-1; 0 if the catalogue has none.
     pub fn diffuse_i_nu(&self, dir: V3, nu: f64) -> f64 {
-        let Some(d) = &self.diffuse else { return 0.0 };
-        let (i, t) = locate(nu);
-        self.diffuse_coeffs(vec2pix(d.level, dir) as usize)
-            .iter()
-            .enumerate()
-            .map(|(k, a)| *a as f64 * (d.basis[k * N_NU + i] as f64 * (1.0 - t) + d.basis[k * N_NU + i + 1] as f64 * t))
-            .sum()
+        if self.diffuse.is_none() {
+            return 0.0;
+        }
+        let (c, b) = (self.diffuse_spectrum(dir), self.diffuse_at_nu(nu));
+        (0..DIFFUSE_K).map(|k| c[k] as f64 * b[k] as f64).sum()
     }
 }

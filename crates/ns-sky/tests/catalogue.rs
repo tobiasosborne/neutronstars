@@ -86,3 +86,31 @@ fn cells_are_smaller_than_their_extent() {
     println!("cell half-extent {:.4} deg, step {:.3} uas", e.to_degrees(), 2.0 * e / 4294967296.0 / MAS * 1e3);
     assert!(e < 0.0130 && npix(LEVEL) == 196_608);
 }
+
+/// A hand-made diffuse map: coefficient k is (k + 1) * (1 + z / 2), basis row k is
+/// 1 + k * i / N_NU, so I_nu is known in closed form.
+#[test]
+fn diffuse_light_is_interpolated_in_direction_and_frequency() {
+    let (dir, _) = build("dif", 100);
+    let level = 7;
+    let map: Vec<f32> = (0..npix(level) as u64).flat_map(|p| { let z = pix2vec(level, p)[2]; (0..DIFFUSE_K).map(move |k| ((k + 1) as f64 * (1.0 + 0.5 * z)) as f32) }).collect();
+    let basis: Vec<f32> = (0..DIFFUSE_K * N_NU).map(|i| 1.0 + (i / N_NU) as f32 * (i % N_NU) as f32 / N_NU as f32).collect();
+    std::fs::write(dir.join("diffuse.bin"), bytemuck::cast_slice(&map)).unwrap();
+    std::fs::write(dir.join("basis.bin"), bytemuck::cast_slice(&basis)).unwrap();
+    let mut meta: BTreeMap<String, String> = Sky::open(&dir).unwrap().meta().clone();
+    meta.insert("diffuse_level".into(), level.to_string());
+    write_meta(&dir, &meta).unwrap();
+    let sky = Sky::open(&dir).unwrap();
+    let mut worst = 0f64;
+    for u in sphere(5000) {
+        for i in [0usize, 57, N_NU - 2] {
+            let (a, h) = ln_nu_axis();
+            let nu = (a + h * (i as f64 + 0.25)).exp();
+            let want: f64 = (0..DIFFUSE_K).map(|k| (k + 1) as f64 * (1.0 + k as f64 * (i as f64 + 0.25) / N_NU as f64)).sum::<f64>() * (1.0 + 0.5 * u[2]);
+            worst = worst.max((sky.diffuse_i_nu(u, nu) / want - 1.0).abs());
+        }
+    }
+    println!("diffuse I_nu against closed form: worst relative error {worst:.2e}, tolerance 4e-3 (pixel rows kink at polar face edges)");
+    assert!(worst < 4e-3, "{worst}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

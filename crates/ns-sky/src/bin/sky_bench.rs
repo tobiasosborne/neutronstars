@@ -65,5 +65,10 @@ fn main() {
         let mut s = 0.0;
         for i in 0..1_000_000u64 { s += sky.diffuse_i_nu(ns_sky::healpix::pix2vec(10, i * 12), nu); }
         println!("diffuse_i_nu: {:.1} ns per call incl. direction ({:.2e})", t.elapsed().as_secs_f64() * 1e3, s);
+        // rays of a picture: neighbouring directions, so that caches and not the page table are timed
+        let dirs: Vec<[f64; 3]> = (0..1_000_000).map(|i| { let (x, y) = ((i % 1000) as f64 * 3e-4, (i / 1000) as f64 * 3e-4); ns_sky::vec3::unit([0.3 + x, 0.7 + y, -0.4]) }).collect();
+        let mut b = f64::INFINITY;
+        for _ in 0..3 { let t = cpu(); for d in &dirs { s += sky.diffuse_spectrum(*d)[0] as f64; } b = b.min(cpu() - t); }
+        println!("diffuse_spectrum (bilinear, 10 coefficients) on a 1000 x 1000 picture, 1 thread: {:.1} ns per ray [{s:.1e}]", b * 1e3);
     }
 }

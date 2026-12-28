@@ -11,7 +11,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-const K: usize = 10;
+const K: usize = DIFFUSE_K;
 /// Intrinsic scatter of BP-G about the colour locus, mag (measured on tier 0).
 const LOCUS_SCATTER: f64 = 0.03;
 
