@@ -175,14 +175,16 @@ impl Frame {
         }
         // a = pi - xi, the angle from the outward radial; Y = 2 cos^2(a/2)
         let y0 = self.c.y_sky0;
-        let y_limb = (self.par.x_c / self.par.x_r).powi(2) / self.y_span;
+        let y_limb = self.kappa * self.kappa / self.y_span;
+        let map = &self.maps().sky;
         let (sp, cp) = phi.sin_cos();
         let (mut lo, mut hi) = (0.0f64, self.a_limb);
         let mut a = phi.min(0.99 * hi);
         for it in 0..60 {
             let (sx, ca) = a.sin_cos();
             let y = (2.0 * (0.5 * a).cos().powi(2)).max(y_limb);
-            let [(c, dc), (q, dq)] = self.sky_map.value_and_slope((y - y0).min(self.c.u_sky_max));
+            let [(c, dc), (q, dq)] = map.value_and_slope((y - y0).clamp(map.lo, map.hi));
+            let (q, dq) = (q / self.kappa, dq / self.kappa);
             let sn = q * sx;
             // residual angle, and dPhi/da from both components (dY/da = -sin a)
             let r = (sn * cp - c * sp).atan2(c * cp + sn * sp);

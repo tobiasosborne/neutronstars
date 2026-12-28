@@ -9,6 +9,7 @@ pub mod kernel;
 pub mod limb;
 pub mod maps;
 pub mod orbit;
+pub mod pixel;
 pub mod real;
 pub mod reference;
 pub mod simd;

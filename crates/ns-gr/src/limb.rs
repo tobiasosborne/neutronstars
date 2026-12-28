@@ -30,7 +30,7 @@ impl Frame {
         // so the two limb points in that plane are the ends of a diameter
         let t = add(ev.velocity, scale(r, -dot(ev.velocity, r)));
         let t = if norm(t) > 1e-300 { scale(t, 1.0 / norm(t)) } else { cross(ev.normal, r) };
-        let kappa = self.par.x_c / self.par.x_r;
+        let kappa = self.kappa;
         let c = self.par.delta2.sqrt();
         let k = [kappa, -kappa].map(|s| self.cam.sight_of_static(combine(-c, r, s, t, 0.0, r)).0);
         let inside = self.cam.sight_of_static(scale(r, -1.0)).0;

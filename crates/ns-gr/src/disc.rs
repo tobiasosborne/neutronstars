@@ -68,7 +68,7 @@ impl Frame {
         let ev = &self.cam.ev;
         let r = ev.position;
         let phi_hat = cross(ev.normal, r);
-        let kappa = self.par.x_c / self.par.x_r;
+        let kappa = self.kappa;
         let delta = self.par.delta2.sqrt();
         let top = (kappa / delta).asinh();
         let gl = gauss_legendre(n_radial);
@@ -119,7 +119,7 @@ impl Frame {
         let k_in = -dot(k, ev.position);
         let k_t = add(k, scale(ev.position, k_in));
         let sx = norm(k_t);
-        let kappa = self.par.x_c / self.par.x_r;
+        let kappa = self.kappa;
         let sa = sx / kappa;
         assert!(k_in > 0.0 && sa <= 1.0, "pixel ({x}, {y}), sight {n:?}, is not on the star");
         let ca = if kappa * kappa > 0.5 {

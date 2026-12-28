@@ -1,11 +1,12 @@
-//! Time of the full 3840x2160 geometry. `frame_time [threads...]`
+//! Time of the full 3840x2160 geometry. `frame_time <f32|f64> [threads...]`
 use ns_gr::{camera::*, frame::*, orbit::Orbit, star::Star};
 use std::hint::black_box;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::time::Instant;
 
 fn main() {
-    let threads: Vec<usize> = std::env::args().skip(1).map(|s| s.parse().unwrap()).collect();
+    let single = std::env::args().nth(1).expect("f32 or f64") == "f32";
+    let threads: Vec<usize> = std::env::args().skip(2).map(|s| s.parse().unwrap()).collect();
     let threads = if threads.is_empty() { vec![1] } else { threads };
     let rs = 1.2e6;
     let star = Star::new(1.3271244e26 * 1.33, rs).with_spin([0.3, 0.2, 1.0], [1.0, 0.0, 0.0], std::f64::consts::TAU / 7.05520288);
@@ -20,11 +21,14 @@ fn main() {
         }
         let t = Instant::now();
         let mut fr = Frame::new(&star, &cam);
+        fr.warm_up(single);
         for _ in 0..19 {
             fr = black_box(Frame::new(&star, &cam));
+            fr.warm_up(single);
         }
+        fr = fr.without_vectors();
         let setup = t.elapsed().as_secs_f64() / 20.0;
-        println!("{name}: setup {:.3} ms, pieces {:?}", setup * 1e3, fr.pieces());
+        println!("{name}: setup {:.3} ms, pieces {:?}", setup * 1e3, fr.pieces()[single as usize]);
         for &n in &threads {
             let mut best = f64::INFINITY;
             let mut all = vec![];
@@ -36,7 +40,7 @@ fn main() {
                 std::thread::scope(|sc| {
                     for _ in 0..n {
                         sc.spawn(|| {
-                            let mut run = Run::new();
+                            let (mut run, mut run32) = (Run::new(), Run32::new());
                             let mut mine = 0;
                             loop {
                                 let j = next.fetch_add(8, Ordering::Relaxed);
@@ -45,8 +49,14 @@ fn main() {
                                 }
                                 for j in j..(j + 8).min(h) {
                                     for i in (0..w).step_by(RUN) {
-                                        fr.trace_run(i, j, RUN.min((w - i) as usize), &mut run);
-                                        mine += black_box(&run).hits;
+                                        let len = RUN.min((w - i) as usize);
+                                        mine += if single {
+                                            fr.trace_run32(i, j, len, &mut run32);
+                                            black_box(&run32).hits
+                                        } else {
+                                            fr.trace_run(i, j, len, &mut run);
+                                            black_box(&run).hits
+                                        };
                                     }
                                 }
                             }

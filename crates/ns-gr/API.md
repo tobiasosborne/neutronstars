@@ -1,4 +1,4 @@
-# ns-gr — API contract (v0.2, 2026-12-29, lane `gr`)
+# ns-gr — API contract (v0.3, 2026-12-29, lane `gr`)
 
 Everything geometric between an emitting point on the star and a pixel of a
 free-falling camera. Written before the code so that `render` and `surf` can
@@ -117,6 +117,16 @@ impl Frame {
     /// Trace `len <= RUN` pixels of row `j` starting at column `i0`.
     /// Pixel centres. `&self`, no allocation, no shared state: call it from any thread.
     pub fn trace_run(&self, i0: u32, j: u32, len: usize, out: &mut Run);
+    /// The same in single precision, about twice as fast. Accuracy: 1e-6 plus a
+    /// few 1e-7 of the star's angular radius of sight-line displacement, which is
+    /// far below a pixel and below 16-bit colour. `coverage` stays f64.
+    pub fn trace_run32(&self, i0: u32, j: u32, len: usize, out: &mut Run32);
+    /// Skip `k_body` and, on star pixels, `dir`: those entries are then
+    /// meaningless. Everything else is written. Faster.
+    pub fn without_vectors(self) -> Frame;
+    /// The maps are compiled at first use. Call this (single = f32 tier) before
+    /// handing the frame to a thread pool, or the first thread pays.
+    pub fn warm_up(&self, single: bool);
     /// Same for arbitrary sub-pixel positions (adaptive antialiasing).
     pub fn trace_points(&self, xs: &[f64], ys: &[f64], out: &mut Run);
     /// Same for unit sight directions in camera axes.
@@ -132,7 +142,9 @@ impl Frame {
     pub fn coverage_with(&self, limb: &Limb, i: u32, j: u32) -> f64;
 }
 
-/// Structure of arrays, 32-byte aligned, valid for 0..len.
+/// Structure of arrays, 32-byte aligned, valid for 0..len. Reuse one per thread
+/// and do not write to it: the kernel remembers which fields are already zero.
+/// `Run32` is the same with `f32` and `hit: [u32; RUN]`.
 pub struct Run {
     pub len: usize,
     pub hits: usize,               // number of star pixels in the run
@@ -250,3 +262,5 @@ The theorem behind it is in `DERIVATION.md`.
   sight_of_static`, `Frame::trace_sights/coverage_with`, `disc::gauss_legendre`.
   Fixed the meaning of occulted entries in `images_batch`, of the area element
   in `surface_jacobian` and of the polarisation axes at infinity.
+- v0.3 no name changed. Added the single-precision tier `Run32/trace_run32`,
+  `without_vectors`, `warm_up`. A `Run` must be handed back unmodified.

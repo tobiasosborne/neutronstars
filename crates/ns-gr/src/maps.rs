@@ -1,30 +1,24 @@
 //! Certified piecewise polynomials of one variable `u > 0`, with pieces cut at
 //! the leading bits of the floating-point number `u` (2^m pieces per octave).
 use crate::real::Dd;
-use crate::simd::Vector;
+use crate::simd::{Op, Scalar, Vector, Wide};
 
-/// Polynomial degree of every piece.
-pub const DEG: usize = 8;
-pub const NC: usize = DEG + 1;
-
-/// Chebyshev points of the first kind and the matrix from values there to
-/// monomial coefficients, both in double-double.
-pub struct Fitter {
-    pub nodes: [f64; NC],
+/// `N` Chebyshev points of the first kind and the matrix from values there to
+/// the coefficients of the degree `N - 1` interpolant.
+pub struct Fitter<const N: usize> {
+    pub nodes: [f64; N],
     /// coefficient k = sum_j m[k][j] f(node_j)
-    m: [[Dd; NC]; NC],
-    mf: [[f64; NC]; NC],
+    m: [[f64; N]; N],
 }
 
-impl Fitter {
-    pub fn new() -> Fitter {
+impl<const N: usize> Fitter<N> {
+    pub fn new() -> Self {
         // nodes rounded to f64 are used exactly as rounded: Lagrange basis
-        // polynomials are expanded for those very points
-        let nodes: [f64; NC] =
-            std::array::from_fn(|j| (std::f64::consts::PI * (j as f64 + 0.5) / NC as f64).cos());
-        let mut m = [[Dd::new(0.0); NC]; NC];
-        for j in 0..NC {
-            let mut p = [Dd::new(0.0); NC];
+        // polynomials are expanded for those very points, in double-double
+        let nodes: [f64; N] = std::array::from_fn(|j| (std::f64::consts::PI * (j as f64 + 0.5) / N as f64).cos());
+        let mut m = [[0.0; N]; N];
+        for j in 0..N {
+            let mut p = [Dd::new(0.0); N];
             p[0] = Dd::new(1.0);
             let mut deg = 0;
             for (i, &x) in nodes.iter().enumerate() {
@@ -38,151 +32,186 @@ impl Fitter {
                     p[k] = (lower - p[k] * Dd::new(x)) * d;
                 }
             }
-            for k in 0..NC {
-                m[k][j] = p[k];
+            for k in 0..N {
+                m[k][j] = p[k].hi;
             }
         }
-        let mf = m.map(|r| r.map(|x| x.hi));
-        Fitter { nodes, m, mf }
+        Fitter { nodes, m }
     }
     /// Monomial coefficients of the interpolant. Differences to the middle
     /// value keep the rounding proportional to the variation of `f`.
-    pub fn fit(&self, f: &[f64; NC]) -> [f64; NC] {
-        let f0 = f[NC / 2];
-        let mut c: [f64; NC] =
-            std::array::from_fn(|k| (0..NC).map(|j| self.mf[k][j] * (f[j] - f0)).sum());
+    pub fn fit(&self, f: &[f64; N]) -> [f64; N] {
+        let f0 = f[N / 2];
+        let mut c: [f64; N] = std::array::from_fn(|k| (0..N).map(|j| self.m[k][j] * (f[j] - f0)).sum());
         c[0] += f0;
         c
     }
-    pub fn fit_dd(&self, f: &[Dd; NC]) -> [Dd; NC] {
-        std::array::from_fn(|k| {
-            (0..NC).fold(Dd::new(0.0), |s, j| s + self.m[k][j] * f[j])
-        })
+}
+impl<const N: usize> Default for Fitter<N> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
-/// `F` functions on `[lo, hi]`.
-pub struct LogMap<const F: usize> {
+/// `F` functions on `[lo, hi]`, `N` coefficients per piece. A copy of the first
+/// and of the last piece guard the ends, so an argument that rounding pushes a
+/// few ulp outside is safe.
+pub struct LogMap<S, const F: usize, const N: usize> {
     shift: u32,
     base: i64,
     pub lo: f64,
     pub hi: f64,
     /// per piece: mid, 1/half, then the coefficients, highest first, F per degree
-    data: Vec<f64>,
+    data: Vec<Wide<S>>,
 }
 
 const HEAD: usize = 2;
 
-pub fn next_down(x: f64) -> f64 {
-    f64::from_bits(x.to_bits() - 1)
-}
-
-impl<const F: usize> LogMap<F> {
-    const STRIDE: usize = HEAD + F * NC;
+impl<S: Scalar, const F: usize, const N: usize> LogMap<S, F, N> {
+    const STRIDE: usize = HEAD + F * N;
 
     /// Interval of every piece for `2^m` pieces per octave, clipped to `[lo, hi]`.
     pub fn cuts(lo: f64, hi: f64, m: u32) -> Vec<(f64, f64)> {
         assert!(lo > 0.0 && hi > lo && hi.is_finite(), "map interval [{lo}, {hi}]");
-        let shift = 52 - m;
-        let (a, b) = (lo.to_bits() >> shift, next_down(hi).to_bits() >> shift);
+        let shift = S::FRACTION - m;
+        let (a, b) = (S::of(lo).key(shift), S::of(hi).next_down().key(shift));
         (a..=b)
-            .map(|k| (f64::from_bits(k << shift).max(lo), f64::from_bits((k + 1) << shift).min(hi)))
+            .map(|k| (S::from_key(k, shift).val().max(lo), S::from_key(k + 1, shift).val().min(hi)))
             .collect()
     }
 
-    pub fn compile(lo: f64, hi: f64, m: u32, fit: &Fitter, mut f: impl FnMut(f64) -> [f64; F]) -> Self {
-        let shift = 52 - m;
+    pub fn compile(lo: f64, hi: f64, m: u32, fit: &Fitter<N>, mut f: impl FnMut(f64) -> [f64; F]) -> Self {
+        let shift = S::FRACTION - m;
         let cuts = Self::cuts(lo, hi, m);
-        let mut data = Vec::with_capacity(cuts.len() * Self::STRIDE);
+        let mut data = Vec::with_capacity((cuts.len() + 2) * Self::STRIDE);
         for (a, b) in cuts {
-            let (mid, half) = (0.5 * (a + b), 0.5 * (b - a));
-            let mut v = [[0.0; NC]; F];
+            // the coefficients belong to the stored midpoint and scale
+            let mid = S::of(0.5 * (a + b));
+            let inv = S::of(2.0 / (b - a));
+            let (m0, half) = (mid.val(), 1.0 / inv.val());
+            let mut v = [[0.0; N]; F];
             for (j, t) in fit.nodes.iter().enumerate() {
-                let y = f(mid + half * t);
+                let y = f((m0 + half * t).clamp(lo, hi));
                 for i in 0..F {
                     v[i][j] = y[i];
                 }
             }
             let c = v.map(|x| fit.fit(&x));
-            data.push(mid);
-            data.push(1.0 / half);
-            for k in (0..NC).rev() {
+            data.push(Wide([mid; 8]));
+            data.push(Wide([inv; 8]));
+            for k in (0..N).rev() {
                 for ci in &c {
-                    data.push(ci[k]);
+                    data.push(Wide::of(ci[k]));
                 }
             }
         }
-        LogMap { shift, base: (lo.to_bits() >> shift) as i64, lo, hi, data }
+        let last = data.len() - Self::STRIDE;
+        data.extend_from_within(last..);
+        data.splice(0..0, data[..Self::STRIDE].to_vec());
+        LogMap { shift, base: S::of(lo).key(shift) - 1, lo, hi, data }
     }
 
+    /// Pieces, without the guards.
     pub fn len(&self) -> usize {
-        self.data.len() / Self::STRIDE
+        self.data.len() / Self::STRIDE - 2
     }
     pub fn is_empty(&self) -> bool {
-        self.data.is_empty()
+        self.len() == 0
     }
-    /// `(mid, half, coefficients [function][power])` of piece `i`.
-    pub fn piece(&self, i: usize) -> (f64, f64, [[f64; NC]; F]) {
-        let d = &self.data[i * Self::STRIDE..(i + 1) * Self::STRIDE];
-        let c = std::array::from_fn(|f| std::array::from_fn(|k| d[HEAD + F * (DEG - k) + f]));
-        (d[0], 1.0 / d[1], c)
+    /// Pieces per octave are `2^m`.
+    pub fn m(&self) -> u32 {
+        S::FRACTION - self.shift
+    }
+    /// `(mid, 1/half, coefficients [function][power])` of piece `i`.
+    pub fn piece(&self, i: usize) -> (f64, f64, [[f64; N]; F]) {
+        let d = self.at(i as i64 + 1);
+        let c = std::array::from_fn(|f| std::array::from_fn(|k| d[HEAD + F * (N - 1 - k) + f].val()));
+        (d[0].val(), d[1].val(), c)
     }
 
     /// Values and derivatives with respect to `u` at one argument.
     pub fn value_and_slope(&self, u: f64) -> [(f64, f64); F] {
-        assert!(u >= self.lo && u < self.hi, "argument {u} outside the map [{}, {}]", self.lo, self.hi);
-        let (mid, half, c) = self.piece(((u.to_bits() >> self.shift) as i64 - self.base) as usize);
-        let t = (u - mid) / half;
+        assert!(u >= self.lo && u <= self.hi, "argument {u} outside the map [{}, {}]", self.lo, self.hi);
+        let i = (S::of(u).key(self.shift) - self.base - 1).clamp(0, self.len() as i64 - 1);
+        let (mid, inv, c) = self.piece(i as usize);
+        let t = (u - mid) * inv;
         c.map(|c| {
             let (mut p, mut d) = (0.0, 0.0);
             for a in c.iter().rev() {
                 d = f64::mul_add(d, t, p);
                 p = f64::mul_add(p, t, *a);
             }
-            (p, d / half)
+            (p, d * inv)
         })
     }
 
-    /// Evaluate at eight arguments, clamped to the map's interval by the caller.
     #[inline(always)]
-    pub fn eval8<V: Vector>(&self, u: [V; 2]) -> [[V; 2]; F] {
-        let k0 = u[0].key(self.shift, self.base);
-        let k1 = u[1].key(self.shift, self.base);
-        let k = k0[0];
-        if k0 == [k; 4] && k1 == [k; 4] {
-            let d = &self.data[k as usize * Self::STRIDE..][..Self::STRIDE];
-            let (mid, ih) = (V::splat(d[0]), V::splat(d[1]));
-            let t = [u[0].sub(mid).mul(ih), u[1].sub(mid).mul(ih)];
-            let mut y: [[V; 2]; F] = std::array::from_fn(|f| [V::splat(d[HEAD + f]); 2]);
-            let mut q = HEAD + F;
-            for _ in 0..DEG {
-                for (f, yf) in y.iter_mut().enumerate() {
-                    let c = V::splat(d[q + f]);
-                    yf[0] = yf[0].fma(t[0], c);
-                    yf[1] = yf[1].fma(t[1], c);
-                }
-                q += F;
-            }
-            y
-        } else {
-            self.eval8_mixed(u, [k0, k1])
+    fn at(&self, k: i64) -> &[Wide<S>] {
+        &self.data[k as usize * Self::STRIDE..][..Self::STRIDE]
+    }
+
+    /// Evaluate at arguments inside the map (up to rounding).
+    #[inline(always)]
+    pub fn eval<V: Vector<S = S>>(&self, u: V) -> [V; F] {
+        match u.common_key(self.shift) {
+            Some(k) => self.horner(k - self.base, u),
+            None => self.eval_mixed(u),
         }
     }
 
     #[inline(always)]
-    fn eval8_mixed<V: Vector>(&self, u: [V; 2], k: [[i64; 4]; 2]) -> [[V; 2]; F] {
-        let mut out = [[V::splat(0.0); 2]; F];
-        for h in 0..2 {
-            let d = k[h].map(|k| &self.data[k as usize * Self::STRIDE..][..Self::STRIDE]);
-            let col = |q: usize| V::load(&[d[0][q], d[1][q], d[2][q], d[3][q]]);
-            let t = u[h].sub(col(0)).mul(col(1));
+    fn horner<V: Vector<S = S>>(&self, k: i64, u: V) -> [V; F] {
+        let d = self.at(k);
+        let t = u.sub(V::wide(&d[0])).mul(V::wide(&d[1]));
+        let mut y = [t; F];
+        for f in 0..F {
+            y[f] = V::wide(&d[HEAD + f]);
+        }
+        let mut q = HEAD + F;
+        for _ in 1..N {
             for f in 0..F {
-                let mut y = col(HEAD + f);
-                for n in 1..=DEG {
-                    y = y.fma(t, col(HEAD + F * n + f));
-                }
-                out[f][h] = y;
+                y[f] = y[f].fma(t, V::wide(&d[q + f]));
             }
+            q += F;
+        }
+        y
+    }
+
+    #[inline(always)]
+    fn eval_mixed<V: Vector<S = S>>(&self, u: V) -> [V; F] {
+        let mut lanes = [S::of(0.0); 16];
+        u.store(&mut lanes);
+        let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+        for x in &lanes[..V::N] {
+            let k = x.key(self.shift);
+            lo = lo.min(k);
+            hi = hi.max(k);
+        }
+        if hi == lo + 1 {
+            // neighbours along a row: evaluate both pieces
+            let (a, b) = (self.horner(lo - self.base, u), self.horner(hi - self.base, u));
+            let m = u.ge(V::splat(S::from_key(hi, self.shift)));
+            let mut y = a;
+            for f in 0..F {
+                y[f] = b[f].select(m, a[f]);
+            }
+            return y;
+        }
+        let mut y = [[S::of(0.0); 16]; F];
+        for (i, x) in lanes[..V::N].iter().enumerate() {
+            let d = self.at(x.key(self.shift) - self.base);
+            let t = x.arith(d[0].0[0], Op::Sub).arith(d[1].0[0], Op::Mul);
+            for f in 0..F {
+                let mut p = d[HEAD + f].0[0];
+                for n in 1..N {
+                    p = p.madd(t, d[HEAD + F * n + f].0[0]);
+                }
+                y[f][i] = p;
+            }
+        }
+        let mut out = [u; F];
+        for f in 0..F {
+            out[f] = V::load(&y[f]);
         }
         out
     }
@@ -193,26 +222,35 @@ mod tests {
     use super::*;
     use crate::simd::Portable;
 
-    #[test]
-    fn interpolant_reproduces_polynomials_and_indexes_every_piece() {
-        let fit = Fitter::new();
+    fn check<S: Scalar, const L: usize>(tol: f64) {
+        let fit = Fitter::<9>::new();
         let f = |u: f64| [1.0 + u * (2.0 - u * u), u.powi(8) * 1e-2];
         for (lo, hi, m) in [(1.0, 2.0, 3), (0.0123, 2.0, 2), (0.3, 0.31, 4), (0.5, 3.9, 0)] {
-            let map = LogMap::<2>::compile(lo, hi, m, &fit, f);
+            let map = LogMap::<S, 2, 9>::compile(lo, hi, m, &fit, f);
             let mut worst = 0f64;
             for i in 0..=1000 {
-                let u = (lo + (hi - lo) * i as f64 / 1000.0).min(next_down(hi));
-                let v = (u * 0.999).max(lo);
-                let y = map.eval8([Portable::load(&[u, v, u, u]), Portable::splat(u)]);
-                let (mut a, mut b) = ([0.0; 4], [0.0; 4]);
-                y[0][0].store(&mut a);
-                y[1][1].store(&mut b);
+                let u = lo + (hi - lo) * i as f64 / 1000.0;
+                // a neighbour in the next piece, a far one, and equal arguments
+                let v = (u * [0.999, 0.5, 1.0][i % 3]).max(lo);
+                let (u, v) = (S::of(u), S::of(v));
+                let mut a = vec![u; L];
+                a[1] = v;
+                let y = map.eval(Portable::<S, L>::load(&a));
+                let z = map.eval(Portable::<S, L>::splat(u));
+                let (mut p, mut q) = ([u; 8], [u; 8]);
+                y[0].store(&mut p);
+                z[1].store(&mut q);
                 // rounding is proportional to the variation over a piece
-                let rel = |x: f64, w: f64| (x - w).abs() / (1.0 + w.abs() + f(hi)[1] / (1u32 << m) as f64);
-                worst = worst.max(rel(a[0], f(u)[0])).max(rel(a[1], f(v)[0])).max(rel(b[2], f(u)[1]));
+                let rel = |x: S, w: f64| (x.val() - w).abs() / (1.0 + w.abs() + f(hi)[1] / (1u32 << m) as f64);
+                worst = worst.max(rel(p[0], f(u.val())[0])).max(rel(p[1], f(v.val())[0])).max(rel(q[2], f(u.val())[1]));
             }
-            println!("map [{lo}, {hi}] m {m}: {} pieces, max err/(1+|f|) {worst:.2e} tol 1e-14", map.len());
-            assert!(worst < 1e-14);
+            println!("map [{lo}, {hi}] m {m}: {} pieces, max err/(1+|f|) {worst:.2e} tol {tol:.0e}", map.len());
+            assert!(worst < tol);
         }
+    }
+    #[test]
+    fn interpolant_reproduces_polynomials_and_indexes_every_piece() {
+        check::<f64, 4>(1e-14);
+        check::<f32, 8>(5e-6);
     }
 }
