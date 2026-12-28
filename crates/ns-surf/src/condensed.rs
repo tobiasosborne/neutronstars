@@ -114,6 +114,38 @@ impl CondensedSurface {
     }
 }
 
+/// Intensity reflectivities between the linear vacuum modes, `R[j][j']` =
+/// incident j' to reflected j, order [X, O]: X has its electric vector along
+/// k x B, O lies in the k-B plane. The reflected ray is (mu, phi_k), the
+/// incident one its specular partner (-mu, phi_k). This is the lower boundary
+/// of a hydrogen layer; the emissivity of mode j is 1 - sum_j' R[j][j'].
+///
+/// With r in the (s, p) basis and e_j the mode vectors of either ray,
+/// R[j][j'] = |e_j^T r e_j'|^2: the modes far below the cyclotron line are
+/// linear, so no phase enters.
+pub fn mode_reflectivity(r: &M2, mu: f64, theta_bn: f64, phi_k: f64) -> [[f64; 2]; 2] {
+    let b = field_in_wave_frame(theta_bn, phi_k);
+    let s = (1.0 - mu * mu).max(0.0).sqrt();
+    // (s, p) components of the unit X vector, from the projection of B
+    let x_mode = |p: [f64; 3]| {
+        let (bs, bp) = (b[1], b[0] * p[0] + b[1] * p[1] + b[2] * p[2]);
+        let n = bs.hypot(bp);
+        // k parallel to B: the modes are degenerate and any basis is a basis
+        if n < 1e-14 { [1.0, 0.0] } else { [bp / n, -bs / n] }
+    };
+    let (out, inc) = (x_mode([mu, 0.0, -s]), x_mode([mu, 0.0, s]));
+    let e = |x: [f64; 2], j: usize| if j == 0 { x } else { [-x[1], x[0]] };
+    let mut m = [[0.0; 2]; 2];
+    for (j, row) in m.iter_mut().enumerate() {
+        for (jj, v) in row.iter_mut().enumerate() {
+            let (a, b) = (e(out, j), e(inc, jj));
+            let amp = (r[0][0].scale(b[0]) + r[0][1].scale(b[1])).scale(a[0]) + (r[1][0].scale(b[0]) + r[1][1].scale(b[1])).scale(a[1]);
+            *v = amp.norm2();
+        }
+    }
+    m
+}
+
 /// Field direction in the wave frame (x along the photon azimuth).
 pub fn field_in_wave_frame(theta_bn: f64, phi_k: f64) -> [f64; 3] {
     let (st, ct) = theta_bn.sin_cos();

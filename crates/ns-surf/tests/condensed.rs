@@ -160,3 +160,35 @@ proptest! {
         }}
     }
 }
+
+#[test]
+fn mode_reflectivities_conserve_energy_and_match_the_stokes_emissivity() {
+    use ns_surf::condensed::*;
+    // 1. the sum over modes is basis independent; 2. Q in the mode basis equals
+    // the Stokes emissivity rotated to the projected field; 3. a conductor
+    // without field structure keeps X in X when B is normal.
+    let mut worst = 0.0f64;
+    for ions in [Ions::Free, Ions::Fixed] {
+        let c = CondensedSurface::new(1e13, 26.0, 55.845, 7e4, 4e17, 2e18, ions);
+        for (e, mu, th, ph) in [(0.003, 0.4, 0.8, 1.0), (0.07, 0.8, 1.3, 2.5), (0.4, 0.15, 0.2, 4.0), (1.2, 0.95, 1.5, 0.1)] {
+            let r = c.reflect(kev_to_hz(e), mu, th, ph);
+            let m = mode_reflectivity(&r, mu, th, ph);
+            let j = emissivity_stokes(&r);
+            let em = [0.5 * (1.0 - m[0][0] - m[0][1]), 0.5 * (1.0 - m[1][0] - m[1][1])];
+            // projection of B on the sky of the outgoing ray, in (s, p)
+            let b = field_in_wave_frame(th, ph);
+            let sn = (1.0 - mu * mu).sqrt();
+            let (bs, bp) = (b[1], b[0] * mu - b[2] * sn);
+            let chi = bp.atan2(bs);
+            let q = j.q * (2.0 * chi).cos() + j.u * (2.0 * chi).sin();
+            worst = worst.max((em[0] + em[1] - j.i).abs()).max((em[1] - em[0] - q).abs());
+        }
+    }
+    println!("mode emissivities against Stokes I and Q about the projected field: worst {worst:.1e} tol 1e-12");
+    assert!(worst < 1e-12);
+    let c = CondensedSurface::new(1e13, 26.0, 55.845, 7e4, 4e17, 2e18, Ions::Fixed);
+    let r = c.reflect(kev_to_hz(0.002), 0.5, 0.0, 0.0);
+    let m = mode_reflectivity(&r, 0.5, 0.0, 0.0);
+    println!("B along n: R_XX = |r_ss|^2 {:.6} {:.6}, R_OO = |r_pp|^2 {:.6} {:.6}", m[0][0], r[0][0].norm2(), m[1][1], r[1][1].norm2());
+    assert!((m[0][0] - r[0][0].norm2()).abs() < 1e-14 && (m[1][1] - r[1][1].norm2()).abs() < 1e-14);
+}

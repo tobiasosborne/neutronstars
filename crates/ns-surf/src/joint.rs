@@ -25,7 +25,8 @@ pub struct Quadratic {
     pub bins: usize,
     c0: f64,
     b: Vec<f64>,
-    g: Vec<f64>,
+    /// G = R^T R by pivoted Cholesky, `rank` rows of length n_nodes
+    r: Vec<f64>,
     /// expected-count response, kept for residuals
     pub resp: Vec<f64>,
     pub data: Vec<f64>,
@@ -49,15 +50,40 @@ pub fn cholesky(a: &mut [f64], n: usize) {
     }
 }
 
+/// Rows R with A close to R^T R. Stops when |f.(A - R^T R).f| <= `tol` for every
+/// 0 <= f <= 2 `scale`: the remainder D is positive semidefinite, so the form
+/// is at most (sum_i f_i sqrt(D_ii))^2.
+pub fn pivoted_cholesky(mut a: Vec<f64>, n: usize, scale: &[f64], tol: f64) -> Vec<f64> {
+    let mut r = Vec::new();
+    for _ in 0..n {
+        let left = |i: usize| scale[i] * a[i * n + i].max(0.0).sqrt();
+        let p = (0..n).max_by(|&i, &j| left(i).total_cmp(&left(j))).unwrap();
+        if (2.0 * (0..n).map(left).sum::<f64>()).powi(2) < tol {
+            break;
+        }
+        let s = a[p * n + p].sqrt();
+        let row: Vec<f64> = a[p * n..(p + 1) * n].iter().map(|v| v / s).collect();
+        for i in 0..n {
+            for j in 0..n {
+                a[i * n + j] -= row[i] * row[j];
+            }
+        }
+        r.extend_from_slice(&row);
+    }
+    r
+}
+
 impl Quadratic {
     /// `sets`: spectra that share one calibration field, one per epoch or side
-    /// with its epoch number; `range` in keV; `reference` gives S for each set.
-    pub fn new(name: &str, sets: &[(&Spectrum, usize)], range: (f64, f64), wavelength: bool, reference: &dyn Fn(&Spectrum) -> Vec<f64>, cal: (f64, f64, f64)) -> Quadratic {
+    /// with its epoch number; `range` in keV; `reference`
+    /// is the absorbed blackbody that gives S.
+    pub fn new(name: &str, sets: &[(&Spectrum, usize)], range: (f64, f64), wavelength: bool, reference: [f64; 3], cal: (f64, f64, f64)) -> Quadratic {
         let nn = sets[0].0.nodes.e_kev.len();
+        let scale = &reference_photons(sets[0].0, reference);
         let (mut data, mut var, mut s, mut e_bin, mut resp) = (vec![], vec![], vec![], vec![], vec![]);
         for (sp, epoch) in sets {
             assert!(sp.nodes == sets[0].0.nodes, "Quadratic: node grids differ");
-            let r = reference(sp);
+            let r = reference_counts(sp, reference);
             for k in 0..sp.bins() {
                 let mid = 0.5 * (sp.edges[k] + sp.edges[k + 1]);
                 let e = if wavelength { HC_KEV_ANGSTROM / mid } else { mid };
@@ -109,16 +135,17 @@ impl Quadratic {
                 }
             }
         }
-        Quadratic { name: name.into(), bins: n, c0, b, g, resp, data, sigma, e_bin }
+        let r = pivoted_cholesky(g, nn, scale, 1e-2);
+        Quadratic { name: name.into(), bins: n, c0, b, r, resp, data, sigma, e_bin }
     }
     pub fn chi2(&self, f: &[f64]) -> f64 {
         let n = self.b.len();
         assert_eq!(f.len(), n);
-        let mut q = 0.0;
-        for (row, fi) in self.g.chunks_exact(n).zip(f) {
-            q += fi * dot(row, f);
-        }
+        let q: f64 = self.r.chunks_exact(n).map(|row| dot(row, f).powi(2)).sum();
         self.c0 - 2.0 * dot(&self.b, f) + q
+    }
+    pub fn rank(&self) -> usize {
+        self.r.len() / self.b.len()
     }
     /// data/model - 1 in bands of keV, all epochs together.
     pub fn residuals(&self, f: &[f64], edges: &[f64]) -> Vec<f64> {
@@ -141,6 +168,12 @@ impl Quadratic {
 
 /// hc in keV Angstrom.
 pub const HC_KEV_ANGSTROM: f64 = H_PLANCK * C_LIGHT / EV * 1e5;
+
+/// Fit ranges. pn stops at 0.3 keV, below which its redistribution matrix
+/// disagrees with LETG by more than 10 %.
+pub const LETG_KEV: (f64, f64) = (0.13, 0.62);
+pub const PN_KEV: (f64, f64) = (0.30, 0.80);
+const NODES_KEV: (f64, f64) = (0.1, 1.6);
 
 /// Observed pulse amplitude of the pn light curve and its error
 /// (obs.rxj1856-pulse-amplitude): "0.96+-0.06 %".
@@ -187,20 +220,19 @@ pub fn photons(nu: f64) -> f64 {
     1e3 * EV / (H_PLANCK * H_PLANCK * nu)
 }
 
-fn reference(sp: &Spectrum, p: [f64; 3]) -> Vec<f64> {
-    // absorbed blackbody: kT keV, km at 120 pc, 1e20 cm^-2
+/// Absorbed blackbody at the nodes: kT keV, km at 120 pc, 1e20 cm^-2.
+fn reference_photons(sp: &Spectrum, p: [f64; 3]) -> Vec<f64> {
     let a = std::f64::consts::PI * (p[1] * 1e5 / (120.0 * PARSEC)).powi(2);
-    let f: Vec<f64> = sp
-        .nodes
-        .e_kev
-        .iter()
-        .map(|e| {
-            let nu = kev_to_hz(*e);
-            a * planck_nu(nu, p[0] * 1e3 * EV / K_B) * photons(nu) * (-p[2] * 1e20 * sigma_mm83(*e)).exp()
-        })
-        .collect();
+    let one = |e: &f64| {
+        let nu = kev_to_hz(*e);
+        a * planck_nu(nu, p[0] * 1e3 * EV / K_B) * photons(nu) * (-p[2] * 1e20 * sigma_mm83(*e)).exp()
+    };
+    sp.nodes.e_kev.iter().map(one).collect()
+}
+
+fn reference_counts(sp: &Spectrum, p: [f64; 3]) -> Vec<f64> {
     let mut m = vec![0.0; sp.bins()];
-    sp.fold(&f, &mut m);
+    sp.fold(&reference_photons(sp, p), &mut m);
     m
 }
 
@@ -210,11 +242,21 @@ impl Joint {
         let read = |n: &str| Spectrum::read(&data.join(format!("{n}.fold")));
         let l: Vec<Spectrum> = ["letg_2000_2001_m", "letg_2000_2001_p", "letg_2013_2019_m", "letg_2013_2019_p"].map(read).into();
         let p: Vec<Spectrum> = ["pn_e1", "pn_e2", "pn_e3"].map(read).into();
-        let (rl, rp) = (|s: &Spectrum| reference(s, [0.0621, 5.13, 0.96]), |s: &Spectrum| reference(s, [0.0627, 4.6, 0.41]));
+        let (rl, rp) = ([0.0621, 5.13, 0.96], [0.0627, 4.6, 0.41]);
+        // photons outside 0.1 to 1.6 keV do not reach the fitted bins
+        let (mut l, mut p) = (l, p);
+        for s in &mut l {
+            let lost = s.trim(NODES_KEV.0, NODES_KEV.1, &reference_photons(s, rl), &|a| (LETG_KEV.0..LETG_KEV.1).contains(&(HC_KEV_ANGSTROM / a)));
+            assert!(lost < 2e-3, "{}: {lost:e} of the counts lost by trimming", s.label);
+        }
+        for s in &mut p {
+            let lost = s.trim(NODES_KEV.0, NODES_KEV.1, &reference_photons(s, rp), &|e| (PN_KEV.0..PN_KEV.1).contains(&e));
+            assert!(lost < 2e-3, "{}: {lost:e} of the counts lost by trimming", s.label);
+        }
         let sets: Vec<(&Spectrum, usize)> = l.iter().zip([0, 0, 1, 1]).collect();
-        let letg = Quadratic::new("LETG", &sets, (0.13, 0.62), true, &rl, (0.05, 0.03, 0.15));
+        let letg = Quadratic::new("LETG", &sets, LETG_KEV, true, rl, (0.05, 0.03, 0.15));
         let sets: Vec<(&Spectrum, usize)> = p.iter().zip([0, 1, 2]).collect();
-        let pn = Quadratic::new("pn", &sets, (0.30, 0.80), false, &rp, (0.05, 0.03, 0.15));
+        let pn = Quadratic::new("pn", &sets, PN_KEV, false, rp, (0.05, 0.03, 0.15));
         let e_kev = l[0].nodes.e_kev.clone();
         let n = e_kev.len();
         let mut pulse_row = vec![0.0; n];
@@ -297,13 +339,13 @@ mod tests {
     fn quadratic_form_equals_the_direct_statistic_without_calibration_error() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
         let sp = Spectrum::read(&root.join("letg_2000_2001_m.fold"));
-        let r = |s: &Spectrum| reference(s, [0.0621, 5.13, 0.96]);
-        let q = Quadratic::new("t", &[(&sp, 0)], (0.13, 0.62), true, &r, (0.0, 0.0, 0.1));
+        let r = [0.0621, 5.13, 0.96];
+        let q = Quadratic::new("t", &[(&sp, 0)], (0.13, 0.62), true, r, (0.0, 0.0, 0.1));
         let f: Vec<f64> = sp.nodes.e_kev.iter().map(|e| { let nu = kev_to_hz(*e); 1.1 * std::f64::consts::PI * (5e5 / (120.0 * PARSEC)).powi(2) * planck_nu(nu, 7.2e5) * photons(nu) * (-0.8e20 * sigma_mm83(*e)).exp() }).collect();
         let n = f.len();
         let direct: f64 = (0..q.bins).map(|i| ((q.data[i] - dot(&q.resp[i * n..(i + 1) * n], &f)) / q.sigma[i]).powi(2)).sum();
         let got = q.chi2(&f);
-        println!("chi^2: direct sum {direct:.8}, quadratic form {got:.8}, {} bins, tol 1e-6", q.bins);
-        assert!((got - direct).abs() < 1e-6 * direct);
+        println!("chi^2: direct sum {direct:.8}, quadratic form {got:.8}, {} bins, rank {} of {n}, tol 1e-2 absolute", q.bins, q.rank());
+        assert!((got - direct).abs() < 1e-2);
     }
 }

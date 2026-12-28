@@ -82,6 +82,27 @@ impl Spectrum {
             *o = dot(row, flux);
         }
     }
+    /// Drop the nodes outside [lo, hi] keV. Returns the largest share of any
+    /// bin's counts that is lost for the photon spectrum `f`.
+    pub fn trim(&mut self, lo: f64, hi: f64, f: &[f64], used: &dyn Fn(f64) -> bool) -> f64 {
+        let n = self.nodes.e_kev.len();
+        let keep: Vec<usize> = (0..n).filter(|&i| self.nodes.e_kev[i] >= lo && self.nodes.e_kev[i] <= hi).collect();
+        let (a, b) = (keep[0], *keep.last().unwrap() + 1);
+        let mut lost = 0.0f64;
+        for (k, row) in self.resp.chunks_exact(n).enumerate() {
+            if used(0.5 * (self.edges[k] + self.edges[k + 1])) {
+                let all = dot(row, f);
+                if all > 0.0 {
+                    lost = lost.max(1.0 - dot(&row[a..b], &f[a..b]) / all);
+                }
+            }
+        }
+        self.resp = self.resp.chunks_exact(n).flat_map(|r| r[a..b].to_vec()).collect();
+        let mut seg: Vec<usize> = self.nodes.seg.iter().map(|s| (*s).clamp(a, b) - a).collect();
+        seg.dedup();
+        self.nodes = Nodes { e_kev: self.nodes.e_kev[a..b].to_vec(), seg };
+        lost
+    }
     /// Add another spectrum taken with the same binning and node grid.
     pub fn stack(&mut self, o: &Spectrum) {
         assert!(self.edges == o.edges && self.nodes == o.nodes, "stack: grids differ");

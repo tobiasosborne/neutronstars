@@ -10,6 +10,7 @@ pub mod ism;
 pub mod joint;
 pub mod kernel;
 pub mod lens;
+pub mod model;
 pub mod quad;
 pub mod star;
 pub mod surfaces;

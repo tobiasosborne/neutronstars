@@ -28,11 +28,25 @@ impl Condensed {
     }
 }
 
-impl SpectralModel for Condensed {
-    fn ratio(&self, nu: &[f64], _t: f64, b: f64, theta_bn: f64, mu: f64, phi_k: f64, out: &mut [f64]) {
+impl Condensed {
+    /// Emissivity at one signed azimuth.
+    pub fn raw(&self, nu: &[f64], b: f64, theta_bn: f64, mu: f64, phi_k: f64, out: &mut [f64]) {
         let s = self.surface(b);
         for (o, nu) in out.iter_mut().zip(nu) {
             *o = emissivity_stokes(&s.reflect(*nu, mu, theta_bn, phi_k)).i;
+        }
+    }
+}
+
+impl SpectralModel for Condensed {
+    fn ratio(&self, nu: &[f64], _t: f64, b: f64, theta_bn: f64, mu: f64, phi_k: f64, out: &mut [f64]) {
+        // J(phi) != J(-phi) in a magnetised medium. `disc_nodes` covers half the
+        // disc; the mirrored half sees -phi, so the even part is what counts.
+        let s = self.surface(b);
+        for (o, nu) in out.iter_mut().zip(nu) {
+            let d = s.dielectric(*nu);
+            let j = |p: f64| emissivity_stokes(&reflect_tensor(&d, mu, field_in_wave_frame(theta_bn, p))).i;
+            *o = 0.5 * (j(phi_k) + j(-phi_k));
         }
     }
     fn temperatures(&self) -> Vec<f64> {
