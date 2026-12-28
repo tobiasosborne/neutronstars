@@ -1,6 +1,6 @@
 # Recomputation tree (rendered by truth/check.py; do not edit)
 
-roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
+roots: 62; nodes: 493; green: 180, yellow: 313, red: 0
 
 - 🟡 **colour.reinhard-lwhite-limits** [stub/derivable] Limits of the Lwhite operator — 1 stub(s) below
   - 🟢 **colour.reinhard-white-operator** [leaf/convention] Global operator with burn-out Lwhite, Reinhard eq. 4
@@ -267,7 +267,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
     - 🟡 **opacity.approx-vacuum-low-energy** [stub/derivable] Vacuum polarisation from the Euler-Heisenberg Lagrangian, added linearly
       - (see above)
 
-- 🟡 **pipeline.rendered-frame** [stub/derivable] Rendered frame (HDR radiance plus derived display image) — 21981 stub(s) below
+- 🟡 **pipeline.rendered-frame** [stub/derivable] Rendered frame (HDR radiance plus derived display image) — 21030 stub(s) below
   - 🟡 **pipeline.pixel-radiance** [stub/derivable] Pixel spectral radiance in the camera frame (unpolarised)
     - 🟡 **gr.approx-opaque-surface** [stub/derivable] Opaque star with transparent exterior
     - 🟡 **pipeline.camera-tetrad-projection** [stub/derivable] Camera tetrad and pixel-to-photon-momentum projection
@@ -373,9 +373,9 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
             - (see above)
           - 🟡 **gr.timelike-constants-schwarzschild** [stub/derivable] Timelike Schwarzschild geodesic: E, L per unit rest mass; affine parameter is proper time
             - (see above)
-        - 🟡 **const.gm-sun-nominal-cgs** [stub/derivable] (GM)^N_sun in CGS
+        - 🟢 **const.gm-sun-nominal-cgs** [owned/derivable] (GM)^N_sun in CGS
           - 🟢 **const.gm-sun-nominal** [leaf/convention] Nominal solar mass parameter (GM)^N_sun
-        - 🟡 **const.m-sun-nominal-cgs** [stub/derivable] Solar mass from (GM)^N_sun / G in grams
+        - 🟢 **const.m-sun-nominal-cgs** [owned/derivable] Solar mass from (GM)^N_sun / G in grams
           - 🟢 **const.gm-sun-nominal** [leaf/convention] Nominal solar mass parameter (GM)^N_sun
             - (see above)
           - 🟢 **const.newtonian-gravitation** [leaf/measured] Newtonian constant of gravitation
@@ -395,7 +395,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
               - (see above)
           - 🟡 **gr.schwarzschild-line-element** [stub/derivable] Schwarzschild line element (a = 0 reduction), exterior metric
             - (see above)
-          - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+          - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
             - 🟢 **const.speed-of-light** [leaf/measured] Speed of light in vacuum
             - 🟢 **const.newtonian-gravitation** [leaf/measured] Newtonian constant of gravitation
               - (see above)
@@ -431,9 +431,9 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
                 - (see above)
             - 🟢 **const.gm-sun-nominal** [leaf/convention] Nominal solar mass parameter (GM)^N_sun
               - (see above)
-            - 🟡 **const.gm-sun-nominal-cgs** [stub/derivable] (GM)^N_sun in CGS
+            - 🟢 **const.gm-sun-nominal-cgs** [owned/derivable] (GM)^N_sun in CGS
               - (see above)
-            - 🟡 **const.m-sun-nominal-cgs** [stub/derivable] Solar mass from (GM)^N_sun / G in grams
+            - 🟢 **const.m-sun-nominal-cgs** [owned/derivable] Solar mass from (GM)^N_sun / G in grams
               - (see above)
             - 🟢 **const.erg-joule** [leaf/convention] Erg in joules (CGS energy unit)
             - 🟢 **const.gauss-tesla** [leaf/convention] Gauss in tesla (CGS magnetic flux density)
@@ -630,7 +630,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
           - (see above)
         - 🟢 **const.speed-of-light** [leaf/measured] Speed of light in vacuum
           - (see above)
-        - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+        - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
           - (see above)
       - 🟡 **pipeline.surface-radiance-h-atmosphere** [stub/derivable] Hydrogen-atmosphere surface radiance
         - 🟡 **rt.emergent-intensity-mcphac** [stub/derivable] Emergent specific intensity from the Feautrier solution (McPHAC)
@@ -747,7 +747,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
                     - (see above)
                   - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
                     - (see above)
-            - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+            - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
               - (see above)
           - 🟡 **pipeline.mode-opacities** [stub/derivable] Normal-mode absorption and scattering opacities
             - 🟡 **opacity.mode-absorption-opacity** [stub/derivable] Absorption opacity in a normal mode
@@ -833,9 +833,9 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
               - 🟡 **pipeline.gaunt-factor** [stub/derivable] Thermally averaged free-free Gaunt factor from Coulomb wavefunctions
                 - 🟡 **opacity.coulomb-log-classical** [stub/derivable] Classical (Born, B = 0) Coulomb logarithm
                   - (see above)
-                - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+                - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
                   - (see above)
-              - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+              - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
                 - (see above)
             - 🟡 **pipeline.scattering-opacity** [stub/derivable] Electron and proton scattering cross sections
               - 🟡 **opacity.thomson-cross-section** [stub/derivable] Nonmagnetic Thomson cross section
@@ -860,7 +860,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
                 - 🟢 **rt.notation-cond-energies-geometry** [?/?] Notation: energies, field and angle geometry of the condensed surface
               - 🟡 **rt.dipole-phase-function-mcphac** [stub/derivable] Dipole (Rayleigh) and isotropic Thomson scattering kernels (McPHAC)
                 - (see above)
-              - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+              - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
                 - (see above)
             - 🟡 **pipeline.polarisation-modes** [stub/derivable] Normal modes of the magnetised plasma plus vacuum
               - 🟡 **opacity.dielectric-tensor-polarizability** [stub/derivable] Plasma plus vacuum dielectric tensor and cyclic polarisabilities
@@ -899,9 +899,9 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
                   - (see above)
                 - 🟡 **opacity.field-qed-bq** [stub/derivable] QED critical field B_Q
                   - (see above)
-                - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+                - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
                   - (see above)
-              - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+              - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
                 - (see above)
           - 🟡 **pipeline.vacuum-mode-conversion** [stub/derivable] Vacuum resonance and partial mode conversion
             - 🟡 **opacity.vacuum-resonance-density** [stub/fit] Vacuum resonance density
@@ -930,7 +930,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
               - (see above)
             - 🟡 **pipeline.atmosphere-structure** [stub/derivable] Atmosphere structure: hydrostatics and equation of state
               - (see above)
-          - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+          - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
             - (see above)
       - 🟡 **pipeline.surface-radiance-condensed** [stub/derivable] Thin hydrogen layer over a condensed surface
         - 🟡 **rt.cond-kirchhoff-law** [stub/derivable] Kirchhoff emission of a macroscopic body, van Adelsberg 2005 eqs. 7-8
@@ -1056,7 +1056,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
           - 🟡 **obs.rxj1856-ho2007-b-field** [stub/code] Ho+2007 thin-atmosphere fit: magnetic field (B = 4e12 G model)
         - 🟡 **pipeline.atmosphere-solve** [stub/derivable] Two-mode Feautrier atmosphere solve with temperature correction
           - (see above)
-        - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+        - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
           - (see above)
       - 🟡 **pipeline.surface-maps-temperature** [stub/derivable] Surface temperature map T_s(theta, phi)
         - 🟡 **surface.gh83-temperature-distribution** [stub/derivable] Greenstein-Hartke surface temperature distribution (GH83 eq. 14)
@@ -1143,7 +1143,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
             - (see above)
           - 🟡 **pipeline.scattering-opacity** [stub/derivable] Electron and proton scattering cross sections
             - (see above)
-          - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+          - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
             - (see above)
         - 🟡 **pipeline.surface-maps-field** [stub/derivable] Surface magnetic field map
           - (see above)
@@ -1256,7 +1256,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
           - (see above)
         - 🟢 **obs.rxj1856-parallax-walter2010-table3** [leaf/measured] RX J1856.5-3754 mean parallax (Walter+2010, Table 3)
       - 🟢 **obs.hipparcos-optical-realization-icrs** [leaf/convention] Hipparcos 1997 catalogue as the optical realization of the ICRS
-      - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+      - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
         - (see above)
     - 🟡 **pipeline.star-scale-adaptive** [stub/derivable] Scale-adaptive star rendering (point source to resolved disc)
       - 🟡 **gr.disk-angular-radius** [stub/derivable] Angular radius of the observed stellar disk
@@ -1349,7 +1349,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
           - (see above)
       - 🟡 **pipeline.ns-exterior-spacetime** [stub/derivable] Schwarzschild exterior of RX J1856
         - (see above)
-    - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+    - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
       - (see above)
   - 🟡 **pipeline.display-exposure-tone** [stub/derivable] Exposure, glare and tone mapping
     - 🟢 **colour.reinhard-log-average-luminance** [leaf/convention] Log-average (world) luminance, Reinhard eq. 1
@@ -1480,7 +1480,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
         - 🟢 **colour.notation-srgb-nonlinear** [?/?] Non-linear sRGB symbols
           - (see above)
       - 🟢 **colour.k-cd-luminous-efficacy** [leaf/convention] Luminous efficacy K_cd = 683 lm/W at 540e12 Hz (SI definition)
-      - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+      - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
         - (see above)
       - 🟡 **pipeline.pixel-radiance** [stub/derivable] Pixel spectral radiance in the camera frame (unpolarised)
         - (see above)
@@ -1527,7 +1527,7 @@ roots: 62; nodes: 493; green: 177, yellow: 316, red: 0
       - (see above)
     - 🟡 **pipeline.ns-exterior-spacetime** [stub/derivable] Schwarzschild exterior of RX J1856
       - (see above)
-    - 🟡 **pipeline.constant-set** [stub/derivable] Constant set (CODATA 2018 plus IAU units)
+    - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
       - (see above)
     - 🟡 **obs.rxj1856-ho2007-nh** [stub/code] Ho+2007 thin-atmosphere fit: column density N_H (B = 4e12 G)
       - (see above)
