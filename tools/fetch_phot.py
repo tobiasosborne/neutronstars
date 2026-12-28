@@ -60,6 +60,7 @@ FILES |= {
 # level (407) and the PQ transfer characteristic of the VUI (453, 458).
 H265 = ("https://www.itu.int/rec/dologin_pub.asp?lang=e&id="
         "T-REC-H.265-202601-I!!PDF-E&type=items")
+HEADERS = "stsci_trds_headers"
 H265_KEY = "itu_h265_2026_hdr_metadata"
 H265_PAGES = [386, 387, 407, 453, 458]
 
@@ -76,6 +77,22 @@ def fetch_h265() -> None:
         text = b"".join(subprocess.run(["pdftotext", "-layout", "-f", str(p), "-l", str(p), full, "-"],
                                        check=True, capture_output=True).stdout for p in H265_PAGES)
         out.write_bytes(text)
+
+
+def dump_headers() -> None:
+    """Header cards of every FITS file, verbatim, so that truth/ entries can quote them."""
+    lines = []
+    for rel in sorted(k for k in FILES if k.endswith(".fits")):
+        raw, at = (REFS / rel).read_bytes(), 0
+        lines.append(f"==== refs/{rel}")
+        while True:
+            card = raw[at:at + 80].decode("ascii").rstrip()
+            at += 80
+            if card == "END":
+                break
+            if card:
+                lines.append(card)
+    (REFS / f"{HEADERS}.txt").write_text("\n".join(lines) + "\n")
 
 
 def main() -> int:
@@ -112,6 +129,8 @@ def main() -> int:
                     print(f"NO CHECKSUM {k}"); bad += 1
             elif known[k] != digest:
                 print(f"MISMATCH {k}: expected {known[k]}, computed {digest}"); bad += 1
+    if not bad and not (REFS / f"{HEADERS}.txt").exists():
+        dump_headers()
     print(f"{len(FILES)} files, {bad} problems")
     return 1 if bad else 0
 

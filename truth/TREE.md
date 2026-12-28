@@ -1,6 +1,6 @@
 # Recomputation tree (rendered by truth/check.py; do not edit)
 
-roots: 62; nodes: 493; green: 180, yellow: 313, red: 0
+roots: 65; nodes: 501; green: 188, yellow: 313, red: 0
 
 - 🟡 **colour.reinhard-lwhite-limits** [stub/derivable] Limits of the Lwhite operator — 1 stub(s) below
   - 🟢 **colour.reinhard-white-operator** [leaf/convention] Global operator with burn-out Lwhite, Reinhard eq. 4
@@ -1656,6 +1656,10 @@ roots: 62; nodes: 493; green: 180, yellow: 313, red: 0
 
 - 🟢 **const.r-sun-nominal** [leaf/convention] Nominal solar radius R^N_sun
 
+- 🟢 **obs.abmag-definition** [leaf/convention] ABMAG photometric system
+  - 🟢 **obs.photon-weighted-band-mean** [leaf/convention] Photon-weighted mean flux density in a band
+    - 🟢 **obs.hst-throughput-tables** [leaf/measured] HST component throughputs (STScI TRDS)
+
 - 🟢 **obs.hipparcos-five-parameter-set** [leaf/convention] Hipparcos new reduction: basic five-parameter solutions; parallax and proper-motion components tabulated
 
 - 🟢 **obs.hipparcos-new-reduction-star-counts** [leaf/measured] Hipparcos new reduction: 117 955 stars, 102 072 with five-parameter solutions
@@ -1672,7 +1676,19 @@ roots: 62; nodes: 493; green: 180, yellow: 313, red: 0
 
 - 🟢 **obs.mellinger-resolution-and-range** [leaf/measured] Mellinger 2009 panorama: pixel scale, limiting magnitude, dynamic range
 
+- 🟢 **obs.r5-verdict** [owned/derivable] Verdict rule of requirement R5
+  - 🟢 **obs.rxj1856-hst-photometry-vkk2001** [leaf/measured] RX J1856.5-3754 WFPC2 magnitudes (van Kerkwijk & Kulkarni 2001)
+  - 🟢 **obs.photon-weighted-band-mean** [leaf/convention] Photon-weighted mean flux density in a band
+    - 🟢 **obs.hst-throughput-tables** [leaf/measured] HST component throughputs (STScI TRDS)
+  - 🟢 **obs.stmag-definition** [leaf/convention] STMAG photometric system
+  - 🟢 **obs.ccm89-extinction-law** [owned/fit] Mean extinction law of Cardelli, Clayton & Mathis (1989)
+
 - 🟢 **obs.rxj1856-xray-pulsed-fraction-limit** [leaf/measured] RX J1856.5-3754 X-ray periodic variation upper limit (Burwitz+2003)
+
+- 🟢 **obs.vegamag-definition** [leaf/convention] VEGAMAG photometric system
+  - 🟢 **obs.photon-weighted-band-mean** [leaf/convention] Photon-weighted mean flux density in a band
+    - 🟢 **obs.hst-throughput-tables** [leaf/measured] HST component throughputs (STScI TRDS)
+  - 🟢 **obs.vega-calspec** [leaf/measured] Flux-calibrated spectrum of Vega (CALSPEC alpha_lyr_stis_012)
 
 - 🟢 **surface.gh83-modulation-definition** [leaf/convention] Degree of modulation of a pulsed thermal light curve (GH83)
   - 🟢 **surface.notation-geometry** [?/?] Surface/viewing geometry symbols (GH83, PPP15, PHC16)

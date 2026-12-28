@@ -806,3 +806,144 @@ anchor = "is the characteristic age, as-"
 ocr = "good"
 status = "blessed"
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Adopt `\\nu_spin` and `\\dot\\nu_spin`, explicitly alias `P_{1856}` to `P_spin`, and omit `\\dot E` until its sign convention is resolved. Source ν means spin frequency here." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Anchor is the Table 2 characteristic-age definition ( Timing:181–184). Listed quantities and units match 169–178. Spin-frequency aliases are explicit; the disputed energy formula is omitted." }]
+# ================================================================ lane phot, 2026-12-28
+# Measured photometry, passbands and the relations of ns-phot. Status proposed: no cross-model review yet.
+
+[[entry]]
+id = "obs.rxj1856-hst-photometry-vkk2001"
+kind = "datum"
+provenance = "measured"
+ownership = "leaf"
+domain = "obs"
+name = "RX J1856.5-3754 WFPC2 magnitudes (van Kerkwijk & Kulkarni 2001)"
+statement = "HSTphot magnitudes of star X = RX J1856.5-3754 in the Vega system: F170W 21.37 +- 0.10, F300W 23.00 +- 0.07, F450W 25.21 +- 0.06, F606W 25.64 +- 0.02. Zero-point uncertainty about 0.05 mag in F170W and 0.02 mag in the others, added in quadrature by the authors in their fits. Printed ST minus Vega offsets: -0.412, -0.024, -0.475, +0.316 mag. The same row lists the ground-based B = 25.19 +- 0.07 and R = 25.80 +- 0.11, which R5 (an HST requirement) does not use."
+value = "21.37, 23.00, 25.21, 25.64"
+units = "mag (Vega system; F170W, F300W, F450W, F606W)"
+uncertainty = "0.10, 0.07, 0.06, 0.02 mag, plus zero points 0.05, 0.02, 0.02, 0.02 mag"
+source = "vankerkwijk_kulkarni_2001_rxj1856_photometry"
+locator = "photometry table, row X, and its notes a to c"
+anchor = 'X  &\me|21.37|0.10|&\me|23.00|0.07|&\me|25.19|0.07|&\me|25.21|0.06|&\me|25.64|0.02|&\me|25.80|0.11|\\'
+ocr = "good"
+status = "proposed"
+notes = "This is the measured photometry that R5 needs and that Kaplan 2011 Tables 3 and 4 do not contain (those are predictions). Corrects truth/GAPS.md 2.1: the paper is A&A 378, 986 (astro-ph/0106265)."
+
+[[entry]]
+id = "obs.ccm89-extinction-law"
+kind = "equation"
+provenance = "fit"
+reimplement = "Not planned: grain composition along this sightline is not derivable from first principles (truth/analysis/extinction_own_route.md). A_V is an explicit ensemble axis and its effect is reported next to every verdict."
+ownership = "owned"
+impl = "crates/ns-phot/src/extinction.rs"
+verified_by = "crates/ns-phot/tests/slow.rs"
+domain = "obs"
+name = "Mean extinction law of Cardelli, Clayton & Mathis (1989)"
+statement = "A(lambda)/A(V) = a(x) + b(x)/R_V with x = 1/lambda in inverse micrometres, in four segments: infrared 0.3 to 1.1 (eqs. 2a, 2b), optical/NIR 1.1 to 3.3 (3a, 3b), ultraviolet 3.3 to 8 (4a, 4b, with F_a and F_b from 5.9), far-UV 8 to 10 (5a, 5b). A fitted mean relation over sightlines, not a property of this one."
+latex = '\left\langle \frac{A(\lambda)}{A(V)}\right\rangle = a(x) + \frac{b(x)}{R_V}'
+source = "cardelli_1989_extinction"
+locator = "eqs. 1 to 5 (pp. 249 to 251)"
+anchor = "The mean\n                          jRF-dependent extinction law then takes the form"
+ocr = "poor"
+image_verified = true
+status = "proposed"
+notes = "All coefficients read from the page images (PDF pages 5, 6, 7) on 2026-12-28. MISPRINT FOUND: Table 3 prints x(B) = 2.27 with a = 0.9982, b = 1.0495, but eqs. 3a and 3b give those values at x = 2.29 (a = 0.9982, b = 1.0495) and a = 1.0000, b = 1.0000 at 2.27. Rows U, V, R, I, J, H, K agree within their printed digits."
+
+[[entry]]
+id = "obs.hst-throughput-tables"
+kind = "datum"
+provenance = "measured"
+ownership = "leaf"
+domain = "obs"
+name = "HST component throughputs (STScI TRDS)"
+statement = "Throughput tables of every element in the light path of 13 HST modes, one binary FITS table each under refs/data/hst, wavelength in angstrom against dimensionless transmission or quantum efficiency. The system throughput of a mode is the product along the path given by the graph table 99c1930om_tmg.fits and component table aa621124m_tmc.fits. Time-dependent tables are read in their default column."
+value = "43 FITS tables, sha256 in refs/CHECKSUMS"
+units = "1 against angstrom"
+source = "stsci_trds_headers"
+locator = "primary header of hst_ota_007_syn.fits"
+anchor = "HISTORY   Uses a clear aperture of 38990 sq.cm. to account for"
+ocr = "good"
+status = "proposed"
+notes = "refs/stsci_trds_headers.txt is a verbatim dump of the header cards, made by tools/fetch_phot.py. WFPC2 modes use the planetary camera, as van Kerkwijk & Kulkarni did ('the system response curves for the planetary camera'). Interpolation between tabulated points is linear in wavelength."
+
+[[entry]]
+id = "obs.vega-calspec"
+kind = "datum"
+provenance = "measured"
+ownership = "leaf"
+domain = "obs"
+name = "Flux-calibrated spectrum of Vega (CALSPEC alpha_lyr_stis_012)"
+statement = "F_lambda of Vega in erg s^-1 cm^-2 A^-1 against vacuum wavelength in angstrom: IUE from 1152 to 1675 A, HST/STIS from 1675 to 10200 A, a 9550 K model outside."
+value = "9182 rows, sha256 in refs/CHECKSUMS"
+units = "erg s^-1 cm^-2 A^-1"
+source = "stsci_trds_headers"
+locator = "primary header of alpha_lyr_stis_012.fits"
+anchor = "HISTORY Units: Angstroms(A) and erg s-1 cm-2 A-1"
+ocr = "good"
+status = "proposed"
+notes = "The IUE part was raised by 1.09 in this version, against 1.04 in alpha_lyr_stis_003: the far-UV zero of any VEGAMAG drifts by several percent between CALSPEC versions. R5 therefore compares in ST magnitudes with the offsets printed by the observers."
+
+[[entry]]
+id = "obs.photon-weighted-band-mean"
+kind = "definition"
+provenance = "convention"
+ownership = "leaf"
+domain = "obs"
+name = "Photon-weighted mean flux density in a band"
+statement = "Detectors count photons, so the mean of a flux density over a band of throughput S is weighted by lambda S: <F_lambda> = int F_lambda S lambda dlambda / int S lambda dlambda, and <F_nu> = int F_lambda S lambda dlambda / int S (c/lambda) dlambda."
+latex = '\langle f_\nu\rangle = \frac{\int f_\lambda(\lambda) S(\lambda)\lambda\,d\lambda}{\int S(\lambda)(c/\lambda)\,d\lambda}'
+source = "riello_2021_gaia_photometry"
+locator = "eqs. 13 and 14"
+anchor = "by applying the relative zero point. For VEGAMAG:"
+ocr = "good"
+status = "proposed"
+depends_on = ["obs.hst-throughput-tables"]
+notes = "impl: crates/ns-phot/src/passband.rs (slow path), crates/ns-phot/src/fast.rs (compiled matrix). Verified in crates/ns-phot/tests/slow.rs against closed forms and an astropy/numpy oracle, and in tests/published.rs against 24 magnitudes of Kaplan 2011 Tables 3 and 4: largest residual in the WFPC2 bands 0.005 mag, elsewhere 0.027 mag (ACS/SBC F140LP)."
+
+[[entry]]
+id = "obs.abmag-definition"
+kind = "definition"
+provenance = "convention"
+ownership = "leaf"
+domain = "obs"
+name = "ABMAG photometric system"
+statement = "m_AB = -2.5 log10 <f_nu> - 56.10 with f_nu in W m^-2 Hz^-1. In CGS, 1 erg s^-1 cm^-2 Hz^-1 = 1e-3 W m^-2 Hz^-1, so the constant becomes -48.60."
+latex = 'm_{AB} = -2.5 \, \log \langle f_\nu\rangle - 56.10'
+source = "riello_2021_gaia_photometry"
+locator = "eq. 16"
+anchor = 'm_{AB} = -2.5 \, \log <f_\nu> - 56.10,'
+ocr = "good"
+status = "proposed"
+depends_on = ["obs.photon-weighted-band-mean"]
+
+[[entry]]
+id = "obs.vegamag-definition"
+kind = "definition"
+provenance = "convention"
+ownership = "leaf"
+domain = "obs"
+name = "VEGAMAG photometric system"
+statement = "Magnitude relative to the band mean of Vega's CALSPEC spectrum: m_Vega = -2.5 log10 <f_lambda> + 2.5 log10 <f_lambda^Vega>. Convention of ns-phot: Vega itself has magnitude 0 in every band, with no V = 0.03 rescaling; the source rescales Vega to a fixed flux at 550 nm instead."
+latex = 'm_{VEG} = -2.5\log\langle f_\lambda\rangle + 2.5\log\frac{\int f^{Vg}_\lambda S\lambda\,d\lambda}{\int S\lambda\,d\lambda}'
+source = "riello_2021_gaia_photometry"
+locator = "eq. 15"
+anchor = 'm_{VEG} = -2.5 \log <f_\lambda> + 2.5 \log'
+ocr = "good"
+status = "proposed"
+depends_on = ["obs.photon-weighted-band-mean", "obs.vega-calspec"]
+
+[[entry]]
+id = "obs.r5-verdict"
+kind = "pipeline"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-phot/src/harness.rs"
+verified_by = "crates/ns-phot/tests/published.rs"
+domain = "obs"
+name = "Verdict rule of requirement R5"
+statement = "A model spectrum at Earth is extinguished with the CCM89 law at a stated A_V, passed through the four WFPC2 passbands and compared in STMAG with the photometry of van Kerkwijk & Kulkarni (2001), measurement and zero-point errors in quadrature. PASS needs every pull within 2 sigma and P(chi^2, 4 bands) >= 0.05. Also reported: all bands within 1 sigma, the grey factor that would remove the mean residual, and the same pulls in the Vega system with current zero points. The verdict is a function of A_V and is quoted over 0 to 0.20 mag."
+source = "PRD"
+locator = "Requirements, R5"
+anchor = "A render from 123 pc reproduces the HST optical/UV magnitudes of RX J1856 within published errors, for at least one surface model"
+ocr = "good"
+status = "proposed"
+depends_on = ["obs.rxj1856-hst-photometry-vkk2001", "obs.photon-weighted-band-mean", "obs.stmag-definition", "obs.ccm89-extinction-law"]
+notes = "Rule fixed on 2026-12-28 at 23:27 CET, before any surface model existed (commit f33bc7e). Result for the X-ray blackbody (kT_inf = 63.5 eV, R_inf/D = 36.7 km/kpc) at A_V = 0.05: chi^2 = 8296, FAIL, grey factor 7.35 +- 0.16. Excess through the same power-law fit as Kaplan: 7.12, 7.17, 7.32 at 1500, 2500, 4700 A against 7.1 +- 0.4, 7.1 +- 0.3, 7.3 +- 0.3 printed."

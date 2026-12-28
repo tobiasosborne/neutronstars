@@ -30,8 +30,9 @@ let f_nu: Vec<f64> = nu.iter().map(|&n| my_spectrum(n)).collect();
 
 let mut mags = [0.0; ns_phot::MAX_BANDS];
 fast.mags_into(&f_nu, a_v, &mut mags)?;   // one magnitude per band, no allocation
-let chi2 = fast.chi2(&f_nu, a_v)?;        // against the R5 observations
-let bound = fast.error_bound_smooth(...); // see the crate docs
+let chi2 = h.chi2(&fast, &f_nu, a_v)?;     // against the R5 observations
+let cert = fast.certify_planck(1e5)?;     // proven bound for T_inf >= 1e5 K
+let est  = fast.error_bound_smooth(&f_nu)?; // estimate for any one spectrum
 ```
 
 - The band functionals are linear in `F_nu`, so all quadrature happens once, at
@@ -43,6 +44,13 @@ let bound = fast.error_bound_smooth(...); // see the crate docs
 - `fast_on_grid`: your grid must cover the bands. Between grid points the spectrum
   is *defined* as linear in `F_nu/nu^2` against `ln nu`; for that interpolant the
   result equals the slow path to rounding, whatever features it holds.
+
+### Cheapest route for a likelihood over a model grid
+
+Band integrals are linear in the spectrum, so project each model spectrum **once**:
+`let m: Moments = fast.moments(&f_nu)?`. Then interpolate, scale by `(R/D)^2` and add
+with `Moments::add_scaled`, and finish with `fast.mags_from_moments(&m, a_v, &mut mags)`.
+The spectrum is then never touched inside the chain.
 
 ## The R5 harness (frozen)
 
