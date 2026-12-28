@@ -187,7 +187,9 @@ ocr = "good"
 status = "blessed"
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "applied: anchor moved to the .txt quote \"= 1.327 124 4 × 1020 m3 s−2\" (Prsa txt l.222); TeX anchor kept as anchor_tex; latex uses \\mathcal{(GM)}^{\\mathrm N}_\\odot; notes now cite the NIST SP 811 centi-prefix row (txt l.912) for the rescaling. Reviewer: decimal rescaling correct, 1.3271244e20 x 1e6 = 1.3271244e26, error 0." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Round-1 fixes complete. [Prša txt L222](/home/tobias/Projects/neutronstars/refs/prsa_2016_iau_nominal.txt:222) supplies the SI value; [NIST txt L912](/home/tobias/Projects/neutronstars/refs/nist_sp811_2008_si_guide.txt:912) supplies `centi = 10⁻²`. Computed `1.3271244e20 × 10⁶ = 1.3271244e26 cm³ s⁻²`; error `0`, tolerance `0`." }]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-core/src/cgs.rs"
+verified_by = "crates/ns-core/tests/truth_constants.rs"
 depends_on = ["const.gm-sun-nominal"]
 notes = "Steps: 1 m = 100 cm so 1 m^3 s^-2 = 1e6 cm^3 s^-2; 1.3271244e20 x 1e6 = 1.3271244e26. Prefix source (review r1): NIST SP 811 prefix table row \"10−2                          centi                  c\" (refs/nist_sp811_2008_si_guide.txt l.912): 1 cm = 10^-2 m, hence 1 m^3 = 10^6 cm^3. Notation: calligraphic nominal (GM) retained from the source."
 
@@ -209,6 +211,8 @@ ocr = "good"
 status = "blessed"
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "applied: anchor moved to the .txt quote \"if SI masses are explicitly needed, they should be expressed in terms of (GM)object /G\" (Prsa txt l.238); TeX anchor kept as anchor_tex; second locator corrected to Appendix A, p. 12; latex now M_{\\odot,conv}(G_{2018}) = calligraphic (GM)^N_sun / G_2018 ~ 1.98840987069805e33 g. Reviewer: CODATA G value and uncertainty at tiesinga_2021_codata2018 txt l.3449 support the computation; rounded value consistent." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Corrected anchor, locator and conversion-mass symbol verified. [Prša txt L238–239](/home/tobias/Projects/neutronstars/refs/prsa_2016_iau_nominal.txt:238) requires specifying G; [CODATA txt L3449](/home/tobias/Projects/neutronstars/refs/tiesinga_2021_codata2018.txt:3449) supplies the adopted value and uncertainty. Recomputed `1.9884098706980507e33 g`; LaTeX rounding error `7.32e17 g < 5e18 g` tolerance." }]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-core/src/cgs.rs"
+verified_by = "crates/ns-core/tests/truth_constants.rs"
 depends_on = ["const.gm-sun-nominal", "const.newtonian-gravitation"]
 notes = "Computation: 1.3271244e20 / 6.67430e-11 = 1.988409870698e30 kg; x1e3 -> 1.988409870698e33 g. Verification target printed by Prsa (tex l.235-241): with CODATA 2006 G = 6.67428e-11, M^N_sun = 1.988416e30 kg (our recompute with G2006: 1.9884158291e30, agrees). The two differ by 3.0e-6 relative because G changed between CODATA 2006 and 2018, as expected (dG/G = 3.0e-6). Doubt: the tex l.120 prints the CODATA 2014 G exponent as 10^{11} (missing minus sign), a typo in the source; we do not use it. Notation (review r1): M_{sun,conv}(G_2018) denotes this solar conversion mass, distinct from the neutron-star M; it depends on the chosen G (here CODATA 2018)."
