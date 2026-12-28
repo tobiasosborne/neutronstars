@@ -1095,3 +1095,22 @@ ownership = "owned"
 impl = "crates/ns-micro/src/hydrogen.rs"
 verified_by = "crates/ns-micro/tests/hydrogen.rs"
 depends_on = ["opacity.h-ground-state-transform"]
+
+[[entry]]
+id = "opacity.h-moving-coupled-channels"
+kind = "equation"
+domain = "opacity"
+name = "Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)"
+statement = "At fixed transverse pseudomomentum K the relative position is x+iy = r_c + sqrt2 a_m (b^+ + a) with r_c = K c/(e B) and b, a the electron and proton Landau ladder operators, and the kinetic energy is diagonal in both Landau numbers. The Coulomb matrix elements are Bessel transforms of products of displacement-operator elements. Shifting a by a constant turns any part of r_c into a linear coupling of neighbouring proton levels; all choices are unitarily equivalent."
+latex = '''H=\hbar\omega_{\rm ce}b^\dagger b+\hbar\omega_{\rm cp}(a'^\dagger-\delta)(a'-\delta)+\frac{p_z^2}{2\mu}-\int_0^\infty\!dq\,e^{-q|z|}\,\overline{e^{i\mathbf q\cdot\mathbf r_\perp}},\quad \delta=\frac{r_c-r_0}{\sqrt2a_m}'''
+source = "potekhin_1994_coulomb_landau"
+locator = "Sect. 2.1 and 2.2, eqs. 7-19; appendix"
+anchor = "This expansion is most convenient"
+ocr = "poor"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/moving.rs"
+verified_by = "crates/ns-micro/tests/moving.rs"
+depends_on = ["opacity.h-finite-mass-scaling", "opacity.field-atomic-b0"]
+notes = "The two extreme shifts agree to 4e-4 Ha up to K = 160 at 1e13 G. The anticrossings of Potekhin 1994 at gamma = 1000 are found at K = 950 (his 950) and 453.2 (his 452.8). At K = 950 the gap is 0.0120 Ry where he states 0.005 Ry."

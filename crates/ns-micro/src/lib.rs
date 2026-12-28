@@ -11,6 +11,7 @@ pub mod gaunt;
 pub mod hydrogen;
 pub mod linalg;
 pub mod modes;
+pub mod moving;
 pub mod opacity;
 pub mod special;
 pub mod vacuum;

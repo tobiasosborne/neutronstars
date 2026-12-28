@@ -466,7 +466,7 @@ impl Response {
 }
 
 /// Gauss-Lobatto nodes on [0, 1] for polynomial degree `p`.
-fn lobatto(p: usize) -> Vec<f64> {
+pub(crate) fn lobatto(p: usize) -> Vec<f64> {
     let mut out = vec![0.0; p + 1];
     out[p] = 1.0;
     let pf = p as f64;
