@@ -92,8 +92,8 @@ pub enum Fit {
 }
 
 impl SedGrid {
-    /// `base(colour)` supplies the spectrum that is bent to the cell's colours.
-    pub fn build(w: &BandWeights, pb: &Passbands, locus: Locus, base: impl Fn(f64) -> Vec<f64> + Sync) -> Self {
+    /// `base(BP-RP, BP-G)` supplies the spectrum that is bent to the cell's colours.
+    pub fn build(w: &BandWeights, pb: &Passbands, locus: Locus, base: impl Fn(f64, f64) -> Vec<f64> + Sync) -> Self {
         // VEGAMAG colour -> ratio of <F_nu>
         let k = |b: Band| pb.catalogue_f_nu(b, 10f64.powf(0.4 * pb.zp_vega[b as usize]));
         let (kg, kb, kr) = (k(Band::G), k(Band::Bp), k(Band::Rp));
@@ -101,10 +101,10 @@ impl SedGrid {
         let mut alias = vec![u16::MAX; NC * ND];
         shapes.par_chunks_mut(ND * N_NU).zip(alias.par_chunks_mut(ND)).enumerate().for_each(|(ic, (row, al))| {
             let c = colour_of(ic);
-            let b0 = base(c);
             let mut ok = [false; ND];
             for id in 0..ND {
                 let bp_g = locus.at(c) + offset_of(id);
+                let b0 = base(c, bp_g);
                 let bp = kb / kg * 10f64.powf(-0.4 * bp_g);
                 let rp = kr / kg * 10f64.powf(-0.4 * (bp_g - c));
                 if let Some((s, _)) = solve_shape(w, &b0, bp, rp) {
@@ -166,8 +166,8 @@ impl SedGrid {
     }
 }
 
-/// Provisional base (tier 0): Planck spectrum whose BP-RP equals `c`, the
-/// hottest available one for bluer colours. Replaced by measured XP templates.
+/// Planck spectrum whose BP-RP equals `c`, the hottest available one for bluer
+/// colours: fills unmeasured ends of the library, and is the control in its test.
 pub fn planck_base(w: &BandWeights, pb: &Passbands, c: f64) -> Vec<f64> {
     let colour = |t: f64| {
         let f = planck_shape(t);

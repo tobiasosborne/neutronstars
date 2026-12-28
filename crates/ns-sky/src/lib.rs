@@ -13,6 +13,7 @@ pub mod prior;
 pub mod raw;
 pub mod sed;
 pub mod sedgrid;
+pub mod template;
 pub mod vec3;
 pub mod xp;
 pub use catalogue::{Route, Sky, Star};

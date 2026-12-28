@@ -78,6 +78,12 @@ pub fn planck_shape(t: f64) -> Vec<f64> {
 /// Resample an F_lambda spectrum (nm, per nm) onto the grid as F_nu, averaging
 /// photons over each node's cell (nodes spaced 1 % apart).
 pub fn from_f_lambda(x: &[f64], y: &[f64]) -> Vec<f64> {
+    assert!(x[0] <= LAMBDA_MIN && x[x.len() - 1] >= LAMBDA_MAX, "spectrum {}..{} nm does not cover the grid", x[0], x[x.len() - 1]);
+    from_f_lambda_partial(x, y)
+}
+
+/// The same; NaN at nodes whose cell is not covered by the spectrum.
+pub fn from_f_lambda_partial(x: &[f64], y: &[f64]) -> Vec<f64> {
     let (_, h) = ln_nu_axis();
     let cum: Vec<f64> = std::iter::once(0.0)
         .chain(x.windows(2).zip(y.windows(2)).scan(0.0, |a, (x, y)| {
@@ -85,17 +91,20 @@ pub fn from_f_lambda(x: &[f64], y: &[f64]) -> Vec<f64> {
             Some(*a)
         }))
         .collect();
+    let (first, last) = (x[0], x[x.len() - 1]);
     let at = |t: f64| {
-        let t = t.clamp(LAMBDA_MIN, LAMBDA_MAX);
-        assert!(t >= x[0] && t <= x[x.len() - 1], "{t} nm outside spectrum {}..{}", x[0], x[x.len() - 1]);
         let i = x.partition_point(|v| *v <= t).clamp(1, x.len() - 1) - 1;
         let d = t - x[i];
-        cum[i] + d * (y[i] + 0.5 * (y[i + 1] - y[i]) / (x[i + 1] - x[i]) * d)
+        let dx = x[i + 1] - x[i];
+        cum[i] + if dx > 0.0 { d * (y[i] + 0.5 * (y[i + 1] - y[i]) / dx * d) } else { 0.0 }
     };
     (0..N_NU)
         .map(|i| {
             let l = lambda_node(i);
             let (lo, hi) = ((l * (-0.5 * h).exp()).max(LAMBDA_MIN), (l * (0.5 * h).exp()).min(LAMBDA_MAX));
+            if lo < first || hi > last {
+                return f64::NAN;
+            }
             // band energy / dnu
             (at(hi) - at(lo)) / (C_NM_S / lo - C_NM_S / hi)
         })

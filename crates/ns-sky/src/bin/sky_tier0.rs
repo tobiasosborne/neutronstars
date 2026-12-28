@@ -28,14 +28,7 @@ fn main() {
     println!("Gaia G < 8.5: {} sources, {} without G+BP+RP, {} without parallax", gaia.len(),
         gaia.iter().filter(|r| !three(r)).count(), gaia.iter().filter(|r| r.parallax.is_nan()).count());
 
-    // colour locus from Gaia's own unsaturated bright stars
-    let pairs: Vec<(f64, f64)> = gaia.iter().filter(|r| three(r) && vega(Band::G, r.flux_g) > 6.0)
-        .map(|r| { let b = vega(Band::Bp, r.flux_bp); (b - vega(Band::Rp, r.flux_rp), b - vega(Band::G, r.flux_g)) }).collect();
-    let locus = Locus::measure(&pairs);
-    println!("locus: {} stars, {} bins, BP-RP {:.2}..{:.2}", pairs.len(), locus.c.len(), locus.c[0], locus.c.last().unwrap());
-    let grid = SedGrid::build(&w, &pb, locus, |c| planck_base(&w, &pb, c));
-    println!("SED grid: {} shapes, {} unsolvable cells aliased", NC * ND, grid.unsolved);
-    if !data.join("sed/shapes.bin").exists() { grid.save(&data.join("sed")).unwrap(); }
+    let grid = SedGrid::load(&data.join("sed")).unwrap();
 
     // Hipparcos <-> Gaia
     let hips = hip::load(&data.join("tier0")).unwrap();
@@ -96,7 +89,8 @@ fn main() {
     let fg = w.mean(Band::G, &f);
     let mut shapes: Vec<f32> = f.iter().map(|v| (v / fg) as f32).collect();
     shapes.extend(&grid.shapes);
-    let mut meta = BTreeMap::from([("name".to_string(), "tier0".to_string())]);
+    let mut meta = BTreeMap::from([("name".to_string(), "tier0".to_string()),
+        ("prior_l_kpc".to_string(), scale_l.iter().map(|l| format!("{l:.6}")).collect::<Vec<_>>().join(" "))]);
     if at_sun {
         meta.insert("vantage".into(), "Sun, J2016.0 (identity test)".into());
     } else {

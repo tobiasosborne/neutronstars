@@ -87,3 +87,11 @@ proptest! {
         prop_assert!(angle(n2, unit(m.b0)) < 1e-14 && (g * g2 - 1.0).abs() < 1e-14);
     }
 }
+
+#[test]
+fn right_ascension_and_declination_round_trip() {
+    for (ra, dec) in [(0.0, 0.0), (10.5, 45.0), (179.0, -89.0), (181.0, 3.0), (284.146, -37.908), (359.999, 12.0)] {
+        let (a, d) = radec(triad(ra * DEG, dec * DEG).2);
+        assert!((a / DEG - ra).abs() < 1e-11 && (d / DEG - dec).abs() < 1e-12, "{ra} {dec} -> {} {}", a / DEG, d / DEG);
+    }
+}
