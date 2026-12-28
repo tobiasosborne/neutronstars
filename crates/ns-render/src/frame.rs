@@ -244,7 +244,7 @@ fn run<const NB: usize>(scene: &Scene, cam: &Camera, tau_s: f64, nu_in: &[f64], 
         (c.dirs.iter().map(|n| cam.project(*n).map_or((off, off), |(x, y)| (x as f32, y as f32))).collect::<Vec<_>>(), c.flux)
     });
     let doppler = doppler_range(cam, &view);
-    let shift = |lib: &crate::spectra::SpectralLibrary| ShiftTable::<NB>::new(lib, &nu, view.lapse, doppler, 256);
+    let shift = |lib: &crate::spectra::SpectralLibrary| ShiftTable::<NB>::new(lib, &nu, view.lapse, doppler);
     let ctx = Ctx::<NB> {
         cam,
         view,

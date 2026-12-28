@@ -73,41 +73,55 @@ impl SpectralLibrary {
     }
 }
 
-/// S_spec(nu_b/D_tot) for every spectrum, on a uniform grid of the camera
-/// boost factor D_b (D_tot = D_b/lapse). Layout: [i_d][spec][band].
+/// Doppler nodes per frame.
+pub const N_D: usize = 32;
+
+/// S_spec(nu_b/D_tot) for every spectrum on a uniform grid of the camera boost
+/// factor D_b (D_tot = D_b/lapse), with 4-point interpolation in D_b. Layout
+/// [spec][i_d][band]: one lookup reads 4 consecutive rows.
 pub struct ShiftTable<const NB: usize> {
-    pub d0: f32,
-    pub inv_dd: f32,
-    pub n_d: usize,
+    d0: f32,
+    inv_dd: f32,
     pub n_spec: usize,
-    pub v: Vec<[f32; NB]>,
+    v: Vec<[f32; NB]>,
 }
 
 impl<const NB: usize> ShiftTable<NB> {
-    pub fn new(lib: &SpectralLibrary, nu: &[f64; NB], lapse: f64, (d_lo, d_hi): (f64, f64), n_d: usize) -> Self {
-        let dd = (d_hi - d_lo) / (n_d - 1) as f64;
-        let n_spec = lib.len();
-        let mut v = vec![[0f32; NB]; n_d * n_spec];
-        v.par_chunks_mut(n_spec.max(1)).enumerate().for_each(|(i, row)| {
-            let d_tot = (d_lo + dd * i as f64) / lapse;
-            let st: [Stencil; NB] = std::array::from_fn(|b| lib.stencil(nu[b] / d_tot));
-            for (s, out) in row.iter_mut().enumerate() {
-                let sp = &lib.spectra[s * lib.n_nu..][..lib.n_nu];
-                for b in 0..NB {
-                    out[b] = SpectralLibrary::apply(sp, &st[b]);
+    pub fn new(lib: &SpectralLibrary, nu: &[f64; NB], lapse: f64, (d_lo, d_hi): (f64, f64)) -> Self {
+        let dd = (d_hi - d_lo) / (N_D - 1) as f64;
+        let st: Vec<[Stencil; NB]> = (0..N_D)
+            .map(|i| {
+                let d_tot = (d_lo + dd * i as f64) / lapse;
+                std::array::from_fn(|b| lib.stencil(nu[b] / d_tot))
+            })
+            .collect();
+        let mut v = vec![[0f32; NB]; N_D * lib.len()];
+        v.par_chunks_mut(N_D * 64).zip(lib.spectra.par_chunks(lib.n_nu * 64)).for_each(|(out, sp)| {
+            for (out, sp) in out.chunks_exact_mut(N_D).zip(sp.chunks_exact(lib.n_nu)) {
+                for (o, st) in out.iter_mut().zip(&st) {
+                    for b in 0..NB {
+                        o[b] = SpectralLibrary::apply(sp, &st[b]);
+                    }
                 }
             }
         });
-        ShiftTable { d0: d_lo as f32, inv_dd: (1.0 / dd) as f32, n_d, n_spec, v }
+        ShiftTable { d0: d_lo as f32, inv_dd: (1.0 / dd) as f32, n_spec: lib.len(), v }
     }
-    /// Linear interpolation in D_b; the caller guarantees the range.
+    /// The caller guarantees that `d_b` lies in the tabulated range.
     #[inline(always)]
     pub fn at(&self, spec: usize, d_b: f32) -> [f32; NB] {
         let u = (d_b - self.d0) * self.inv_dd;
-        let i = (u as usize).min(self.n_d - 2);
-        let f = u - i as f32;
-        let a = &self.v[i * self.n_spec + spec];
-        let b = &self.v[(i + 1) * self.n_spec + spec];
-        std::array::from_fn(|k| f.mul_add(b[k] - a[k], a[k]))
+        debug_assert!(u > -0.01 && u < N_D as f32 - 0.99, "D_b = {d_b} is outside the table");
+        let i = ((u as i32) - 1).clamp(0, N_D as i32 - 4);
+        let t = u - i as f32;
+        let (a, b, c, d) = (t, t - 1.0, t - 2.0, t - 3.0);
+        let (w0, w2, w3) = (b * c * d * (-1.0 / 6.0), a * b * d * -0.5, a * b * c * (1.0 / 6.0));
+        let w1 = 1.0 - (w0 + w2 + w3);
+        let r = &self.v[spec * N_D + i as usize..][..4];
+        let mut o = [0f32; NB];
+        for k in 0..NB {
+            o[k] = r[0][k].mul_add(w0, r[1][k].mul_add(w1, r[2][k].mul_add(w2, r[3][k] * w3)));
+        }
+        o
     }
 }
