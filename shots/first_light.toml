@@ -1,0 +1,50 @@
+label = "RX J1856.5-3754 at periastron, black body, tier 0 sky"
+# Entries of truth/ that the parameter values rest on.
+basis = [
+  "obs.rxj1856-ho2007-teff",
+  "obs.rxj1856-ho2007-rinf",
+  "obs.rxj1856-ho2007-redshift",
+  "obs.rxj1856-distance",
+  "obs.rxj1856-spin-period",
+]
+notes = """
+Radius: R_inf = 17.0 km (d/140 pc) at 123 pc is 14.94 km; divided by 1 + z = 1.22 it is 12.24 km.
+Mass: r_g/R = 1 - 1/1.22^2 = 0.3281 gives r_g = 4.017 km, GM/(GM)_sun = 1.360.
+Temperature: the local effective temperature of the hydrogen atmosphere fit, used here for a uniform black body.
+Speed at infinity: 0.001 c, a free fall that starts at about the star's own space velocity. Free choice.
+Look and up directions: free choice of framing. Inclination, position angle and phase: unknown, no effect on a uniform star.
+"""
+
+[star]
+m_star_n = 1.360
+radius_km = 12.24
+inclination_deg = 0.0
+spin_position_angle_deg = 0.0
+period_s = 7.05520288
+phase_deg = 0.0
+surface = { model = "black-body", t_k = 530000.0 }
+
+[orbit]
+v_inf_c = 0.001
+periastron_km = 100.0
+look = [-0.0549, -0.8734, -0.4839]
+up = [-0.40, -0.42, 0.81]
+
+[camera]
+width = 3840
+height = 2160
+hfov_deg = 60.0
+projection = "pinhole"
+pointing = { mode = "track" }
+psf_sigma_px = 0.5
+
+[spectrum]
+lambda_nm = [400.0, 440.0, 480.0, 520.0, 560.0, 600.0, 650.0, 700.0]
+
+[sky]
+catalogue = "/home/tobias/neutronstars/refs/data/big/sky/catalogue/tier0"
+
+[clock]
+fps = 60.0
+frames = 3600
+end_radius_px = 0.25

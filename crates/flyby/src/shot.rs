@@ -1,0 +1,209 @@
+//! The shot description: every parameter of a render, in one TOML file.
+
+use ns_core::cgs;
+use ns_render::math::*;
+use ns_render::{Camera, Clock, Pointing, Projection};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shot {
+    pub label: String,
+    /// `truth/` entries behind the parameter values, and why they were chosen.
+    #[serde(default)]
+    pub basis: Vec<String>,
+    #[serde(default)]
+    pub notes: String,
+    pub star: StarSpec,
+    pub orbit: OrbitSpec,
+    pub camera: CameraSpec,
+    pub spectrum: SpectrumSpec,
+    pub sky: Option<SkySpec>,
+    pub clock: ClockSpec,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StarSpec {
+    /// GM / (GM)_sun^N.
+    pub m_star_n: f64,
+    pub radius_km: f64,
+    pub surface: SurfaceSpec,
+    /// Spin axis against the direction to the Sun.
+    pub inclination_deg: f64,
+    /// Position angle of the spin axis, north through east as seen from the
+    /// star's direction of the Sun. Unknown for RX J1856: a free choice.
+    pub spin_position_angle_deg: f64,
+    pub period_s: f64,
+    /// Rotation phase in the light that reaches the camera at periastron.
+    pub phase_deg: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "model", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum SurfaceSpec {
+    BlackBody { t_k: f64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrbitSpec {
+    /// Speed far from the star, in c.
+    pub v_inf_c: f64,
+    pub periastron_km: f64,
+    /// Direction from the camera to the star at periastron, ICRS.
+    pub look: V3,
+    /// Direction of the orbital angular momentum, ICRS: image up.
+    pub up: V3,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CameraSpec {
+    pub width: usize,
+    pub height: usize,
+    pub hfov_deg: f64,
+    pub projection: Projection,
+    pub pointing: PointingSpec,
+    /// Standard deviation of the core PSF, pixels.
+    pub psf_sigma_px: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PointingSpec {
+    Track,
+    /// Gyroscopes hold the attitude that tracking has at `reference_tau_s`.
+    Inertial { reference_tau_s: f64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpectrumSpec {
+    /// Vacuum wavelengths in the camera frame, nm.
+    pub lambda_nm: Vec<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkySpec {
+    pub catalogue: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClockSpec {
+    pub fps: f64,
+    pub frames: usize,
+    /// Limb radius of the star in the first and last frame, pixels.
+    pub end_radius_px: f64,
+    /// Width of the linear part of the time map, s; default r_p/v_p.
+    pub tau0_s: Option<f64>,
+}
+
+impl Shot {
+    pub fn parse(text: &str) -> Result<Shot, String> {
+        let s: Shot = toml::from_str(text).map_err(|e| e.to_string())?;
+        s.check()?;
+        Ok(s)
+    }
+    pub fn read(p: &Path) -> Result<Shot, String> {
+        Self::parse(&std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?).map_err(|e| format!("{}: {e}", p.display()))
+    }
+    fn check(&self) -> Result<(), String> {
+        let l = &self.spectrum.lambda_nm;
+        let err = |c: bool, m: String| if c { Err(m) } else { Ok(()) };
+        err(l.is_empty() || l.windows(2).any(|w| !(w[0] < w[1])) || !(l[0] > 0.0), format!("lambda_nm must be positive and increasing: {l:?}"))?;
+        err(!(self.star.radius_km > 0.0 && self.star.period_s > 0.0), format!("star radius {} km, period {} s", self.star.radius_km, self.star.period_s))?;
+        err(!(self.orbit.periastron_km > self.star.radius_km), format!("periastron {} km is not outside the star, R = {} km", self.orbit.periastron_km, self.star.radius_km))?;
+        err(!(self.clock.end_radius_px > 0.0), format!("end_radius_px = {}", self.clock.end_radius_px))?;
+        err(norm(cross(self.orbit.look, self.orbit.up)) < 1e-3, format!("look {:?} and up {:?} are parallel", self.orbit.look, self.orbit.up))
+    }
+    /// Frequencies in Hz, in the order of `lambda_nm`.
+    pub fn nu(&self) -> Vec<f64> {
+        self.spectrum.lambda_nm.iter().map(|l| cgs::C / (l * 1e-7)).collect()
+    }
+    pub fn camera(&self) -> Camera {
+        let c = &self.camera;
+        Camera { psf_sigma_px: c.psf_sigma_px, ..Camera::with_hfov(c.width, c.height, c.hfov_deg.to_radians(), c.projection, Pointing::Track) }
+    }
+    /// The worldline between the two radii at which the star's limb is
+    /// `end_radius_px` wide, and the clock over it.
+    pub fn path(&self) -> (crate::gr::GrOptics, Clock) {
+        let (o, s) = (&self.orbit, &self.star);
+        let peri = scale(unit(o.look), -1.0);
+        let mut g = crate::gr::GrOptics::new(s.m_star_n, s.radius_km * 1e5, o.v_inf_c, o.periastron_km * 1e5, peri, o.up, f64::INFINITY);
+        // A small limb radius theta = b_max/r on the axis covers f theta pixels.
+        let r_end = g.star.b_max() * self.camera().f_px / self.clock.end_radius_px;
+        assert!(r_end > 2.0 * o.periastron_km * 1e5, "end_radius_px = {} is reached at {r_end:e} cm, inside twice the periastron", self.clock.end_radius_px);
+        let tau_end = g.orbit.proper_time_at_radius(r_end);
+        g.tau_end_s = tau_end;
+        let p = g.orbit.at_proper_time(0.0);
+        let tau0 = self.clock.tau0_s.unwrap_or(p.r / (cgs::C * norm(p.velocity) * p.gamma));
+        (g, Clock::new(self.clock.fps, self.clock.frames, tau0, tau_end))
+    }
+    /// Star axes of `ns-surf` on ICRS: z along the spin, the Sun in the x-z
+    /// plane at x > 0. `sun`: unit vector from the star to the Sun.
+    pub fn star_axes(&self, sun: V3) -> [V3; 3] {
+        let north = [0.0, 0.0, 1.0];
+        let n = unit(comb(north, 1.0, sun, -dot(north, sun)));
+        // Seen from the Sun, looking along -sun, east is to the left of north.
+        let e = cross(n, scale(sun, -1.0));
+        let (si, ci) = self.star.inclination_deg.to_radians().sin_cos();
+        let (sp, cp) = self.star.spin_position_angle_deg.to_radians().sin_cos();
+        let z = comb(sun, ci, comb(n, cp, e, sp), si);
+        let x = if si.abs() > 1e-9 { unit(comb(sun, 1.0, z, -dot(sun, z))) } else { n };
+        [x, cross(z, x), z]
+    }
+}
+
+/// `base` with the keys of `over` replaced, table by table.
+fn overlay(base: &mut toml::Value, over: &toml::Value) {
+    match (base, over) {
+        // A table with a tag names another variant: replace it whole.
+        (toml::Value::Table(b), toml::Value::Table(o)) if !o.contains_key("model") && !o.contains_key("mode") => {
+            for (k, v) in o {
+                match b.get_mut(k) {
+                    Some(x) => overlay(x, v),
+                    None => {
+                        b.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+        }
+        (b, o) => *b = o.clone(),
+    }
+}
+
+/// Labelled parameter sets of an ensemble file: `shot = "base.toml"`, then
+/// `[[member]]` tables with `label`, `weight` and the shot keys that differ.
+/// Weights must add up to one and labels must be unique.
+pub fn ensemble_members(text: &str, dir: &Path) -> Result<Vec<(String, f64, Shot)>, String> {
+    let v: toml::Value = toml::from_str(text).map_err(|e| e.to_string())?;
+    if let Some(k) = v.as_table().unwrap().keys().find(|k| !["shot", "member"].contains(&k.as_str())) {
+        return Err(format!("unknown key {k:?}"));
+    }
+    let base = dir.join(v.get("shot").and_then(|s| s.as_str()).ok_or("ensemble lacks shot = \"file\"")?);
+    let base: toml::Value = toml::from_str(&std::fs::read_to_string(&base).map_err(|e| format!("{}: {e}", base.display()))?).map_err(|e| e.to_string())?;
+    let mut out: Vec<(String, f64, Shot)> = vec![];
+    for m in v.get("member").and_then(|m| m.as_array()).ok_or("ensemble lacks [[member]]")? {
+        let mut o = m.clone();
+        let t = o.as_table_mut().ok_or("member is not a table")?;
+        let label = t.get("label").and_then(|l| l.as_str()).ok_or("member lacks label")?.to_string();
+        let weight = t.remove("weight").and_then(|w| w.as_float()).ok_or(format!("{label}: weight must be a float"))?;
+        let mut shot = base.clone();
+        overlay(&mut shot, &o);
+        let shot: Shot = shot.try_into().map_err(|e| format!("{label}: {e}"))?;
+        shot.check().map_err(|e| format!("{label}: {e}"))?;
+        if out.iter().any(|x| x.0 == label) {
+            return Err(format!("label {label:?} appears twice"));
+        }
+        out.push((label, weight, shot));
+    }
+    let sum: f64 = out.iter().map(|m| m.1).sum();
+    if !((sum - 1.0).abs() < 1e-9) || out.iter().any(|m| !(m.1 >= 0.0)) {
+        return Err(format!("ensemble weights add up to {sum}"));
+    }
+    Ok(out)
+}

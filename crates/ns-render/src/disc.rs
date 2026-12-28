@@ -196,7 +196,9 @@ pub fn sample(
     // time component with the opposite sign, f'0 = -f0.
     let f = comb(f, 1.0, n_cam, -f0);
     let up = unit(comb([0.0, 1.0, 0.0], 1.0, n_cam, -n_cam[1]));
-    let right = cross(n_cam, up);
+    // (right, up, forward) is a left-handed set, so the cross product of
+    // components has the opposite sign of n x up.
+    let right = cross(up, n_cam);
     let (c, l) = (dot(f, up), -dot(f, right));
     let (c2, s2) = ((c * c - l * l) / (c * c + l * l), 2.0 * c * l / (c * c + l * l));
     let g3 = g * g * g;

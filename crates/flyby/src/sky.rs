@@ -1,0 +1,243 @@
+//! `ns-sky` behind the renderer's `PointCatalogue` and `DiffuseSky`.
+
+use ns_render::math::*;
+use ns_render::spectra::Interp;
+use ns_render::{DiffuseSky, PointCatalogue, Provenance, SpectralLibrary};
+use ns_sky::catalogue::Sky;
+use ns_sky::healpix;
+use rayon::prelude::*;
+use std::path::Path;
+
+/// `truth/` entries behind the catalogue, as `ns-sky` names them.
+pub const TRUTH: [&str; 11] = [
+    "obs.gaia-reference-epoch-j2016",
+    "obs.gaia-reference-frame-crf3",
+    "obs.gaia-standard-model-of-stellar-motion",
+    "obs.gaia-synthetic-mean-fluxes",
+    "obs.gaia-band-flux-integral",
+    "obs.gaia-ab-definition",
+    "obs.bl-proper-motion-components",
+    "obs.hipparcos-five-parameter-set",
+    "obs.hipparcos-reference-epoch-j1991-25",
+    "obs.rxj1856-distance",
+    "obs.rxj1856-proper-motion-total",
+];
+
+pub struct SkyModel {
+    pub points: PointCatalogue,
+    pub diffuse: Option<CubeSky>,
+    /// Unit vector from the star to the Sun, ICRS.
+    pub sun_dir: V3,
+    pub provenance: Provenance,
+}
+
+pub fn load(dir: &Path) -> Result<SkyModel, String> {
+    let sky = Sky::open(dir)?;
+    let name = sky.meta().get("name").cloned().unwrap_or_default();
+    let mut files: Vec<_> = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.map(|e| e.unwrap().path()).filter(|p| p.is_file()).collect();
+    files.sort();
+    let data = files.par_iter().map(|p| Ok((p.display().to_string(), crate::hash::file(p)?))).collect::<Result<Vec<_>, String>>()?;
+    let label = format!("ns-sky catalogue {name:?}: {} stars{}", sky.len(), if sky.has_diffuse() { " and diffuse light" } else { ", no diffuse light" });
+    let provenance = Provenance { data, ..Provenance::new(&label, &TRUTH) };
+    let cells: Vec<Vec<(V3, f32, u16)>> = sky
+        .par_cells()
+        .map(|c| {
+            let mut v = vec![];
+            sky.for_each_in_cell(c, 0.0, |s| v.push((unit(s.dir), s.flux_g as f32, s.sed as u16)));
+            v
+        })
+        .collect();
+    let rows: Vec<_> = cells.concat();
+    let (dirs, amp, sed) = (rows.iter().map(|r| r.0).collect::<Vec<_>>(), rows.iter().map(|r| r.1).collect::<Vec<_>>(), rows.iter().map(|r| r.2).collect::<Vec<_>>());
+    let (lo, hi) = sky.nu_range();
+    let n_nu = sky.nu_grid().len();
+    let shapes = (0..sky.n_sed() as u32).flat_map(|s| sky.shape(s).iter().copied()).collect();
+    let lib = SpectralLibrary::new(lo, hi, n_nu, shapes, Interp::Linear);
+    let points = PointCatalogue::build(&dirs, &amp, &sed, lib, provenance.clone());
+    let diffuse = sky.has_diffuse().then(|| CubeSky::new(&sky, 1024, provenance.clone())).transpose()?;
+    let sun = sky.meta().get("sun_dir").ok_or("meta.txt lacks sun_dir")?;
+    let v: Vec<f64> = sun.split_whitespace().map(|x| x.parse().map_err(|e| format!("sun_dir: {e}"))).collect::<Result<_, _>>()?;
+    Ok(SkyModel { points, diffuse, sun_dir: unit([v[0], v[1], v[2]]), provenance })
+}
+
+/// Diffuse light resampled on the faces of a cube, with halved copies down to
+/// 16 texels, so that a wide ray footprint reads an average and not a sample.
+pub struct CubeSky {
+    lib: SpectralLibrary,
+    k: usize,
+    levels: Vec<Level>,
+    source: Provenance,
+    /// Whole-sky integral of each coefficient, relative difference to the map.
+    pub resampling_error: f64,
+}
+
+struct Level {
+    n: usize,
+    /// [face][row][col][k], one texel of border on every side.
+    v: Vec<f32>,
+}
+
+/// Face and face coordinates in [-1, 1] of a direction.
+#[inline(always)]
+fn to_face(d: V3) -> (usize, f64, f64) {
+    let a = [d[0].abs(), d[1].abs(), d[2].abs()];
+    let m = if a[0] >= a[1] && a[0] >= a[2] { 0 } else if a[1] >= a[2] { 1 } else { 2 };
+    let i = 1.0 / a[m];
+    (2 * m + (d[m] < 0.0) as usize, d[(m + 1) % 3] * i, d[(m + 2) % 3] * i)
+}
+fn from_face(face: usize, u: f64, v: f64) -> V3 {
+    let m = face / 2;
+    let mut d = [0.0; 3];
+    d[m] = if face % 2 == 0 { 1.0 } else { -1.0 };
+    d[(m + 1) % 3] = u;
+    d[(m + 2) % 3] = v;
+    unit(d)
+}
+
+impl Level {
+    #[inline(always)]
+    fn at(&self, k: usize, face: usize, row: usize, col: usize) -> &[f32] {
+        let s = self.n + 2;
+        &self.v[((face * s + row) * s + col) * k..][..k]
+    }
+    /// Bilinear value towards `d`, times `w`, added to `out`.
+    #[inline(always)]
+    fn add(&self, k: usize, d: V3, w: f64, out: &mut [f32]) {
+        let (f, u, v) = to_face(d);
+        let g = |t: f64| {
+            let x = (t + 1.0) * 0.5 * self.n as f64 + 0.5;
+            let i = (x as usize).min(self.n);
+            (i, x - i as f64)
+        };
+        let ((c, x), (r, y)) = (g(u), g(v));
+        let (a, b, p, q) = (self.at(k, f, r, c), self.at(k, f, r, c + 1), self.at(k, f, r + 1, c), self.at(k, f, r + 1, c + 1));
+        let w = [(1.0 - x) * (1.0 - y) * w, x * (1.0 - y) * w, (1.0 - x) * y * w, x * y * w].map(|v| v as f32);
+        for i in 0..k {
+            out[i] += a[i] * w[0] + b[i] * w[1] + p[i] * w[2] + q[i] * w[3];
+        }
+    }
+    /// Fill the border from the neighbouring faces' nearest texels.
+    fn borders(&mut self, k: usize) {
+        let (n, s) = (self.n, self.n + 2);
+        for f in 0..6 {
+            for e in 0..4 * (n + 1) {
+                let (side, i) = (e / (n + 1), e % (n + 1));
+                let (r, c) = [(0, i), (i, n + 1), (n + 1, n + 1 - i), (n + 1 - i, 0)][side];
+                let t = |i: usize| (2.0 * i as f64 - 1.0) / n as f64 - 1.0;
+                let (g, u, v) = to_face(from_face(f, t(c), t(r)));
+                let q = |t: f64| (((t + 1.0) * 0.5 * n as f64) as usize).min(n - 1) + 1;
+                let src = ((g * s + q(v)) * s + q(u)) * k;
+                self.v.copy_within(src..src + k, ((f * s + r) * s + c) * k);
+            }
+        }
+    }
+}
+
+impl CubeSky {
+    pub fn new(sky: &Sky, n: usize, source: Provenance) -> Result<Self, String> {
+        assert!(n.is_power_of_two() && n >= 16, "cube size {n}");
+        let lvl = sky.diffuse_level().ok_or("no diffuse map")?;
+        let (k, basis) = sky.diffuse_basis();
+        let (lo, hi) = sky.nu_range();
+        let lib = SpectralLibrary::signed(lo, hi, basis.len() / k, basis.to_vec(), Interp::Linear);
+        // Every coefficient vector must be a radiance: no negative sums.
+        let n_nu = lib.n_nu;
+        let worst = (0..healpix::npix(lvl))
+            .into_par_iter()
+            .map(|p| {
+                let c = sky.diffuse_coeffs(p);
+                if c.iter().all(|v| *v == 0.0) {
+                    return 0.0;
+                }
+                let (mut lo, mut hi) = (f32::MAX, 0f32);
+                for j in (0..n_nu).step_by(3) {
+                    let i: f32 = c.iter().enumerate().map(|(m, a)| a * basis[m * n_nu + j]).sum();
+                    (lo, hi) = (lo.min(i), hi.max(i));
+                }
+                if hi > 0.0 { (-lo / hi).max(0.0) } else { f32::INFINITY }
+            })
+            .reduce(|| 0.0, f32::max);
+        if worst > 1e-3 {
+            return Err(format!("diffuse map: a pixel spectrum dips to {worst:e} of its peak below zero"));
+        }
+        let s = n + 2;
+        const SUB: usize = 3;
+        let mut v = vec![0f32; 6 * s * s * k];
+        v.par_chunks_mut(s * k).enumerate().for_each(|(j, row)| {
+            let (f, r) = (j / s, j % s);
+            if r == 0 || r == n + 1 {
+                return;
+            }
+            for c in 1..=n {
+                let o = &mut row[c * k..][..k];
+                for a in 0..SUB * SUB {
+                    let t = |i: usize, a: usize| 2.0 * ((i - 1) as f64 + (a as f64 + 0.5) / SUB as f64) / n as f64 - 1.0;
+                    let p = healpix::vec2pix(lvl, from_face(f, t(c, a % SUB), t(r, a / SUB)));
+                    for (o, v) in o.iter_mut().zip(sky.diffuse_coeffs(p as usize)) {
+                        *o += v * (1.0 / (SUB * SUB) as f32);
+                    }
+                }
+            }
+        });
+        let mut levels = vec![Level { n, v }];
+        levels[0].borders(k);
+        while levels.last().unwrap().n > 16 {
+            let a = levels.last().unwrap();
+            let (n, s) = (a.n / 2, a.n / 2 + 2);
+            let mut v = vec![0f32; 6 * s * s * k];
+            v.par_chunks_mut(s * k).enumerate().for_each(|(j, row)| {
+                let (f, r) = (j / s, j % s);
+                if r == 0 || r == n + 1 {
+                    return;
+                }
+                for c in 1..=n {
+                    for (y, x) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                        for (o, v) in row[c * k..][..k].iter_mut().zip(a.at(k, f, 2 * r - 1 + y, 2 * c - 1 + x)) {
+                            *o += 0.25 * v;
+                        }
+                    }
+                }
+            });
+            let mut l = Level { n, v };
+            l.borders(k);
+            levels.push(l);
+        }
+        let mut c = CubeSky { lib, k, levels, source, resampling_error: 0.0 };
+        // Whole-sky integral of the first coefficient, map against cube.
+        let map: f64 = (0..healpix::npix(lvl)).into_par_iter().map(|p| sky.diffuse_coeffs(p)[0] as f64).sum::<f64>() * healpix::pixel_area(lvl);
+        let l = &c.levels[0];
+        let cube: f64 = (0..6 * n * n)
+            .into_par_iter()
+            .map(|i| {
+                let (f, r, q) = (i / (n * n), i / n % n, i % n);
+                let t = |i: usize| (2 * i + 1) as f64 / n as f64 - 1.0;
+                let w = 4.0 / (n * n) as f64 / (1.0 + t(q).powi(2) + t(r).powi(2)).powf(1.5);
+                l.at(k, f, r + 1, q + 1)[0] as f64 * w
+            })
+            .sum();
+        c.resampling_error = if map == 0.0 { 0.0 } else { cube / map - 1.0 };
+        if c.resampling_error.abs() > 3e-3 {
+            return Err(format!("diffuse resampling changes the sky integral by {:e}", c.resampling_error));
+        }
+        Ok(c)
+    }
+}
+
+impl DiffuseSky for CubeSky {
+    fn source(&self) -> Provenance {
+        self.source.clone()
+    }
+    fn components(&self) -> &SpectralLibrary {
+        &self.lib
+    }
+    fn weights(&self, d: V3, width_rad: f64, out: &mut [f32]) {
+        out.fill(0.0);
+        // A texel at a face centre is 2/n rad across.
+        let u = (width_rad * 0.5 * self.levels[0].n as f64).log2().clamp(0.0, (self.levels.len() - 1) as f64);
+        let (i, f) = (u as usize, u.fract());
+        self.levels[i].add(self.k, d, 1.0 - f, out);
+        if f > 0.0 {
+            self.levels[i + 1].add(self.k, d, f, out);
+        }
+    }
+}
