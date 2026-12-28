@@ -1,34 +1,35 @@
-use ns_sky::{basis::*, sed::*};
+use ns_sky::{basis::*, photometry::*, sed::*, sedgrid::*};
+
+/// Every spectrum of the stellar locus, squeezed into the diffuse map's node weights.
 #[test]
-fn jacobi_diagonalises() {
-    let n = 24;
-    let a: Vec<f64> = (0..n * n).map(|k| { let (i, j) = ((k / n) as f64, (k % n) as f64); 1.0 / (1.0 + i + j) + if k / n == k % n { i } else { 0.0 } }).collect();
-    let (l, v) = jacobi(a.clone(), n);
-    let mut worst = 0.0f64;
-    for (e, x) in l.iter().zip(&v) {
-        for i in 0..n {
-            let ax: f64 = (0..n).map(|j| a[i * n + j] * x[j]).sum();
-            worst = worst.max((ax - e * x[i]).abs());
+fn node_spectra_carry_the_whole_locus() {
+    let data = std::path::PathBuf::from(std::env::var("NS_SKY_DATA").unwrap_or("/home/tobias/neutronstars/refs/data/big/sky".into()));
+    let pb = Passbands::load(&data.join("calib")).unwrap();
+    let w = BandWeights::new(&pb);
+    let grid = SedGrid::load(&data.join("sed")).unwrap();
+    let b = Basis::new(&grid, &w);
+    println!("range of BP-RP | worst G, BP, RP error | rms spectral error at 380..780 nm: median, worst");
+    // The bluest range is loose: hot white dwarfs and O stars meet there and give hardly any diffuse light.
+    for (lo, hi, tb, tol) in [(-0.5, 0.0, 0.01, 0.15), (0.0, 0.3, 0.01, 0.05), (0.3, 1.0, 0.01, 0.05), (1.0, 2.0, 0.01, 0.08), (2.0, 3.0, 0.01, 0.11), (3.0, 4.5, 0.03, 0.5)] {
+        let (mut band, mut rms) = ([0f64; 3], vec![]);
+        for ic in 0..NC {
+            let c = colour_of(ic);
+            if !(lo..hi).contains(&c) { continue; }
+            let (sed, fit) = grid.assign(c, grid.locus.at(c));
+            assert_eq!(fit, Fit::Exact, "BP-RP {c}");
+            let s: Vec<f64> = grid.shapes[(sed as usize - FIRST_GRID_SED) * N_NU..][..N_NU].iter().map(|v| *v as f64).collect();
+            let k = b.split(w.mean(Band::Bp, &s), w.mean(Band::Rp, &s));
+            assert!(k.iter().all(|x| *x >= 0.0) && (k.iter().sum::<f64>() - 1.0).abs() < 1e-12 && k.iter().filter(|x| **x > 0.0).count() <= 2);
+            let e = b.expand(&k);
+            for x in BANDS { band[x as usize] = band[x as usize].max((w.mean(x, &e) / w.mean(x, &s) - 1.0).abs()); }
+            let r: Vec<f64> = (0..N_NU).filter(|i| (380.0..780.0).contains(&lambda_node(*i))).map(|i| (e[i] / s[i] - 1.0).powi(2)).collect();
+            rms.push((r.iter().sum::<f64>() / r.len() as f64).sqrt());
         }
-        worst = worst.max((x.iter().map(|t| t * t).sum::<f64>() - 1.0).abs());
+        rms.sort_by(f64::total_cmp);
+        println!("  {lo:4}..{hi:3} | {:.1e} {:.1e} {:.1e}, tolerance 1e-6 {tb} {tb} | {:.3} {:.3}, tolerance on the worst {tol}", band[0], band[1], band[2], rms[rms.len() / 2], rms.last().unwrap());
+        assert!(band[0] < 1e-6 && band[1] < tb && band[2] < tb && *rms.last().unwrap() < tol);
     }
-    println!("max |A x - l x| = {worst:.2e}, tolerance 1e-12; trace {:.12} vs {:.12}", l.iter().sum::<f64>(), (0..n).map(|i| a[i * n + i]).sum::<f64>());
-    assert!(worst < 1e-12 && l.windows(2).all(|w| w[0] >= w[1]));
-}
-#[test]
-fn a_few_basis_spectra_carry_all_planck_shapes() {
-    let shapes: Vec<f32> = (0..80).flat_map(|i| { let s = planck_shape(2500.0 * 1.03f64.powi(i)); let m = s[N_NU / 2]; s.into_iter().map(move |x| (x / m) as f32) }).collect();
-    let b = Basis::new(&shapes, &[1.0; 80], 10);
-    // Inside the passbands (330..1050 nm): relative to the shape itself. In the
-    // tails, where a cool star is 1e-7 of a hot one: relative to the mean shape.
-    let mean: Vec<f64> = (0..N_NU).map(|i| shapes.iter().skip(i).step_by(N_NU).map(|x| *x as f64).sum::<f64>() / 80.0).collect();
-    let (mut inside, mut tails) = (0.0f64, 0.0f64);
-    for s in shapes.chunks(N_NU) {
-        for (i, (a, e)) in b.expand(&b.project(s)).iter().zip(s).enumerate() {
-            let e = *e as f64;
-            if (330.0..=1050.0).contains(&lambda_node(i)) { inside = inside.max((a / e - 1.0).abs()) } else { tails = tails.max((a - e).abs() / mean[i]) }
-        }
-    }
-    println!("10 basis spectra: worst error 330..1050 nm {inside:.2e} of the shape, tolerance 2e-2; tails {tails:.2e} of the mean shape, tolerance 1e-2");
-    assert!(inside < 2e-2 && tails < 1e-2);
+    // beyond the ends: the end node, still normalised
+    assert_eq!(b.split(1e3, 1.0)[0], 1.0);
+    assert_eq!(b.split(1e-3, 1.0)[K - 1], 1.0);
 }

@@ -69,10 +69,10 @@ sky.nu_grid() -> &[f64];                         // Hz, ascending, uniform in ln
 
 // Diffuse light ------------------------------------------------------------
 sky.diffuse_i_nu(dir: [f64; 3], nu: f64) -> f64; // I_nu; 0 for tier0
-// Many frequencies per ray: 10 coefficients, bilinear between 3.4' pixels ...
+// Many frequencies per ray: 12 non-negative coefficients, bilinear between 3.4' pixels ...
 sky.diffuse_spectrum(dir) -> [f32; DIFFUSE_K];   // I_nu = sum_k c[k] * basis_k(nu)
-// ... times your own band integrals of the 10 basis spectra (or one frequency)
-sky.diffuse_basis() -> (usize, &[f32]);          // (10, rows of nu_grid() samples)
+// ... times your own band integrals of the 12 basis spectra (or one frequency)
+sky.diffuse_basis() -> (usize, &[f32]);          // (12, rows of nu_grid() samples)
 sky.diffuse_at_nu(nu) -> [f32; DIFFUSE_K];
 ```
 

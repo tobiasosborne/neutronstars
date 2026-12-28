@@ -1,99 +1,65 @@
-//! A small linear basis for the diffuse spectra. Light adds linearly, so the
-//! sum over a pixel's stars of flux * shape is kept as K numbers if every
-//! shape is (nearly) a combination of K basis spectra.
+//! The few spectra that carry the diffuse light.
+//!
+//! Light adds linearly, so a pixel holds the sum of flux * weight on K node
+//! spectra taken from the stellar colour locus. A source is split between the two
+//! nodes that bracket its BP-RP, such that its G flux and its BP/RP ratio are kept.
+//! Weights are never negative, hence neither is any intensity.
+//!
+//! The offset of a source from the locus is dropped on purpose. G is almost a
+//! combination of BP and RP, so 0.02 mag of offset bends a spectrum by 10 %; for
+//! faint sources that offset is neighbours' light in the BP and RP windows,
+//! which our map already counts at the neighbours.
 
-use crate::sed::N_NU;
+use crate::{photometry::Band, sed::*, sedgrid::*};
 
-/// Eigen-decomposition of a symmetric matrix by cyclic Jacobi rotations.
-/// Returns (eigenvalues, eigenvectors as rows), largest first.
-pub fn jacobi(mut a: Vec<f64>, n: usize) -> (Vec<f64>, Vec<Vec<f64>>) {
-    assert_eq!(a.len(), n * n);
-    let mut v = vec![0.0; n * n];
-    (0..n).for_each(|i| v[i * n + i] = 1.0);
-    let scale: f64 = a.iter().map(|x| x * x).sum::<f64>().sqrt();
-    for sweep in 0..60 {
-        let off: f64 = (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j))).map(|(i, j)| a[i * n + j].powi(2)).sum::<f64>().sqrt();
-        if off <= 1e-15 * scale {
-            break;
-        }
-        assert!(sweep < 59, "Jacobi did not converge: off-diagonal {off:e} of {scale:e}");
-        for p in 0..n {
-            for q in p + 1..n {
-                let apq = a[p * n + q];
-                if apq.abs() <= 1e-18 * scale {
-                    continue;
-                }
-                let th = (a[q * n + q] - a[p * n + p]) / (2.0 * apq);
-                let t = th.signum() / (th.abs() + (th * th + 1.0).sqrt());
-                let c = 1.0 / (t * t + 1.0).sqrt();
-                let s = t * c;
-                for k in 0..n {
-                    let (x, y) = (a[k * n + p], a[k * n + q]);
-                    a[k * n + p] = c * x - s * y;
-                    a[k * n + q] = s * x + c * y;
-                }
-                for k in 0..n {
-                    let (x, y) = (a[p * n + k], a[q * n + k]);
-                    a[p * n + k] = c * x - s * y;
-                    a[q * n + k] = s * x + c * y;
-                }
-                for k in 0..n {
-                    let (x, y) = (v[p * n + k], v[q * n + k]);
-                    v[p * n + k] = c * x - s * y;
-                    v[q * n + k] = s * x + c * y;
-                }
-            }
-        }
-    }
-    let mut ix: Vec<usize> = (0..n).collect();
-    ix.sort_by(|i, j| a[j * n + j].total_cmp(&a[i * n + i]));
-    (ix.iter().map(|i| a[i * n + i]).collect(), ix.iter().map(|i| v[i * n..(i + 1) * n].to_vec()).collect())
-}
+/// BP-RP of the nodes.
+pub const NODES: [f64; 12] = [-0.5, -0.2, 0.0, 0.3, 0.6, 0.9, 1.2, 1.5, 1.9, 2.4, 3.1, 4.5];
+pub const K: usize = NODES.len();
 
 pub struct Basis {
-    pub k: usize,
-    /// k rows of N_NU, orthonormal under the metric `m`
+    /// K rows of N_NU, each with <row>_G = 1
     pub rows: Vec<f64>,
-    m: Vec<f64>,
+    /// (BP, RP) means of the rows
+    bands: [[f64; 2]; K],
 }
 
 impl Basis {
-    /// Leading `k` principal spectra of the shapes, `weight` per shape. The metric
-    /// divides by the mean spectrum, so relative errors count equally at
-    /// every wavelength.
-    pub fn new(shapes: &[f32], weight: &[f64], k: usize) -> Self {
-        let n = shapes.len() / N_NU;
-        assert_eq!(weight.len(), n);
-        let wt: f64 = weight.iter().sum();
-        let mean: Vec<f64> = (0..N_NU).map(|i| (0..n).map(|s| weight[s] * shapes[s * N_NU + i] as f64).sum::<f64>() / wt).collect();
-        let m: Vec<f64> = mean.iter().map(|x| 1.0 / x).collect();
-        let mut c = vec![0.0; N_NU * N_NU];
-        let mut y = [0.0; N_NU];
-        for s in (0..n).filter(|s| weight[*s] > 0.0) {
-            for i in 0..N_NU {
-                y[i] = shapes[s * N_NU + i] as f64 * m[i];
-            }
-            for i in 0..N_NU {
-                let t = weight[s] / wt * y[i];
-                for j in i..N_NU {
-                    c[i * N_NU + j] += t * y[j];
-                }
-            }
+    pub fn new(grid: &SedGrid, w: &BandWeights) -> Self {
+        let mut rows = vec![];
+        for c in NODES {
+            let (sed, fit) = grid.assign(c, grid.locus.at(c));
+            assert_eq!(fit, Fit::Exact, "no spectrum on the locus at BP-RP = {c}");
+            let s = &grid.shapes[(sed as usize - FIRST_GRID_SED) * N_NU..][..N_NU];
+            let s: Vec<f64> = s.iter().map(|v| *v as f64).collect();
+            let g = w.mean(Band::G, &s);
+            rows.extend(s.iter().map(|v| v / g));
         }
-        for i in 0..N_NU {
-            for j in 0..i {
-                c[i * N_NU + j] = c[j * N_NU + i];
-            }
-        }
-        let (_, v) = jacobi(c, N_NU);
-        let rows = v[..k].iter().flat_map(|r| r.iter().zip(&mean).map(|(a, b)| a * b).collect::<Vec<_>>()).collect();
-        Self { k, rows, m }
+        let bands: [[f64; 2]; K] = std::array::from_fn(|k| [Band::Bp, Band::Rp].map(|b| w.mean(b, &rows[k * N_NU..(k + 1) * N_NU])));
+        assert!(bands.windows(2).all(|p| p[1][0] / p[1][1] < p[0][0] / p[0][1]), "nodes are not ordered in colour: {bands:?}");
+        Self { rows, bands }
     }
 
-    pub fn project(&self, shape: &[f32]) -> Vec<f64> {
-        (0..self.k).map(|k| (0..N_NU).map(|i| self.rows[k * N_NU + i] * shape[i] as f64 * self.m[i] * self.m[i]).sum()).collect()
+    /// Weights of a shape with band means (BP, RP) relative to G. Bluer or
+    /// redder than all nodes: the end node alone.
+    pub fn split(&self, bp: f64, rp: f64) -> [f64; K] {
+        assert!(bp > 0.0 && rp > 0.0, "band means {bp} {rp}");
+        let q = bp / rp;
+        let ratio = |k: usize| self.bands[k][0] / self.bands[k][1];
+        let mut c = [0.0; K];
+        if q >= ratio(0) {
+            c[0] = 1.0;
+        } else if q <= ratio(K - 1) {
+            c[K - 1] = 1.0;
+        } else {
+            let k = (0..K - 1).find(|k| q > ratio(k + 1)).expect("ratios bracket q");
+            let e = |k: usize| self.bands[k][0] - q * self.bands[k][1];
+            c[k + 1] = e(k) / (e(k) - e(k + 1));
+            c[k] = 1.0 - c[k + 1];
+        }
+        c
     }
-    pub fn expand(&self, c: &[f64]) -> Vec<f64> {
-        (0..N_NU).map(|i| (0..self.k).map(|k| c[k] * self.rows[k * N_NU + i]).sum()).collect()
+
+    pub fn expand(&self, c: &[f64; K]) -> Vec<f64> {
+        (0..N_NU).map(|i| (0..K).map(|k| c[k] * self.rows[k * N_NU + i]).sum()).collect()
     }
 }

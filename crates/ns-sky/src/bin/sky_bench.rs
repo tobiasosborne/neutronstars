@@ -69,6 +69,6 @@ fn main() {
         let dirs: Vec<[f64; 3]> = (0..1_000_000).map(|i| { let (x, y) = ((i % 1000) as f64 * 3e-4, (i / 1000) as f64 * 3e-4); ns_sky::vec3::unit([0.3 + x, 0.7 + y, -0.4]) }).collect();
         let mut b = f64::INFINITY;
         for _ in 0..3 { let t = cpu(); for d in &dirs { s += sky.diffuse_spectrum(*d)[0] as f64; } b = b.min(cpu() - t); }
-        println!("diffuse_spectrum (bilinear, 10 coefficients) on a 1000 x 1000 picture, 1 thread: {:.1} ns per ray [{s:.1e}]", b * 1e3);
+        println!("diffuse_spectrum (bilinear, {} coefficients) on a 1000 x 1000 picture, 1 thread: {:.1} ns per ray [{s:.1e}]", ns_sky::catalogue::DIFFUSE_K, b * 1e3);
     }
 }

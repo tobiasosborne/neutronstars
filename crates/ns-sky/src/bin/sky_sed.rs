@@ -29,7 +29,7 @@ fn main() {
     d.sort_by(f64::total_cmp);
     println!("library BP-G minus Gaia locus, mag: 5/50/95 % {:+.4} {:+.4} {:+.4}", d[d.len() / 20], d[d.len() / 2], d[d.len() * 19 / 20]);
     let t = std::time::Instant::now();
-    let grid = SedGrid::build(&w, &pb, locus, |c, o| lib.base(c, o, None));
+    let grid = SedGrid::build(&w, &pb, locus, (lib.spectra[0].c, lib.spectra.last().unwrap().c), |c, o| lib.base(c, o, None));
     println!("SED grid: {} shapes, {} unsolvable cells aliased, {:.1} s", NC * ND, grid.unsolved, t.elapsed().as_secs_f64());
     grid.save(&data.join("sed")).unwrap();
 }

@@ -203,7 +203,7 @@ struct Diffuse {
 }
 
 /// Number of spectral coefficients per pixel of the diffuse map.
-pub const DIFFUSE_K: usize = 10;
+pub const DIFFUSE_K: usize = crate::basis::K;
 
 pub struct Sky {
     stars: Mmap,

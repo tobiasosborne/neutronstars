@@ -21,7 +21,7 @@ fn three_magnitudes_predict_a_measured_spectrum() {
     let bands = [(200.0, 330.0), (330.0, 400.0), (400.0, 500.0), (500.0, 700.0), (700.0, 1000.0)];
     let res: Vec<Vec<[Option<f64>; 2]>> = (0..lib.spectra.len()).into_par_iter().map(|i| {
         let s = &lib.spectra[i];
-        let fit = |b: &[f64]| solve_shape(&w, b, w.mean(Band::Bp, &s.f), w.mean(Band::Rp, &s.f)).map(|x| x.0);
+        let fit = |b: &[f64]| solve_shape(&w, b, w.mean(Band::Bp, &s.f), w.mean(Band::Rp, &s.f), 1e9).map(|x| x.0);
         let (own, bb) = (fit(&lib.base(s.c, s.bp_g, Some(i))), fit(&planck_base(&w, &pb, s.c)));
         bands.iter().map(|(lo, hi)| {
             let rms = |m: &Option<Vec<f64>>| m.as_ref().map(|m| {

@@ -29,12 +29,12 @@ fn solver_hits_the_requested_colours_exactly() {
         let base = planck_shape(t);
         let g = w.mean(Band::G, &base);
         let (b0, r0) = (w.mean(Band::Bp, &base) / g, w.mean(Band::Rp, &base) / g);
-        let (same, c) = solve_shape(&w, &base, b0, r0).unwrap();
+        let (same, c) = solve_shape(&w, &base, b0, r0, 8.0).unwrap();
         assert!(c[0].abs() < 1e-9 && c[1].abs() < 1e-9);
         assert!(same.iter().zip(&base).all(|(a, b)| (a * g / b - 1.0).abs() < 1e-9));
         for (db, dr) in [(0.05, 0.0), (-0.05, 0.02), (0.03, 0.03)] {
             let (want_b, want_r) = (b0 * (1.0 + db), r0 * (1.0 + dr));
-            if let Some((s, _)) = solve_shape(&w, &base, want_b, want_r) {
+            if let Some((s, _)) = solve_shape(&w, &base, want_b, want_r, 8.0) {
                 n += 1;
                 assert!(s.iter().all(|v| *v > 0.0 && v.is_finite()));
                 assert!((w.mean(Band::G, &s) - 1.0).abs() < 1e-12);
@@ -45,7 +45,7 @@ fn solver_hits_the_requested_colours_exactly() {
     }
     println!("{n} of 15 perturbed colours reachable");
     assert!(n >= 10);
-    assert!(solve_shape(&w, &planck_shape(5000.0), f64::NAN, 1.0).is_none());
+    assert!(solve_shape(&w, &planck_shape(5000.0), f64::NAN, 1.0, 8.0).is_none());
 }
 
 #[test]

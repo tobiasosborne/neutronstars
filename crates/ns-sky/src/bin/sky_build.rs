@@ -59,9 +59,12 @@ fn main() {
     let mut shapes: Vec<f32> = sf.iter().map(|v| (v / sg) as f32).collect();
     shapes.extend(&grid.shapes);
     let n_sed = shapes.len() / N_NU;
-    let weight: Vec<f64> = (0..n_sed).map(|s| grid.weight(s)).collect();
-    let basis = Basis::new(&shapes, &weight, K);
-    let coef: Vec<[f32; K]> = shapes.par_chunks(N_NU).map(|s| { let c = basis.project(s); std::array::from_fn(|k| c[k] as f32) }).collect();
+    let basis = Basis::new(&grid, &w);
+    let coef: Vec<[f32; K]> = shapes.par_chunks(N_NU).map(|s| {
+        let m = |b: Band| w.w[b as usize].iter().zip(s).map(|(a, x)| a * *x as f64).sum::<f64>();
+        // cells without a spectrum of their own are never assigned
+        if m(Band::G) > 0.0 { basis.split(m(Band::Bp), m(Band::Rp)).map(|x| x as f32) } else { [0.0; K] }
+    }).collect();
 
     let near: Vec<RawSource> = bytemuck::pod_collect_to_vec(&std::fs::read(data.join("near_hip.raw")).unwrap());
     let hips = hip::load(&data.join("tier0")).unwrap();
