@@ -125,6 +125,25 @@ fn ccm89_joins_its_segments() {
     }
 }
 
+/// The far-UV branch against the lines of the paper itself (refs/cardelli_1989_extinction.txt, eqs. 5a, 5b).
+/// The scan drops an exponent of 5b; the powers are 0, 1, 2, 3 in order.
+#[test]
+fn far_uv_branch_matches_the_printed_lines() {
+    let text = std::fs::read_to_string(refs().join("cardelli_1989_extinction.txt")).unwrap();
+    for quote in ["a(x) = -1.073 - 0.628(x - 8) + 0.137(x - 8)2", "- 0.070(x - 8)3 ;", "b(x) = 13.670 + 4.257(x - 8) - 0.420(x - 8)", "+ 0.374(x - 8)3"] {
+        assert!(text.contains(quote), "{quote}");
+    }
+    for (x, a, b) in [
+        (9.0, -1.073 - 0.628 + 0.137 - 0.070, 13.670 + 4.257 - 0.420 + 0.374),
+        (10.0, -1.073 - 2.0 * 0.628 + 4.0 * 0.137 - 8.0 * 0.070, 13.670 + 2.0 * 4.257 - 4.0 * 0.420 + 8.0 * 0.374),
+    ] {
+        let got = ns_phot::extinction::ccm89_ab(x).unwrap();
+        check(&format!("a({x})"), a, got.0, 1e-12);
+        check(&format!("b({x})"), b, got.1, 1e-12);
+    }
+    assert_eq!(Extinction::ccm89(4.2).unwrap().r_v(), 4.2);
+}
+
 #[test]
 fn extinction_dims_and_reddens() {
     let v = Vega::load(&refs()).unwrap();

@@ -37,6 +37,19 @@ pub struct Engine {
     radius: usize,
     near: usize,
     weights: Vec<LevelWeights>,
+    /// AVX2 and FMA are there.
+    wide: bool,
+}
+
+fn has_wide() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        false
+    }
 }
 
 /// Buffers of one frame size, reused from frame to frame.
@@ -53,7 +66,7 @@ const MIN_BAND: usize = 24;
 impl Engine {
     pub fn new(shape: &Shape, planes: usize, weights: Vec<LevelWeights>) -> Self {
         assert_eq!(weights.len(), shape.levels);
-        Engine { planes, radius: shape.radius, near: shape.near, weights }
+        Engine { planes, radius: shape.radius, near: shape.near, weights, wide: has_wide() }
     }
 
     pub fn workspace(&self, w: usize, h: usize) -> Workspace {
@@ -84,7 +97,7 @@ impl Engine {
             let c = &mut coarse[0];
             let cgeo = (c.x0, c.y0, c.w, c.h);
             for (src, dst) in src.iter().zip(&mut c.planes) {
-                decimate(src, geo, dst, cgeo);
+                decimate(src, geo, dst, cgeo, self.wide);
             }
         }
         for l in (1..=n).rev() {
@@ -128,12 +141,12 @@ const LINE: usize = TILE + 64;
 impl Band<'_> {
     fn run(&self, out: [&mut [f32]; 3]) {
         #[cfg(target_arch = "x86_64")]
-        if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        if self.eng.wide {
             #[target_feature(enable = "avx2,fma")]
             fn wide(b: &Band, out: [&mut [f32]; 3]) {
                 b.body::<crate::simd::Avx>(out);
             }
-            // SAFETY: both features were just detected.
+            // SAFETY: `Engine::new` found both features.
             return unsafe { wide(self, out) };
         }
         self.body::<crate::simd::Plain>(out);
@@ -468,17 +481,17 @@ fn madd<const F: bool>(a: f32, b: f32, c: f32) -> f32 {
 }
 
 /// Filters with the 8 taps and keeps every second cell, both ways.
-fn decimate(src: &[f32], fine: (i64, i64, usize, usize), dst: &mut [f32], coarse: (i64, i64, usize, usize)) {
+fn decimate(src: &[f32], fine: (i64, i64, usize, usize), dst: &mut [f32], coarse: (i64, i64, usize, usize), avx: bool) {
     let (_, _, cw, ch) = coarse;
     let band = ch.div_ceil(3 * rayon::current_num_threads()).max(MIN_BAND);
     dst.par_chunks_mut(band * cw).enumerate().for_each(|(i, dst)| {
         #[cfg(target_arch = "x86_64")]
-        if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        if avx {
             #[target_feature(enable = "avx2,fma")]
             fn wide(a: &[f32], b: (i64, i64, usize, usize), c: &mut [f32], d: (i64, i64, usize, usize), y: usize) {
                 decimate_body::<true>(a, b, c, d, y);
             }
-            // SAFETY: both features were just detected.
+            // SAFETY: the caller found both features.
             return unsafe { wide(src, fine, dst, coarse, i * band) };
         }
         decimate_body::<false>(src, fine, dst, coarse, i * band);
@@ -526,6 +539,105 @@ fn decimate_body<const F: bool>(
             v = madd::<F>(T32[1], e1[x] + o3[x], v);
             v = madd::<F>(T32[2], o1[x] + e3[x], v);
             out[x] = madd::<F>(T32[3], e2[x] + o2[x], v);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::design::Rng;
+    use crate::pyramid::{factors, trace};
+
+    /// The engine with random weights against its definition, `sum_g w_g u_g(x, x') u_g(y, y')`, summed in
+    /// f64 over a random picture. Frame sizes put tile edges, odd origins and short bands in play.
+    fn against_definition(w: usize, h: usize, shape: &Shape, wide: bool) -> f64 {
+        let planes = 2;
+        let mut rng = Rng((w * 1000 + h) as u64);
+        let mut random = |n: usize| -> Vec<f32> { (0..n).map(|_| rng.unit() as f32 - 0.3).collect() };
+        let gauss = shape.gaussians();
+        let weights: Vec<LevelWeights> = (0..shape.levels)
+            .map(|l| {
+                let taps: Vec<Vec<f32>> =
+                    gauss.iter().filter(|g| g.0 == l).map(|g| g.1.iter().map(|t| *t as f32).collect()).collect();
+                LevelWeights {
+                    gauss: std::array::from_fn(|_| random(taps.len() * planes)),
+                    near: std::array::from_fn(|_| if l == 0 { random(shape.orbits().len() * planes) } else { vec![] }),
+                    taps,
+                }
+            })
+            .collect();
+        // Sparse sources on the borders and at random.
+        let mut sources: Vec<(usize, usize, usize, f32)> =
+            vec![(0, 0, 0, 1.0), (w - 1, h - 1, 1, 2.0), (w - 1, 0, 0, 0.5), (0, h - 1, 1, 0.25)];
+        for _ in 0..12 {
+            let v = random(3).iter().map(|v| (v + 0.3).min(0.999)).collect::<Vec<f32>>();
+            sources.push(((v[0] * w as f32) as usize, (v[1] * h as f32) as usize, sources.len() % 2, v[2] + 0.1));
+        }
+        let mut input = vec![vec![0.0f32; w * h]; planes];
+        for (x, y, p, v) in &sources {
+            input[*p][y * w + x] += v;
+        }
+        let src: Vec<&[f32]> = input.iter().map(|v| v.as_slice()).collect();
+        let mut e = Engine::new(shape, planes, weights.clone());
+        e.wide = wide && e.wide;
+        let mut ws = e.workspace(w, h);
+        let mut out = vec![vec![7.0f32; w * h]; 3];
+        for _ in 0..2 {
+            // Twice: nothing may survive in the buffers.
+            let [a, b, c] = &mut out[..] else { unreachable!() };
+            e.apply(&src, &mut ws, [a, b, c]);
+        }
+        let tx: Vec<_> = (0..w as i64).map(|x| trace(x, shape.levels)).collect();
+        let ty: Vec<_> = (0..h as i64).map(|y| trace(y, shape.levels)).collect();
+        let n = gauss.len();
+        let column = |t: &[crate::pyramid::Trace], s: usize| -> Vec<f64> {
+            let mut f = vec![0.0; n * t.len()];
+            f.chunks_exact_mut(n).zip(t).for_each(|(f, a)| factors(&gauss, a, &t[s], f));
+            f
+        };
+        let flat = |c: usize| -> Vec<f64> { weights.iter().flat_map(|l| l.gauss[c].iter().map(|v| *v as f64)).collect() };
+        let flat: Vec<Vec<f64>> = (0..3).map(flat).collect();
+        let orbits = shape.orbits();
+        let mut want = vec![vec![0.0f64; w * h]; 3];
+        for &(sx, sy, p, v) in &sources {
+            let (fx, fy) = (column(&tx, sx), column(&ty, sy));
+            for y in 0..h {
+                for x in 0..w {
+                    let (dx, dy) = (x.abs_diff(sx), y.abs_diff(sy));
+                    let near = orbits.iter().position(|o| *o == (dx.max(dy), dx.min(dy)));
+                    for c in 0..3 {
+                        let far: f64 = (0..n).map(|g| flat[c][g * planes + p] * fx[x * n + g] * fy[y * n + g]).sum();
+                        let near = near.map_or(0.0, |k| weights[0].near[c][k * planes + p] as f64);
+                        want[c][y * w + x] += v as f64 * (far + near);
+                    }
+                }
+            }
+        }
+        let mut worst = 0.0f64;
+        for c in 0..3 {
+            for (g, w) in out[c].iter().zip(&want[c]) {
+                worst = worst.max((*g as f64 - w).abs());
+            }
+        }
+        worst
+    }
+
+    #[test]
+    fn engine_computes_the_defined_sum() {
+        let shape = |radius, near, levels| Shape { fine: vec![1.6], coarse: vec![0.8, 1.5], radius, levels, near };
+        for (w, h, s) in [
+            (TILE + 37, 31, shape(6, 3, 5)),
+            (2 * TILE + 24, 19, shape(6, 2, 4)),
+            (45, 83, shape(5, 1, 3)),
+            (17, 60, shape(7, 4, 3)),
+            (16, 16, shape(6, 5, 1)),
+        ] {
+            for wide in [false, true] {
+                let e = against_definition(w, h, &s, wide);
+                println!("{w} x {h}, radius {}, near {}, levels {}, wide {wide}: largest error {e:.1e}", s.radius, s.near, s.levels);
+                assert!(e < 3e-6, "{e:e}");
+            }
         }
     }
 }
