@@ -1058,3 +1058,40 @@ ownership = "owned"
 impl = "crates/ns-micro/src/vacuum.rs"
 verified_by = "crates/ns-micro/tests/vacuum.rs"
 depends_on = ["opacity.approx-vacuum-low-energy", "opacity.field-qed-bq", "const.fine-structure"]
+
+[[entry]]
+id = "opacity.h-ground-state-transform"
+kind = "equation"
+domain = "opacity"
+name = "Hydrogen in a magnetic field with the Landau function divided out (derived here)"
+statement = "Writing psi = e^{im phi} Phi f with Phi the nodeless Landau function of the same m turns the energy functional of a fixed-nucleus hydrogen atom into a weighted Dirichlet form without any explicit field term. f is smooth at every field strength, so one discretisation serves all of them."
+latex = '''\langle i|H-E_0|j\rangle=\int\Phi^2\left[\tfrac12\nabla f_i\cdot\nabla f_j-\frac{f_if_j}{r}\right]dV,\quad \Phi=\rho^{|m|}e^{-\gamma\rho^2/4},\quad E_0=\tfrac\gamma2(|m|+m+1)'''
+source = "potekhin_1994_coulomb_landau"
+locator = "Sect. 2.2, transverse Landau functions, eq. 13"
+anchor = "The transverse p a of a wavefunction of an isolated electron with a definite z-projection"
+ocr = "poor"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/hydrogen.rs"
+verified_by = "crates/ns-micro/tests/hydrogen.rs"
+depends_on = ["opacity.field-atomic-b0"]
+notes = "Energies agree to 4e-10 Ry with an independent Gaussian-basis calculation in 100-digit arithmetic (oracle/hydrogen.py) and with 101 of 106 entries of Ruder et al. 1994, Table A1.2 inside their printed interval; the other five are less bound than ours by up to 2e-6 Ry, as unconverged variational bounds must be."
+
+[[entry]]
+id = "opacity.h-finite-mass-scaling"
+kind = "equation"
+domain = "opacity"
+name = "Finite proton mass for an atom at rest"
+statement = "For vanishing transverse pseudomomentum the two-body energies follow exactly from the fixed-nucleus problem at a rescaled field, plus one proton cyclotron quantum per unit of -m."
+latex = '''E_m(B)=\lambda\,E_m^{\infty}(B/\lambda^2)-m\,\hbar\omega_{\rm cp},\quad \lambda=\frac{m_p}{m_p+m_e}'''
+source = "ruder_1994_atoms_strong_B"
+locator = "Sect. 2.3.2, eq. 2.26b"
+anchor = "scaling laws can be formulated most conveniently in terms of the solutions of"
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/hydrogen.rs"
+verified_by = "crates/ns-micro/tests/hydrogen.rs"
+depends_on = ["opacity.h-ground-state-transform"]

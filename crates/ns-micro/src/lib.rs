@@ -8,6 +8,8 @@ pub mod dual;
 pub mod eos;
 pub mod ffmag;
 pub mod gaunt;
+pub mod hydrogen;
+pub mod linalg;
 pub mod modes;
 pub mod opacity;
 pub mod special;

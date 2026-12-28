@@ -1,6 +1,6 @@
 # Recomputation tree (rendered by truth/check.py; do not edit)
 
-roots: 66; nodes: 499; green: 201, yellow: 298, red: 0
+roots: 67; nodes: 501; green: 203, yellow: 298, red: 0
 
 - 🟡 **colour.reinhard-lwhite-limits** [stub/derivable] Limits of the Lwhite operator — 1 stub(s) below
   - 🟢 **colour.reinhard-white-operator** [leaf/convention] Global operator with burn-out Lwhite, Reinhard eq. 4
@@ -1712,6 +1712,11 @@ roots: 66; nodes: 499; green: 201, yellow: 298, red: 0
   - 🟢 **opacity.gaunt-ode** [owned/derivable] Gaunt factor as a real boundary problem (derived here)
     - 🟢 **opacity.gaunt-exact** [owned/derivable] Exact zero-field free-free Gaunt factor
       - 🟢 **const.rydberg-energy-joule** [leaf/measured] Rydberg energy in joules
+
+- 🟢 **opacity.h-finite-mass-scaling** [owned/derivable] Finite proton mass for an atom at rest
+  - 🟢 **opacity.h-ground-state-transform** [owned/derivable] Hydrogen in a magnetic field with the Landau function divided out (derived here)
+    - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
+      - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
 
 - 🟢 **opacity.two-fluid-response** [owned/derivable] Two-fluid dielectric response with friction (derived here)
   - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
