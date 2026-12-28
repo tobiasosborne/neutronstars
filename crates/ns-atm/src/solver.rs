@@ -61,7 +61,7 @@ impl Default for SolverConfig {
             azimuths: 4,
             nu_order: 6,
             nu_panels: 1.0,
-            tol: 1e-9,
+            tol: 1e-6,
             max_newton: 30,
             conversion: Conversion::Partial,
             parallel: true,
@@ -90,6 +90,8 @@ pub struct Report {
     pub label: String,
     /// per Newton iteration: (max flux error, max equilibrium error, step max |dlnT|)
     pub history: Vec<(f64, f64, f64)>,
+    /// the same for the coarse problem that supplies the start
+    pub coarse_history: Vec<(f64, f64, f64)>,
     pub flux_error: f64,
     pub equilibrium_error: f64,
     pub frequencies: usize,
@@ -249,23 +251,33 @@ impl<'a> Problem<'a> {
         }
     }
     /// The N equations of the energy balance. Row 0: H_top. Row k + 1: where the layer around node k is
-    /// opaque, the flux through it; where it is transparent, local radiative equilibrium. The two forms
-    /// are linear combinations of each other; each is evaluated where it does not cancel.
-    fn rows(&self, t: &Totals, em: &[f64], one: f64) -> Vec<f64> {
+    /// opaque (emission em_ref > H_0), the flux through it; where it is transparent, local radiative
+    /// equilibrium as ln(absorption / emission). The two forms are linear combinations of each other; each is
+    /// evaluated where it does not cancel. The logarithm makes the Wien tail of a cold layer nearly linear in 1/T.
+    pub fn rows(&self, t: &Totals, em_ref: &[f64]) -> Vec<f64> {
         let h0 = self.h0();
         let n = t.rd.len();
         let mut eq = vec![0.0; n];
-        eq[0] = t.h_top / h0 - one;
+        eq[0] = t.h_top / h0 - 1.0;
         for k in 0..n - 1 {
-            eq[k + 1] = if em[k] < h0 { t.rd[k] / em[k] } else { t.c[k] / h0 - one };
+            eq[k + 1] = if em_ref[k].abs() < h0 { (t.rd[k] / t.em[k]).ln_1p() } else { t.c[k] / h0 - 1.0 };
+            assert!(eq[k + 1].is_finite(), "energy balance of node {k}: heating {:e}, emission {:e}, flux {:e}", t.rd[k], t.em[k], t.c[k]);
         }
         eq
     }
-    /// The equations of `Balance::eq` with frozen row scaling (for derivative checks).
-    pub fn rows_at(&self, t: &Totals, em: &[f64]) -> Vec<f64> {
-        self.rows(t, em, 1.0)
+    /// Variation of `rows` at the state `t0` for the variation `t` of the totals.
+    fn d_rows(&self, t0: &Totals, t: &Totals) -> Vec<f64> {
+        let h0 = self.h0();
+        let n = t.rd.len();
+        let mut eq = vec![0.0; n];
+        eq[0] = t.h_top / h0;
+        for k in 0..n - 1 {
+            eq[k + 1] = if t0.em[k].abs() < h0 { (t.rd[k] + t.em[k]) / (t0.rd[k] + t0.em[k]) - t.em[k] / t0.em[k] } else { t.c[k] / h0 };
+        }
+        eq
     }
-    pub fn balance(&self, theta: &[f64], sys: &[AnySystem]) -> Balance {
+    /// Energy balance summed over the frequencies, with conduction.
+    pub fn totals(&self, theta: &[f64], sys: &[AnySystem]) -> Totals {
         let n = theta.len();
         let parts = self.map(|i| {
             let mut t = Totals::new(n);
@@ -275,18 +287,23 @@ impl<'a> Problem<'a> {
         let mut t = Totals::new(n);
         parts.iter().for_each(|p| t.add(p));
         self.conduction(theta, None, &mut t);
+        t
+    }
+    pub fn balance(&self, theta: &[f64], sys: &[AnySystem]) -> Balance {
+        let n = theta.len();
+        let t = self.totals(theta, sys);
         let h0 = self.h0();
         let mut flux_error = (t.h_top / h0 - 1.0).abs();
         let mut equilibrium_error = 0.0f64;
         for k in 0..n - 1 {
             flux_error = flux_error.max((t.c[k] / h0 - 1.0).abs());
-            let r = if t.em[k] < h0 { t.rd[k] } else { t.c[k] - if k > 0 { t.c[k - 1] } else { t.h_top } };
+            let r = if t.em[k].abs() < h0 { t.rd[k] } else { t.c[k] - if k > 0 { t.c[k - 1] } else { t.h_top } };
             equilibrium_error = equilibrium_error.max((r / t.em[k]).abs());
         }
-        Balance { eq: self.rows(&t, &t.em, 1.0), flux_error, equilibrium_error, totals: t }
+        Balance { eq: self.rows(&t, &t.em), flux_error, equilibrium_error, totals: t }
     }
     /// Directional derivative of `Balance::eq`.
-    pub fn jvp(&self, theta: &[f64], sys: &[AnySystem], em: &[f64], dth: &[f64], tol: f64) -> Vec<f64> {
+    pub fn jvp(&self, theta: &[f64], sys: &[AnySystem], t0: &Totals, dth: &[f64], tol: f64) -> Vec<f64> {
         let n = theta.len();
         let parts = self.map(|i| {
             let mut t = Totals::new(n);
@@ -296,7 +313,7 @@ impl<'a> Problem<'a> {
         let mut t = Totals::new(n);
         parts.iter().for_each(|p| t.add(p));
         self.conduction(theta, Some(dth), &mut t);
-        self.rows(&t, em, 0.0)
+        self.d_rows(t0, &t)
     }
 }
 
@@ -519,20 +536,44 @@ impl<'a> Problem<'a> {
         th
     }
 
-    /// Explicit Jacobian of the balanced equations by directional derivatives (used on coarse problems).
-    fn jacobian(&self, theta: &[f64], sys: &[AnySystem], em: &[f64]) -> Vec<f64> {
+    /// Explicit approximate Jacobian of the balanced equations (preconditioner, on a coarse problem).
+    pub fn jacobian(&self, theta: &[f64], sys: &[AnySystem], t0: &Totals, sweeps: usize) -> Vec<f64> {
         let n = theta.len();
-        let cols: Vec<Vec<f64>> = (0..n)
-            .map(|k| {
-                let mut d = vec![0.0; n];
-                d[k] = 1.0;
-                self.jvp(theta, sys, em, &d, 1e-2)
-            })
-            .collect();
+        let new = || [vec![0.0; n * n], vec![0.0; n * n], vec![0.0; n * n]];
+        let one = |mut a: [Vec<f64>; 3], i: usize| {
+            let [c, r, e] = &mut a;
+            each!(&sys[i], s => s.jacobian(&self.mesh, self.nus[i].1, n, sweeps, c, r, e));
+            a
+        };
+        let add = |mut a: [Vec<f64>; 3], b: [Vec<f64>; 3]| {
+            for (a, b) in a.iter_mut().zip(&b) {
+                a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+            }
+            a
+        };
+        let [mut jc, mut jr, je] = if self.parallel {
+            (0..self.nus.len()).into_par_iter().fold(new, one).reduce(new, add)
+        } else {
+            (0..self.nus.len()).fold(new(), one)
+        };
+        // conduction: local, one element at a time
+        for k in 0..n {
+            let mut d = vec![0.0; n];
+            d[k] = 1.0;
+            let mut t = Totals::new(n);
+            self.conduction(theta, Some(&d), &mut t);
+            for i in 0..n - 1 {
+                jc[k * n + i] += t.c[i];
+                jr[k * n + i] += t.rd[i];
+            }
+        }
+        let h0 = self.h0();
         let mut a = vec![0.0; n * n];
-        for (k, c) in cols.iter().enumerate() {
-            for i in 0..n {
-                a[i * n + k] = c[i];
+        for k in 0..n {
+            a[k] = jc[k * n + n - 1] / h0;
+            for i in 0..n - 1 {
+                let (r, e) = (jr[k * n + i], je[k * n + i]);
+                a[(i + 1) * n + k] = if t0.em[i].abs() < h0 { (r + e) / (t0.rd[i] + t0.em[i]) - e / t0.em[i] } else { jc[k * n + i] / h0 };
             }
         }
         a
@@ -543,6 +584,15 @@ impl<'a> Problem<'a> {
         let mut sys = self.systems(&theta, None, 1e-9, true);
         let mut bal = self.balance(&theta, &sys);
         let mut lu: Option<Lu> = None;
+        let mut stale = false;
+        let trace = std::env::var_os("NS_ATM_TRACE").is_some();
+        let mut clock = std::time::Instant::now();
+        let mut lap = |what: &str| {
+            if trace {
+                eprintln!("    {what}: {:.1} ms", clock.elapsed().as_secs_f64() * 1e3);
+            }
+            clock = std::time::Instant::now();
+        };
         for _it in 0..max {
             let err = bal.flux_error.max(bal.equilibrium_error);
             if err <= tol {
@@ -552,37 +602,47 @@ impl<'a> Problem<'a> {
                 return Ok(theta);
             }
             let b: Vec<f64> = bal.eq.iter().map(|e| -e).collect();
-            if lu.is_none() || err > 0.05 {
+            if lu.is_none() || stale {
                 let cs = coarse.systems(&theta, None, 1e-3, true);
-                lu = Some(Lu::new(coarse.jacobian(&theta, &cs, &bal.totals.em), theta.len()));
+                lap("coarse systems");
+                lu = Some(Lu::new(coarse.jacobian(&theta, &cs, &coarse.balance(&theta, &cs).totals, 0), theta.len()));
+                lap("coarse jacobian");
             }
             // forcing term: quadratic convergence needs a linear residual ~ err
             let eta = (0.1 * err).clamp(1e-9, 1e-2);
-            let (mut d, _lr, _li) = gmres(
-                |v| self.jvp(&theta, &sys, &bal.totals.em, v, (0.1 * eta).max(1e-11)),
+            let (mut d, _lr, its) = gmres(
+                |v| self.jvp(&theta, &sys, &bal.totals, v, (0.1 * eta).max(1e-11)),
                 lu.as_ref().unwrap(),
                 &b,
                 eta,
                 40,
             );
+            lap("gmres");
             let step = d.iter().fold(0.0, |a: f64, b| a.max(b.abs()));
             assert!(step.is_finite(), "Newton step not finite; history {:?}", rep.history);
             rep.history.push((bal.flux_error, bal.equilibrium_error, step));
-            if std::env::var_os("NS_ATM_TRACE").is_some() {
+            if trace {
                 let (k, _) = d.iter().enumerate().fold((0, 0.0), |a, (i, v)| if v.abs() > a.1 { (i, v.abs()) } else { a });
                 eprintln!(
-                    "newton {_it}: flux {:.2e} equilibrium {:.2e} step {step:.2e} at node {k} (T = {:.4e} K) gmres {_li} its {_lr:.1e} T {:.3e}..{:.3e}",
+                    "newton {_it}: flux {:.2e} equilibrium {:.2e} step {step:.2e} at node {k} (T = {:.4e} K) gmres {its} its {_lr:.1e} T {:.3e}..{:.3e}",
                     bal.flux_error, bal.equilibrium_error, theta[k].exp(), theta[0].exp(), theta[theta.len() - 1].exp()
                 );
             }
+            stale = its > 8 && err > 1e-3;
             // trust region in ln T
-            let lim = 0.5;
+            let lim: f64 = 0.5;
             if step > lim {
                 d.iter_mut().for_each(|d| *d = d.clamp(-lim, lim));
             }
             theta.iter_mut().zip(&d).for_each(|(t, d)| *t += d);
-            sys = self.systems(&theta, Some(&sys), 1e-10, true);
+            sys = self.systems(&theta, Some(&sys), (1e-3 * err * err).clamp(1e-13, 1e-5), true);
+            lap("systems");
+            if trace {
+                let st: Vec<(usize, usize)> = sys.iter().map(|s| each!(s, s => (s.iterations, s.n.nq))).collect();
+                eprintln!("    formal solutions {} (max {}), mean nodes {}", st.iter().map(|s| s.0).sum::<usize>(), st.iter().map(|s| s.0).max().unwrap(), st.iter().map(|s| s.1).sum::<usize>() / st.len());
+            }
             bal = self.balance(&theta, &sys);
+            lap("balance");
         }
         rep.history.push((bal.flux_error, bal.equilibrium_error, 0.0));
         rep.flux_error = bal.flux_error;
@@ -600,7 +660,7 @@ pub fn solve(medium: &dyn Medium, base: Option<&dyn LowerBoundary>, spec: &Model
 pub fn solve_from(medium: &dyn Medium, base: Option<&dyn LowerBoundary>, spec: &ModelSpec, cfg: &SolverConfig, start: Option<&[f64]>) -> Result<Atmosphere, AtmError> {
     let t0 = std::time::Instant::now();
     let p = Problem::new(medium, base, spec, cfg)?;
-    let ccfg = SolverConfig { rings: 4, azimuths: 4, nu_order: 3, nu_panels: 0.7 * cfg.nu_panels, double_gauss: true, ..cfg.clone() };
+    let ccfg = SolverConfig { rings: 4, azimuths: 4, nu_order: 2, nu_panels: 0.5, double_gauss: true, ..cfg.clone() };
     let c = Problem::new(medium, base, spec, &ccfg)?;
     let mut rep = Report { label: medium.label(), frequencies: p.nus.len(), lines: p.lines.count(), ..Default::default() };
     if let Some(b) = base {
@@ -609,6 +669,15 @@ pub fn solve_from(medium: &dyn Medium, base: Option<&dyn LowerBoundary>, spec: &
     let th = match start {
         Some(t) => t.to_vec(),
         None => p.grey_start(),
+    };
+    // nested iteration: the long way of the surface temperature is travelled on the coarse problem
+    let th = if start.is_some() {
+        th
+    } else {
+        let mut r = Report::default();
+        let th = c.newton(th, &c, 2e-3, cfg.max_newton, &mut r)?;
+        rep.coarse_history = r.history;
+        th
     };
     let theta = p.newton(th, &c, cfg.tol, cfg.max_newton, &mut rep)?;
     rep.seconds = t0.elapsed().as_secs_f64();

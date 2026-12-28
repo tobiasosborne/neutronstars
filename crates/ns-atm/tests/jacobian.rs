@@ -18,14 +18,14 @@ fn check(b: f64, vac: bool, theta_deg: f64, conv: Conversion, tol: f64) {
         ("mid node", (0..n).map(|i| if i == n / 2 + 1 { 1.0 } else { 0.0 }).collect()),
         ("base", (0..n).map(|i| if i + 2 >= n { 1.0 } else { 0.0 }).collect()),
     ] {
-        let j = p.jvp(&th, &sys, &bal.totals.em, &d, 1e-11);
+        let j = p.jvp(&th, &sys, &bal.totals, &d, 1e-11);
         // fourth-order difference; the mesh topology changes for much larger steps
         let h = 5e-4;
         let f = |s: f64| {
             let t: Vec<f64> = th.iter().zip(&d).map(|(t, d)| t + s * d).collect();
             let sy = p.systems(&t, None, 1e-12, false);
             let b = p.balance(&t, &sy);
-            p.rows_at(&b.totals, &bal.totals.em)
+            p.rows(&b.totals, &bal.totals.em)
         };
         let (a, b, a2, b2) = (f(h), f(-h), f(2.0 * h), f(-2.0 * h));
         let mut worst = (0.0, 0, 0.0, 0.0);
@@ -77,11 +77,11 @@ fn jacobian_per_frequency() {
         for nu in p.nus.clone() {
             p.nus = vec![nu];
             let sys = p.systems(&th, None, 1e-12, true);
-            let j = p.jvp(&th, &sys, &full, &d, 1e-11);
+            let j = p.jvp(&th, &sys, &p.balance(&th, &sys).totals, &d, 1e-11);
             let h = 1e-4;
             let f = |s: f64| {
                 let t: Vec<f64> = th.iter().zip(&d).map(|(t, d)| t + s * d).collect();
-                p.rows_at(&p.balance(&t, &p.systems(&t, None, 1e-12, false)).totals, &full)
+                p.rows(&p.balance(&t, &p.systems(&t, None, 1e-12, false)).totals, &full)
             };
             let (a, c) = (f(h), f(-h));
             let (mut w, mut k) = (0.0, 0);
@@ -118,11 +118,12 @@ fn jacobian_steps() {
             continue;
         }
         p.nus = vec![nu];
-        let j = p.jvp(&th, &p.systems(&th, None, 1e-12, true), &full, &d, 1e-11);
+        let sys = p.systems(&th, None, 1e-12, true);
+        let j = p.jvp(&th, &sys, &p.balance(&th, &sys).totals, &d, 1e-11);
         for h in [1e-5, 1e-4, 5e-4, 2e-3] {
             let f = |s: f64| {
                 let t: Vec<f64> = th.iter().zip(&d).map(|(t, d)| t + s * d).collect();
-                p.rows_at(&p.balance(&t, &p.systems(&t, None, 1e-12, false)).totals, &full)
+                p.rows(&p.balance(&t, &p.systems(&t, None, 1e-12, false)).totals, &full)
             };
             let (a, c) = (f(h), f(-h));
             let z = f(0.0);
@@ -131,5 +132,72 @@ fn jacobian_steps() {
             println!("vac true {conv:?} E {e:.4} h {h:.0e} row {k} err {:.2e} forward {:.2e} backward {:.2e}", e1[k], (a[k] - z[k]) / h - j[k], (z[k] - c[k]) / h - j[k]);
         }
     }
+    }
+}
+
+/// The explicit preconditioner against the exact directional derivative: without a resonance and with enough
+/// scattering sweeps they are the same matrix.
+#[test]
+fn explicit_jacobian_columns() {
+    for theta in [0.0f64, 50.0] {
+        let med = IonisedStub::new(1.5e13, false);
+        let spec = ModelSpec { teff: 4e5, gravity: 1.4e14, theta_bn: theta.to_radians(), column: Extent::SemiInfinite };
+        let cfg = SolverConfig { elements: 10, rings: 8, azimuths: 4, nu_order: 3, nu_panels: 0.5, conversion: Conversion::None, ..Default::default() };
+        let mut p = Problem::new(&med, None, &spec, &cfg).unwrap();
+        // up to 0.5 keV absorption dominates and the Neumann series of the scattering converges quickly
+        p.nus.retain(|n| n.0 * ns_atm::consts::H / ns_atm::consts::KEV < 0.05);
+        let th = p.grey_start();
+        let n = th.len();
+        let sys = p.systems(&th, None, 1e-12, true);
+        let em = p.balance(&th, &sys).totals;
+        let a = p.jacobian(&th, &sys, &em, 12);
+        let mut worst = 0.0f64;
+        for k in 0..n {
+            let d: Vec<f64> = (0..n).map(|i| if i == k { 1.0 } else { 0.0 }).collect();
+            let j = p.jvp(&th, &sys, &em, &d, 1e-12);
+            let scale = j.iter().fold(0.0f64, |a, b| a.max(b.abs()));
+            for i in 0..n {
+                let e = (a[i * n + k] - j[i]).abs() / scale;
+                if e > 1e-3 && e > worst {
+                    println!("tol: theta {theta} column {k} row {i} explicit {:.4e} exact {:.4e}", a[i * n + k], j[i]);
+                }
+                worst = worst.max(e);
+            }
+        }
+        println!("theta_Bn {theta}: worst column error of the explicit Jacobian {worst:.2e}, tol 1e-3");
+        assert!(worst < 1e-3);
+    }
+}
+
+#[test]
+#[ignore = "diagnostic: which frequencies are not smooth at the level of rounding"]
+fn noise_per_frequency() {
+    let med = IonisedStub::new(1e14, true);
+    let spec = ModelSpec { teff: 1e6, gravity: 1.4e14, theta_bn: 0.0, column: Extent::SemiInfinite };
+    let cfg = SolverConfig { tol: 1e-5, ..Default::default() };
+    let a = solve(&med, None, &spec, &cfg).unwrap();
+    let mut p = Problem::new(&med, None, &spec, &cfg).unwrap();
+    let n = a.theta.len();
+    let full = p.balance(&a.theta, &p.systems(&a.theta, None, 1e-13, false)).totals;
+    for nu in p.nus.clone() {
+        p.nus = vec![nu];
+        let f = |s: f64| {
+            let t: Vec<f64> = a.theta.iter().enumerate().map(|(i, t)| t + s * (1.7 * i as f64).cos()).collect();
+            let sys = p.systems(&t, None, 1e-13, false);
+            p.totals(&t, &sys)
+        };
+        let (z, a1, a2) = (f(0.0), f(1e-10), f(2e-10));
+        // second difference: zero to rounding for a smooth function
+        let (mut w, mut k) = (0.0, 0);
+        for i in 0..n - 1 {
+            let e = ((a2.rd[i] - 2.0 * a1.rd[i] + z.rd[i]) / full.em[i]).abs();
+            if full.em[i].abs() < p.h0() && e > w {
+                w = e;
+                k = i;
+            }
+        }
+        if w > 1e-9 {
+            println!("vac true E {:.6} keV node {k} noise {w:.2e} share of emission {:.2e} heating/emission {:.2e}", nu.0 * ns_atm::consts::H / ns_atm::consts::KEV, z.em[k] / full.em[k], z.rd[k] / z.em[k]);
+        }
     }
 }

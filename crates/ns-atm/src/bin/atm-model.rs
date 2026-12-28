@@ -34,7 +34,7 @@ fn main() {
         nu_panels: f("panels", d.nu_panels),
         m_top: f("mtop", d.m_top),
         m_bot: f("mbot", d.m_bot),
-        tol: f("tol", 1e-8),
+        tol: f("tol", d.tol),
         parallel: f("serial", 0.0) == 0.0,
         conversion: match a.get("conv").map(|s| s.as_str()).unwrap_or("partial") {
             "partial" => Conversion::Partial,

@@ -204,6 +204,8 @@ pub struct Nodes {
     /// scattering couplings [q][comp], cross terms already doubled
     pub sc: Vec<[f64; 6]>,
     side: Vec<f64>,
+    /// correction to the computed detuning at the two interface nodes, 0 elsewhere
+    a0: Vec<f64>,
     /// dlnT/dx and displacement per displacement of the resonance; slope dlnT/dx of constant detuning
     slope: Vec<f64>,
     w: Vec<f64>,
@@ -288,41 +290,48 @@ impl Resonance {
         }
         // the secant converges from one side; the tight end is the root
         let xv = if fa.abs() < fb.abs() { a } else { b };
-        let b0 = |x: f64| {
-            let s = st(x);
-            s.a0 / s.b0
-        };
-        let d = 1e-4;
-        let (xa, xb) = ((xv - d).max(lim.0), (xv + d).min(lim.1));
-        let dbeta = (b0(xb) - b0(xa)) / (xb - xa);
-        let r = col.resp(nu, xv, lnt(xv));
-        let ms = ModeState::new(&r, &col.vac, true);
-        let (m, t) = (xv.exp(), lnt(xv).exp());
-        let rho = col.medium.density(col.gravity * m, t);
-        let k = 2.0 * PI * nu / C * r.g.abs() * ms.e2 / ((1.0 + col.vac.a_hat) * ms.e1) * m / rho;
+        let (dbeta, k, r1, r) = Self::wave(col, nu, lnt, xv, lim);
         // Inside the core of the cyclotron line the plasma polarisability is of order one and the
         // detuning also changes sign where eps' does. Both modes are thermalised there and the
         // Landau-Zener picture (|n_+ - n_-| << 1) does not apply, so no interface is placed.
-        (r.eps_m1.abs() < 0.1 && r.g.abs() < 0.1 && ms.e2 > 0.0).then_some((xv, dbeta, k, ms.r1))
+        (r.eps_m1.abs() < 0.1 && r.g.abs() < 0.1 && k >= 0.0).then_some((xv, dbeta, k, r1))
+    }
+
+    /// (d b0/dx, k, r1) and the response at x.
+    fn wave(col: &Column, nu: f64, lnt: &dyn Fn(f64) -> f64, x: f64, lim: (f64, f64)) -> (f64, f64, f64, Response) {
+        let b0 = |x: f64| {
+            let s = ModeState::new(&col.resp(nu, x, lnt(x)), &col.vac, true);
+            s.a0 / s.b0
+        };
+        let d = 1e-4;
+        let (xa, xb) = ((x - d).max(lim.0), (x + d).min(lim.1));
+        let dbeta = (b0(xb) - b0(xa)) / (xb - xa);
+        let r = col.resp(nu, x, lnt(x));
+        let ms = ModeState::new(&r, &col.vac, true);
+        let (m, t) = (x.exp(), lnt(x).exp());
+        let rho = col.medium.density(col.gravity * m, t);
+        (dbeta, 2.0 * PI * nu / C * r.g.abs() * ms.e2 / ((1.0 + col.vac.a_hat) * ms.e1) * m / rho, ms.r1, r)
     }
 
     fn new(col: &Column, nu: f64, lnt: &dyn Fn(f64) -> f64, a: f64, b: f64, lim: (f64, f64), derivatives: bool) -> Option<Resonance> {
         let (x, dbeta_dx, k, r1) = Self::find(col, nu, lnt, a, b, lim)?;
         let mut r = Resonance { x, dbeta_dx, k, r1, dx: 0.0, dlnk: [0.0; 2], dr1: [0.0; 2] };
         if derivatives {
+            let h = 1e-5;
+            let t = lnt(x);
+            let a0 = |x: f64, t: f64| ModeState::new(&col.resp(nu, x, t), &col.vac, true).a0;
+            // a0(x + dx, ln T(x + dx) + 1) = 0 to first order
+            r.dx = -(a0(x, t + h) - a0(x, t - h)) / (a0(x + h, lnt(x + h)) - a0(x - h, lnt(x - h)));
             let h = 1e-4;
-            let at = |a: f64, b: f64| {
-                let f = |y: f64| lnt(y) + a + b * (y - x);
-                let w = 20.0 * h;
-                Self::find(col, nu, &f, x - w, x + w, (x - 2.0 * w, x + 2.0 * w))
-            };
-            for (i, (a, b)) in [(h, 0.0), (0.0, h)].into_iter().enumerate() {
-                let (p, m) = (at(a, b)?, at(-a, -b)?);
-                if i == 0 {
-                    r.dx = (p.0 - m.0) / (2.0 * h);
-                }
-                r.dlnk[i] = ((p.2 / p.1 * m.1 / m.2).ln()) / (2.0 * h);
-                r.dr1[i] = (p.3 - m.3) / (2.0 * h);
+            for i in 0..2 {
+                let at = |s: f64| {
+                    // displaced root of the perturbed profile; the slope perturbation leaves it in place
+                    let (y, f): (f64, &dyn Fn(f64) -> f64) = if i == 0 { (x + r.dx * s, &|z| lnt(z) + s) } else { (x, &|z| lnt(z) + s * (z - x)) };
+                    Self::wave(col, nu, f, y, (y - 1.0, y + 1.0))
+                };
+                let (p, m) = (at(h), at(-h));
+                r.dlnk[i] = (p.1 / p.0 * m.0 / m.1).abs().ln() / (2.0 * h);
+                r.dr1[i] = (p.2 - m.2) / (2.0 * h);
             }
         }
         Some(r)
@@ -505,6 +514,7 @@ impl Nodes {
             d2b: vec![0.0; nq],
             sc: vec![[0.0; 6]; nq],
             side: vec![0.0; nq],
+            a0: vec![0.0; nq],
             slope: vec![],
             w: vec![],
             inv_d: 0.0,
@@ -562,6 +572,13 @@ impl Nodes {
             let ir = k * P;
             n.side[ir] = 1.0;
             n.side[ir + 1] = -1.0;
+            for (i, h, s) in [(ir, n.elems[k - 1].h, 1.0), (ir + 1, n.elems[k].h, -1.0)] {
+                let ms = ModeState::new(&r0[i], &col.vac, true);
+                // Where the element next to the interface is y >> 1 spike widths wide, the spike (area ~ 1/y of the
+                // element) must not be given the weight of a quadrature node: take the opacity a little off resonance.
+                let y = h * n.res.unwrap().dbeta_dx.abs();
+                n.a0[i] = ms.a0 - s * 0.1 * (y - 1.0).max(0.0) * ms.b0.abs();
+            }
         }
         (n, Responses { r0, r1, r2, dt })
     }
@@ -597,8 +614,10 @@ impl Nodes {
         let nc = lines.cols.len();
         let mut e = vec![[S::set(0.0); 3]; 2 * nc * nq];
         for q in 0..nq {
-            let ms = ModeState::new(&r[q], &col.vac, col.magnetised);
+            let mut ms = ModeState::new(&r[q], &col.vac, col.magnetised);
             let side = self.side[q];
+            // The detuning vanishes at the interface by construction; its rounding would be amplified by up to 1e9.
+            ms.a0 -= self.a0[q];
             for (ic, &c) in lines.cols.iter().enumerate() {
                 let [x, o] = ms.vectors(c, side);
                 e[2 * ic * nq + q] = x;
@@ -667,7 +686,7 @@ impl<S: Num> LineSys<S> {
             (
                 c1.iter().zip(&chi).map(|(a, b)| (*a - *b) * f).collect(),
                 k1.iter().zip(&kap).map(|(a, b)| (*a - *b) * f).collect(),
-                e1.iter().zip(&e).map(|(a, b)| [0, 1, 2].map(|k| (a[k] - b[k]) * f)).collect(),
+                e1.iter().zip(&e).map(|(a, b)| [(a[0] - b[0]) * f, (a[1] - b[1]) * f, (a[2] - b[2]) * f]).collect(),
             )
         };
         let (dchi, dkap, de) = diff(1, &r.r1, r.dt);
@@ -745,15 +764,17 @@ impl<S: Num> LineSys<S> {
         let nq = n.nq;
         let mu = self.lines.chunks[ic].mu;
         let ka = n.split.unwrap_or(ne);
-        for j in 0..2 {
-            let b = &mut rhs[j * nq..(j + 1) * nq];
-            b[nq - 1] = b[nq - 1].fma(mu, ib[j]);
-            let fac = &self.fac[(2 * ic + j) * ne..][..ne];
+        let (f0, f1) = self.fac[2 * ic * ne..][..2 * ne].split_at(ne);
+        {
+            // both modes in step: two independent dependency chains
+            let (b0, b1) = rhs[..2 * nq].split_at_mut(nq);
+            b0[nq - 1] = b0[nq - 1].fma(mu, ib[0]);
+            b1[nq - 1] = b1[nq - 1].fma(mu, ib[1]);
             for ie in 0..ka {
-                fwd(&fac[ie], n.elems[ie].i0, false, b);
+                fwd(&f0[ie], &f1[ie], n.elems[ie].i0, false, b0, b1);
             }
             for ie in (ka..ne).rev() {
-                fwd(&fac[ie], n.elems[ie].i0, true, b);
+                fwd(&f0[ie], &f1[ie], n.elems[ie].i0, true, b0, b1);
             }
         }
         let t = &self.term[ic];
@@ -804,15 +825,12 @@ impl<S: Num> LineSys<S> {
                 rhs[j * nq + nq - 1] = rhs[j * nq + nq - 1] / (t[2 + j] + mu);
             }
         }
-        for j in 0..2 {
-            let b = &mut rhs[j * nq..(j + 1) * nq];
-            let fac = &self.fac[(2 * ic + j) * ne..][..ne];
-            for ie in (0..ka).rev() {
-                bwd(&fac[ie], n.elems[ie].i0, false, b);
-            }
-            for ie in ka..ne {
-                bwd(&fac[ie], n.elems[ie].i0, true, b);
-            }
+        let (b0, b1) = rhs[..2 * nq].split_at_mut(nq);
+        for ie in (0..ka).rev() {
+            bwd(&f0[ie], &f1[ie], n.elems[ie].i0, false, b0, b1);
+        }
+        for ie in ka..ne {
+            bwd(&f0[ie], &f1[ie], n.elems[ie].i0, true, b0, b1);
         }
         face
     }
@@ -835,14 +853,19 @@ impl<S: Num> LineSys<S> {
     }
 
     /// Opacity and mode-vector variations for the node variations d.
+    #[target_feature(enable = "avx2,fma")]
     fn delta(&self, n: &Nodes, d: &NodeDelta) -> Delta<S> {
         let nq = n.nq;
         let mut o = Delta { chi: self.dchi.clone(), kap: self.dkap.clone(), e: self.de.clone() };
-        for i in 0..o.chi.len() {
-            let z = S::set(d.z[i % nq]);
-            o.chi[i] = o.chi[i] * z;
-            o.kap[i] = o.kap[i] * z;
-            o.e[i] = o.e[i].map(|a| a * z);
+        for (i0, _) in self.lines.cols.iter().enumerate().flat_map(|(c, v)| [(2 * c * nq, v), ((2 * c + 1) * nq, v)]) {
+            for q in 0..nq {
+                let (z, i) = (S::set(d.z[q]), i0 + q);
+                o.chi[i] = o.chi[i] * z;
+                o.kap[i] = o.kap[i] * z;
+                for k in 0..3 {
+                    o.e[i][k] = o.e[i][k] * z;
+                }
+            }
         }
         if !self.mchi.is_empty() {
             // the moving set was displaced by w DT, i.e. it is the derivative per displacement of the resonance
@@ -897,29 +920,29 @@ impl<S: Num> LineSys<S> {
         }
     }
 
-    /// Add 3/2 sum_l w_l u_l e_a e_b cos((a-b) phi) of one chunk to the moments.
+    /// Add 3/2 sum_l w_l u_l e_a e_b cos((a-b) phi) of one chunk to the moments (summed over lanes later).
     #[inline]
     #[target_feature(enable = "avx2,fma")]
-    fn moments(&self, n: &Nodes, ic: usize, u: &[V], e: &[[S; 3]], x: &mut [f64]) {
+    fn moments(&self, n: &Nodes, ic: usize, u: &[V], x: &mut [V]) {
         let nq = n.nq;
         let nc = self.lines.ncomp;
         let ch = &self.lines.chunks[ic];
         let w = ch.w * V::set(1.5);
         for j in 0..2 {
-            let ev = &e[(2 * ch.col + j) * nq..][..nq];
+            let ev = &self.e[(2 * ch.col + j) * nq..][..nq];
             let uj = &u[j * nq..(j + 1) * nq];
             for q in 0..nq {
                 let [p, m, z] = ev[q];
                 let t = w * uj[q];
                 let o = &mut x[q * nc..(q + 1) * nc];
-                o[0] += (t * (p * p).v()).hsum();
-                o[1] += (t * (m * m).v()).hsum();
-                o[2] += (t * (z * z).v()).hsum();
+                o[0] = o[0].fma(t, (p * p).v());
+                o[1] = o[1].fma(t, (m * m).v());
+                o[2] = o[2].fma(t, (z * z).v());
                 if nc == 6 {
-                    o[3] += (t * ch.y2 * (p * m).v()).hsum();
+                    o[3] = o[3].fma(t * ch.y2, (p * m).v());
                     let t1 = t * ch.y1;
-                    o[4] += (t1 * (p * z).v()).hsum();
-                    o[5] += (t1 * (m * z).v()).hsum();
+                    o[4] = o[4].fma(t1, (p * z).v());
+                    o[5] = o[5].fma(t1, (m * z).v());
                 }
             }
         }
@@ -990,28 +1013,35 @@ fn factor_elem<S: Num>(e: &Elem, rev: bool, chi: &[S], m: &[f64], mu2: V, carry:
 }
 
 #[inline(always)]
-fn fwd(f: &ElemFac, i0: usize, rev: bool, b: &mut [V]) {
+fn fwd(f: &ElemFac, g: &ElemFac, i0: usize, rev: bool, b: &mut [V], c: &mut [V]) {
     let w: &mut [V; NP] = (&mut b[i0..i0 + NP]).try_into().unwrap();
+    let z: &mut [V; NP] = (&mut c[i0..i0 + NP]).try_into().unwrap();
     let node = |i: usize| if rev { P - i } else { i };
     for k in 0..P {
-        let y = w[node(k)];
+        let (y, x) = (w[node(k)], z[node(k)]);
         for i in k + 1..NP {
             w[node(i)] = w[node(i)].fnma(f[li(i, k)], y);
+            z[node(i)] = z[node(i)].fnma(g[li(i, k)], x);
         }
         w[node(k)] = y * f[k];
+        z[node(k)] = x * g[k];
     }
 }
 
 #[inline(always)]
-fn bwd(f: &ElemFac, i0: usize, rev: bool, b: &mut [V]) {
+fn bwd(f: &ElemFac, g: &ElemFac, i0: usize, rev: bool, b: &mut [V], c: &mut [V]) {
     let w: &mut [V; NP] = (&mut b[i0..i0 + NP]).try_into().unwrap();
+    let z: &mut [V; NP] = (&mut c[i0..i0 + NP]).try_into().unwrap();
     let node = |i: usize| if rev { P - i } else { i };
     for k in (0..P).rev() {
-        let mut y = w[node(k)];
-        for i in k + 1..NP {
+        let (mut y, mut x) = (w[node(k)], z[node(k)]);
+        // from the far end: the entry just computed enters last, which shortens the dependency chain
+        for i in (k + 1..NP).rev() {
             y = y.fnma(f[li(i, k)], w[node(i)]);
+            x = x.fnma(g[li(i, k)], z[node(i)]);
         }
         w[node(k)] = y;
+        z[node(k)] = x;
     }
 }
 
@@ -1056,6 +1086,8 @@ pub struct NuSystem<S> {
     pub main: LineSys<S>,
     refl: Option<Reflection>,
     diffusive: bool,
+    /// h nu / kT at the base
+    y_base: f64,
     /// dlnT/dx at the base
     grad_base: f64,
     base_elem_d: [f64; NP],
@@ -1094,26 +1126,34 @@ impl Totals {
 }
 
 /// Restarted GMRES for x = A x + b given `apply(v, out)` = A v; weights `sc` scale the norm.
-/// Returns (iterations, relative residual).
-pub fn gmres_fixed_point(mut apply: impl FnMut(&[f64], &mut [f64]), b: &[f64], x: &mut [f64], sc: &[f64], tol: f64, maxit: usize) -> (usize, f64) {
+/// Returns (iterations, relative residual, rounding floor of that residual). In a conservative column x is ~ tau^2
+/// times b, so |b + A x - x| / |b| cannot fall below ~ eps |x| / |b|; the iteration stops there.
+pub fn gmres_fixed_point(mut apply: impl FnMut(&[f64], &mut [f64]), b: &[f64], x: &mut [f64], sc: &[f64], tol: f64, maxit: usize) -> (usize, f64, f64) {
     let n = x.len();
     let mut r = vec![0.0; n];
     let dot = |a: &[f64], b: &[f64]| -> f64 { a.iter().zip(b).map(|(x, y)| x * y).sum() };
     let bn = b.iter().zip(sc).map(|(b, s)| (b * s).powi(2)).sum::<f64>().sqrt();
     if bn == 0.0 {
         x.fill(0.0);
-        return (0, 0.0);
+        return (0, 0.0, 0.0);
     }
     let mut its = 0;
-    let m = 24;
+    let mut last = f64::INFINITY;
+    // the vectors are short (3 or 6 moments per node): long recurrences are cheaper than restarts
+    let m = 150;
     loop {
         apply(x, &mut r);
         for i in 0..n {
             r[i] = (b[i] + r[i] - x[i]) * sc[i];
         }
         let beta = dot(&r, &r).sqrt();
-        if beta <= tol * bn || its >= maxit {
-            return (its, beta / bn);
+        let xn = x.iter().zip(sc).map(|(b, s)| (b * s).powi(2)).sum::<f64>().sqrt();
+        let floor = 32.0 * f64::EPSILON * xn;
+        let tol_abs = (tol * bn).max(floor);
+        let stuck = beta > 0.5 * last;
+        last = beta;
+        if beta <= tol_abs || its >= maxit || stuck {
+            return (its, beta / bn, floor / bn);
         }
         let mut v: Vec<Vec<f64>> = vec![r.iter().map(|a| a / beta).collect()];
         let mut h: Vec<Vec<f64>> = vec![];
@@ -1152,7 +1192,7 @@ pub fn gmres_fixed_point(mut apply: impl FnMut(&[f64], &mut [f64]), b: &[f64], x
             let gk = g[k];
             g[k] = c * gk;
             g.push(-s * gk);
-            let done = g[k + 1].abs() <= 0.5 * tol * bn || its >= maxit || nw < 1e-300;
+            let done = g[k + 1].abs() <= 0.5 * tol_abs || its >= maxit || nw < 1e-300;
             if done || k + 1 == m {
                 let mut y = vec![0.0; k + 1];
                 for i in (0..=k).rev() {
@@ -1209,6 +1249,7 @@ impl<S: Num> NuSystem<S> {
         NuSystem {
             grad_base: (0..NP).map(|k| d[k] * col.theta[last * P + k]).sum(),
             base_elem_d: d,
+            y_base: H * nu / (KB * col.theta[mesh.n_nodes() - 1].exp()),
             diffusive: base.is_none(),
             n,
             main,
@@ -1222,15 +1263,13 @@ impl<S: Num> NuSystem<S> {
 
     fn coupled(&self, x: &[f64]) -> Vec<[f64; 6]> {
         let nc = self.main.lines.ncomp;
-        (0..self.n.nq)
-            .map(|q| {
-                let mut c = [0.0; 6];
-                for k in 0..nc {
-                    c[k] = self.n.sc[q][k] * x[q * nc + k];
-                }
-                c
-            })
-            .collect()
+        let mut c = vec![[0.0; 6]; self.n.nq];
+        for q in 0..self.n.nq {
+            for k in 0..nc {
+                c[q][k] = self.n.sc[q][k] * x[q * nc + k];
+            }
+        }
+        c
     }
 
     /// Upward intensity at the base for chunk ic of the main set.
@@ -1264,13 +1303,14 @@ impl<S: Num> NuSystem<S> {
         out.fill(0.0);
         let mut b = vec![V::default(); 2 * nq];
         let nm = nq * self.main.lines.ncomp;
+        let mut acc = vec![V::default(); nm];
         for ic in 0..self.main.lines.chunks.len() {
             self.main.load(&self.n, ic, &cx, thermal, &mut b);
             if let Some(k) = keep.as_mut() {
                 k.rho.extend_from_slice(&b);
             }
             let fc = self.main.solve(&self.n, ic, &mut b, self.base_up(ic, x, thermal), None);
-            self.main.moments(&self.n, ic, &b, &self.main.e, out);
+            self.main.moments(&self.n, ic, &b, &mut acc);
             if let Some(k) = keep.as_mut() {
                 k.u.extend_from_slice(&b);
                 k.face.push(fc);
@@ -1286,10 +1326,20 @@ impl<S: Num> NuSystem<S> {
                 }
             }
         }
+        for i in 0..nm {
+            out[i] = acc[i].hsum();
+        }
+    }
+
+    /// Frequencies far in the Wien tail of the hottest layer carry a fraction ~ y^3 e^-y of the energy.
+    fn tolerance(&self, tol: f64) -> f64 {
+        let y = self.y_base;
+        if y > 3.0 { (tol / (y.powi(3) * (-y).exp() / 1.35)).min(1e-3f64.max(tol)) } else { tol }
     }
 
     /// Converge the scattering (and reflection) coupling; stores the intensities.
     pub fn solve(&mut self, tol: f64) {
+        let tol = self.tolerance(tol);
         let n = self.x.len();
         let mut b = vec![0.0; n];
         let zero = vec![0.0; n];
@@ -1312,8 +1362,8 @@ impl<S: Num> NuSystem<S> {
             sc[i] = 1.0 / (sc[i] + b[i]).abs().max(1e-290);
         }
         let mut x = std::mem::take(&mut self.x);
-        let (its, res) = gmres_fixed_point(|v, o| unsafe { self.formal(v, false, o, None) }, &b, &mut x, &sc, tol, 200);
-        assert!(res <= tol * 1.01 || res < 1e-11, "scattering solve stalled: nu = {:e}, residual {res:e} after {its}", self.n.nu);
+        let (its, res, floor) = gmres_fixed_point(|v, o| unsafe { self.formal(v, false, o, None) }, &b, &mut x, &sc, tol, 600);
+        assert!(res <= tol.max(1e3 * floor) * 1.01, "scattering solve stalled: nu = {:e}, residual {res:e} (rounding floor {floor:e}) after {its}", self.n.nu);
         self.iterations = its;
         let mut f = self.field();
         unsafe { self.formal(&x, true, &mut b, Some(&mut f)) };
@@ -1389,7 +1439,7 @@ impl<S: Num> NuSystem<S> {
                                     acc += r;
                                     let i = k0 + i;
                                     let x = self.main.chi[i].v();
-                                    tau += (0..L).map(|l| x.0[l]).fold(0.0, f64::max) * n.mass[i - k0];
+                                    tau += x.0[0].max(x.0[1]).max(x.0[2].max(x.0[3])) * n.mass[i - k0];
                                 }
                             }
                             if hi == b && b < ne {
@@ -1448,7 +1498,19 @@ impl<S: Num> NuSystem<S> {
                             }
                         };
                         let f = (ch.w * f * s).hsum();
-                        let g = if dq.is_none() { (ch.w * kap * s).hsum() * n.bh[i] } else { 0.0 };
+                        let g = match dq {
+                            None => (ch.w * kap * s).hsum() * n.bh[i],
+                            Some((d, dl)) => {
+                                let kd = kap * V::set(n.db[i] * d.t[i] + n.bh[i] * (d.lnh[ie] + d.x[i])) + dl.kap[k0 + i].v() * V::set(n.bh[i]);
+                                if d.x[i] != 0.0 {
+                                    let f = (ch.w * kap * s).hsum() * n.bh[i] * d.x[i];
+                                    for k in 0..NP {
+                                        t.em[e.g * P + k] += e.dphi[q][k] * f;
+                                    }
+                                }
+                                (ch.w * kd * s).hsum()
+                            }
+                        };
                         for k in 0..NP {
                             t.rd[e.g * P + k] += e.phi[q][k] * f;
                             t.em[e.g * P + k] += e.phi[q][k] * g;
@@ -1485,6 +1547,7 @@ impl<S: Num> NuSystem<S> {
         // constant part of the linearised system, kept per chunk
         let nch = self.main.lines.chunks.len();
         let mut b0 = vec![0.0; self.x.len()];
+        let mut acc = vec![V::default(); nq * nc];
         let mut du = self.field();
         let mut b = vec![V::default(); 2 * nq];
         for ic in 0..nch {
@@ -1509,7 +1572,7 @@ impl<S: Num> NuSystem<S> {
             let js = self.main.interface_change(n, ic, &self.f.face[ic], dn.res);
             let fc = self.main.solve(n, ic, &mut b, ib, Some(&js));
             self.main.collision(n, ic, &b, &mut du.rho[2 * nq * ic..]);
-            self.main.moments(n, ic, &b, &self.main.e, &mut b0);
+            self.main.moments(n, ic, &b, &mut acc);
             // moments of the unperturbed field with perturbed mode vectors
             let ch = &self.main.lines.chunks[ic];
             let u0 = &self.f.u[2 * ic * nq..][..2 * nq];
@@ -1521,14 +1584,14 @@ impl<S: Num> NuSystem<S> {
                     let [dp, dm, dz] = dl.e[k + q];
                     let t = w * u0[j * nq + q];
                     let two = S::set(2.0);
-                    let o = &mut b0[q * nc..(q + 1) * nc];
-                    o[0] += (t * (two * p * dp).v()).hsum();
-                    o[1] += (t * (two * m * dm).v()).hsum();
-                    o[2] += (t * (two * z * dz).v()).hsum();
+                    let o = &mut acc[q * nc..(q + 1) * nc];
+                    o[0] = o[0].fma(t, (two * p * dp).v());
+                    o[1] = o[1].fma(t, (two * m * dm).v());
+                    o[2] = o[2].fma(t, (two * z * dz).v());
                     if nc == 6 {
-                        o[3] += (t * ch.y2 * (p * dm + m * dp).v()).hsum();
-                        o[4] += (t * ch.y1 * (p * dz + z * dp).v()).hsum();
-                        o[5] += (t * ch.y1 * (m * dz + z * dm).v()).hsum();
+                        o[3] = o[3].fma(t * ch.y2, (p * dm + m * dp).v());
+                        o[4] = o[4].fma(t * ch.y1, (p * dz + z * dp).v());
+                        o[5] = o[5].fma(t * ch.y1, (m * dz + z * dm).v());
                     }
                 }
             }
@@ -1551,6 +1614,9 @@ impl<S: Num> NuSystem<S> {
                 }
             }
         }
+        for i in 0..nq * nc {
+            b0[i] = acc[i].hsum();
+        }
         // couple through the scattering moments
         let mut dx = b0.clone();
         let nm = nq * nc;
@@ -1564,7 +1630,7 @@ impl<S: Num> NuSystem<S> {
         for i in nm..dx.len() {
             sc[i] = 1.0 / self.x[i].abs().max(1e-290);
         }
-        gmres_fixed_point(|v, o| self.formal(v, false, o, None), &b0, &mut dx, &sc, tol, 200);
+        gmres_fixed_point(|v, o| self.formal(v, false, o, None), &b0, &mut dx, &sc, self.tolerance(tol), 600);
         let mut o = vec![0.0; dx.len()];
         let mut d2 = self.field();
         self.formal(&dx, false, &mut o, Some(&mut d2));
@@ -1572,6 +1638,232 @@ impl<S: Num> NuSystem<S> {
         du.rho.iter_mut().zip(&d2.rho).for_each(|(a, b)| *a += *b);
         du.face.iter_mut().zip(&d2.face).for_each(|(a, b)| *a = a.plus(b));
         self.balance(wnu, &du, Some((&dn, &dl)), t);
+    }
+
+    /// Explicit approximate Jacobian of (c, rd, em) of this frequency, used as a preconditioner: exact except for
+    /// reflected partner lines and scattering feedback, which is truncated after `sweeps` Lambda steps.
+    /// Column-major [column * n + row], n global nodes; `jc` for the fluxes c (row n - 1 is dH_top), `jr` for rd, `je` for em.
+    #[allow(clippy::too_many_arguments)]
+    pub fn jacobian(&self, mesh: &Mesh, wnu: f64, n_glob: usize, sweeps: usize, jc: &mut [f64], jr: &mut [f64], je: &mut [f64]) {
+        assert!(jc.len() == n_glob * n_glob && jr.len() == n_glob * n_glob && je.len() == n_glob * n_glob, "jacobian: {} {} for n = {n_glob}", jc.len(), jr.len());
+        unsafe { self.jacobian_impl(mesh, wnu, n_glob, sweeps, jc, jr, je) }
+    }
+    #[allow(clippy::too_many_arguments)]
+    #[target_feature(enable = "avx2,fma")]
+    fn jacobian_impl(&self, mesh: &Mesh, wnu: f64, ng: usize, sweeps: usize, jc: &mut [f64], jr: &mut [f64], je: &mut [f64]) {
+        let bas = Basis::get();
+        let n = &self.n;
+        let nq = n.nq;
+        let ne = n.elems.len();
+        let nc = self.main.lines.ncomp;
+        let nch = self.main.lines.chunks.len();
+        let cx = self.coupled(&self.x);
+        // per chunk, mode and node: source of a unit dlnT, flux term, row weights
+        let mut a = vec![V::default(); 2 * nq * nch];
+        let mut kw = a.clone();
+        let mut fl = vec![[V::default(); NP]; 2 * ne * nch];
+        let mut gw = fl.clone();
+        let mut loc_r = vec![0.0; nq];
+        let mut loc_e = vec![0.0; nq];
+        let mut loc_c = vec![[0.0; NP]; ne];
+        for ic in 0..nch {
+            let ch = &self.main.lines.chunks[ic];
+            for j in 0..2 {
+                let k = (2 * ch.col + j) * nq;
+                let k2 = (2 * ic + j) * nq;
+                let u = &self.f.u[k2..k2 + nq];
+                for q in 0..nq {
+                    let [p, m, z] = self.main.e[k + q];
+                    let [dp, dm, dz] = self.main.de[k + q];
+                    let c = &cx[q];
+                    let (kap, dkap) = (self.main.kap[k + q].v(), self.main.dkap[k + q].v());
+                    let s = p * dp * S::set(2.0 * c[0]) + m * dm * S::set(2.0 * c[1]) + z * dz * S::set(2.0 * c[2]);
+                    let mut v = s.v();
+                    if nc == 6 {
+                        v = v.fma(ch.y2, ((p * dm + m * dp) * S::set(c[3])).v());
+                        v = v.fma(ch.y1, ((z * dp + p * dz) * S::set(c[4]) + (z * dm + m * dz) * S::set(c[5])).v());
+                    }
+                    v = v.fma(dkap, V::set(n.bh[q])).fma(kap, V::set(n.db[q])).fnma(self.main.dchi[k + q].v(), u[q]);
+                    let ms = V::set(n.mass[q]);
+                    a[k2 + q] = v * ms;
+                    let w = ch.w * ms * V::set(wnu);
+                    kw[k2 + q] = w * kap;
+                    loc_r[q] += (w * (dkap * (u[q] - V::set(n.bh[q])) - kap * V::set(n.db[q]))).hsum();
+                    loc_e[q] += (w * (dkap * V::set(n.bh[q]) + kap * V::set(n.db[q]))).hsum();
+                }
+                let k3 = (2 * ic + j) * ne;
+                for (ie, e) in n.elems.iter().enumerate() {
+                    let h = self.main.elem_flux(n, ch, j, e, &self.f.u[2 * ic * nq..][..2 * nq], bas);
+                    for q in 0..NP {
+                        let i = e.i0 + q;
+                        let den = V::set(1.0) / (self.main.chi[k + i].v() * V::set(n.m[i]) + V::set(FLOOR));
+                        let dln = self.main.dchi[k + i].v() * V::set(n.m[i]) * den;
+                        fl[k3 + ie][q] = h[q] * ch.mu * dln * V::set(bas.w[q]);
+                        // weight of (D u)_q in the frequency-integrated flux through node q
+                        let w = ch.w * ch.mu * V::set(wnu * bas.w[q]);
+                        gw[k3 + ie][q] = w * ch.mu * den;
+                        loc_c[ie][q] += (w * h[q] * dln).hsum() * 0.5 * e.h;
+                    }
+                }
+            }
+        }
+        // local elements of each global element
+        let mut span = vec![(usize::MAX, 0usize); (ng - 1) / P];
+        for (ie, e) in n.elems.iter().enumerate() {
+            span[e.g].0 = span[e.g].0.min(ie);
+            span[e.g].1 = ie + 1;
+        }
+        let ends = |ie: usize| ie + 1 == ne || Some(ie + 1) == n.split;
+        let mut b = vec![V::default(); 2 * nq];
+        let mut tot = vec![V::default(); 2 * nq * nch];
+        let mut acc = vec![V::default(); nq * nc];
+        let mut cs = vec![[0.0; 6]; nq];
+        let q0 = nq - 1;
+        for kc in 0..ng {
+            if let (Some(_), Some(r)) = (n.split, n.res) {
+                let (g, _) = mesh.locate(r.x);
+                if kc >= g * P && kc <= g * P + P {
+                    // columns that move the resonance: exact derivative
+                    let mut d = vec![0.0; ng];
+                    d[kc] = 1.0;
+                    let mut t = Totals::new(ng);
+                    self.jvp_impl(mesh, wnu, &d, 3e-2, &mut t);
+                    for i in 0..ng {
+                        jc[kc * ng + i] += if i + 1 < ng { t.c[i] } else { t.h_top };
+                        jr[kc * ng + i] += t.rd[i];
+                        je[kc * ng + i] += t.em[i];
+                    }
+                    continue;
+                }
+            }
+            // support of Phi_kc: (global element, local index)
+            let mut sup = [(usize::MAX, 0); 2];
+            if kc / P < span.len() {
+                sup[0] = (kc / P, kc % P);
+            }
+            if kc % P == 0 && kc > 0 {
+                sup[1] = (kc / P - 1, P);
+            }
+            acc.fill(V::default());
+            for ic in 0..nch {
+                let ch = &self.main.lines.chunks[ic];
+                b.fill(V::default());
+                for &(g, kl) in &sup {
+                    if g == usize::MAX {
+                        continue;
+                    }
+                    for ie in span[g].0..span[g].1 {
+                        let e = &n.elems[ie];
+                        for j in 0..2 {
+                            let o = j * nq + e.i0;
+                            let k2 = (2 * ic + j) * nq + e.i0;
+                            let f = &fl[(2 * ic + j) * ne + ie];
+                            for q in 0..NP {
+                                let dq = V::set(e.phi[q][kl]);
+                                if q < P || ends(ie) {
+                                    // a vertex between two global elements is met once with q = 0
+                                    b[o + q] = b[o + q].fma(a[k2 + q], dq);
+                                }
+                                let t = f[q] * dq;
+                                for r in 0..NP {
+                                    b[o + r] = b[o + r].fma(V::set(bas.d[q][r]), t);
+                                }
+                            }
+                        }
+                    }
+                }
+                let mut ib = [V::default(); 2];
+                if kc + NP >= ng {
+                    let kl = kc + NP - ng;
+                    let (dq, dgrad) = (if kl == P { 1.0 } else { 0.0 }, self.base_elem_d[kl]);
+                    for j in 0..2 {
+                        let k = (2 * ch.col + j) * nq + q0;
+                        let mut v = V::set(n.db[q0] * dq);
+                        if self.diffusive {
+                            let chi = self.main.chi[k].v();
+                            let g = self.grad_base;
+                            let t = V::set((n.d2b[q0] * dq * g) + n.db[q0] * dgrad) - V::set(n.db[q0] * g * dq) * (self.main.dchi[k].v() / chi);
+                            v = v.fma(ch.mu / (chi * V::set(n.m[q0])), t);
+                        } else if let Some(r) = &self.refl {
+                            v = v * r.em[ic][j];
+                        }
+                        ib[j] = v;
+                    }
+                }
+                self.main.solve(n, ic, &mut b, ib, None);
+                self.main.moments(n, ic, &b, &mut acc);
+                tot[2 * nq * ic..2 * nq * (ic + 1)].copy_from_slice(&b);
+            }
+            for _ in 0..sweeps {
+                for q in 0..nq {
+                    for k in 0..nc {
+                        cs[q][k] = n.sc[q][k] * acc[q * nc + k].hsum();
+                    }
+                }
+                acc.fill(V::default());
+                for ic in 0..nch {
+                    self.main.load(n, ic, &cs, false, &mut b);
+                    self.main.solve(n, ic, &mut b, [V::default(); 2], None);
+                    self.main.moments(n, ic, &b, &mut acc);
+                    let t = &mut tot[2 * nq * ic..2 * nq * (ic + 1)];
+                    for i in 0..2 * nq {
+                        t[i] += b[i];
+                    }
+                }
+            }
+            // rows
+            let mut top = 0.0;
+            for ic in 0..nch {
+                let ch = &self.main.lines.chunks[ic];
+                for j in 0..2 {
+                    let u = &tot[(2 * ic + j) * nq..][..nq];
+                    let kw = &kw[(2 * ic + j) * nq..][..nq];
+                    top += (ch.w * ch.mu * u[0]).hsum() * wnu;
+                    for ie in 0..ne {
+                        let e = &n.elems[ie];
+                        let gw = &gw[(2 * ic + j) * ne + ie];
+                        let v = &u[e.i0..e.i0 + NP];
+                        for q in 0..NP {
+                            let mut d = V::default();
+                            for i in 0..NP {
+                                d = d.fma(V::set(bas.d[q][i]), v[i]);
+                            }
+                            let f = (d * gw[q]).hsum();
+                            for r in 0..P {
+                                jc[kc * ng + e.g * P + r] -= e.dv[q][r] * f;
+                            }
+                            if q < P || ends(ie) {
+                                let f = (kw[e.i0 + q] * v[q]).hsum();
+                                for r in 0..NP {
+                                    jr[kc * ng + e.g * P + r] += e.phi[q][r] * f;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            jc[kc * ng + ng - 1] += top;
+            for &(g, kl) in &sup {
+                if g == usize::MAX {
+                    continue;
+                }
+                for ie in span[g].0..span[g].1 {
+                    let e = &n.elems[ie];
+                    for q in 0..NP {
+                        let dq = e.phi[q][kl];
+                        for r in 0..P {
+                            jc[kc * ng + e.g * P + r] += e.dv[q][r] * dq * loc_c[ie][q];
+                        }
+                        if q < P || ends(ie) {
+                            for r in 0..NP {
+                                jr[kc * ng + e.g * P + r] += e.phi[q][r] * dq * loc_r[e.i0 + q];
+                                je[kc * ng + e.g * P + r] += e.phi[q][r] * dq * loc_e[e.i0 + q];
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Emergent [X, O] intensities along arbitrary rays (mu, phi) from the converged source.

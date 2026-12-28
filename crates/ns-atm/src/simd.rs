@@ -67,7 +67,12 @@ impl Num for V {
     }
     #[inline(always)]
     fn sqrt(self) -> V {
-        V(self.0.map(f64::sqrt))
+        // no iterator adaptors here: they do not inline into AVX2 callers
+        let mut r = self;
+        for i in 0..L {
+            r.0[i] = self.0[i].sqrt();
+        }
+        r
     }
     #[inline(always)]
     fn flip(self, x: V) -> V {
@@ -87,7 +92,11 @@ impl Num for V {
     }
     #[inline(always)]
     fn abs(self) -> V {
-        V(self.0.map(f64::abs))
+        let mut r = self;
+        for i in 0..L {
+            r.0[i] = self.0[i].abs();
+        }
+        r
     }
     #[inline(always)]
     fn v(self) -> V {
@@ -127,7 +136,11 @@ impl Neg for V {
     type Output = V;
     #[inline(always)]
     fn neg(self) -> V {
-        V(self.0.map(|x| -x))
+        let mut r = self;
+        for i in 0..L {
+            r.0[i] = -self.0[i];
+        }
+        r
     }
 }
 impl AddAssign for V {
@@ -149,7 +162,7 @@ impl SubAssign for V {
 impl V {
     #[inline(always)]
     pub fn hsum(self) -> f64 {
-        self.0.iter().sum()
+        (self.0[0] + self.0[2]) + (self.0[1] + self.0[3])
     }
     /// self + a b, fused
     #[inline(always)]
