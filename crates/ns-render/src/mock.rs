@@ -160,7 +160,7 @@ impl DiffuseSky for BandSky {
     fn components(&self) -> &SpectralLibrary {
         &self.lib
     }
-    fn weights(&self, dir: V3, out: &mut [f32]) {
+    fn weights(&self, dir: V3, _w: f64, out: &mut [f32]) {
         let z = dot(dir, self.pole);
         out[0] = (self.level / (1.0 + (z / 0.12).powi(2))) as f32;
         out[1] = (0.2 * self.level / (1.0 + (z / 0.4).powi(2))) as f32;

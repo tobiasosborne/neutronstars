@@ -36,9 +36,6 @@ pub struct Scene<'a> {
     pub diffuse: Option<&'a dyn DiffuseSky>,
     pub pose: StarPose,
     pub disc_grid: DiscGrid,
-    /// Chunks whose image radius is below this many pixels are deposited as
-    /// one source; 0 draws every star on its own.
-    pub lod_px: f64,
 }
 
 /// A finished tile. `i[(y*w + x)*nb + b]`; `quv[((y*w + x)*3 + s)*nb + b]`.
@@ -65,9 +62,8 @@ pub struct FrameReport {
     pub star_flux_image: Vec<f64>,
     /// Relative flux error of the interpolated surface grid against the model.
     pub disc_grid_residual: f64,
-    /// Star images deposited one by one, and through summed chunks.
+    /// Images of catalogue stars deposited in the frame.
     pub sources_drawn: u64,
-    pub sources_aggregated: u64,
     /// Largest residual of the lens interpolant, rad.
     pub lens_residual_rad: f64,
     pub psf_truncated: f64,
@@ -108,18 +104,12 @@ impl Frame {
 struct Vis {
     chunk: u32,
     which: Image,
-    kind: Kind,
-}
-enum Kind {
-    Stars(Path),
-    /// Pixel position and weight; the spectrum is in `chunk_shift`.
-    Whole(f32, f32, f32),
+    path: Path,
 }
 
 struct Ctx<'a, const NB: usize> {
     cam: &'a Camera,
     view: View,
-    nu: [f64; NB],
     nb: usize,
     lens: LensTable,
     psf: Psf,
@@ -128,9 +118,8 @@ struct Ctx<'a, const NB: usize> {
     disc_box: Option<(f64, f64, f64, f64)>,
     /// Cloud points in pixels, and `nc` fluxes each.
     cloud: Option<(Vec<(f32, f32)>, Vec<f64>)>,
-    diffuse: Option<(&'a dyn DiffuseSky, ShiftTable<NB>, BitTable<2>)>,
+    diffuse: Option<(&'a dyn DiffuseSky, ShiftTable<NB>, BitTable<3>)>,
     stars: Option<(&'a PointCatalogue, ShiftTable<NB>, ImageTables)>,
-    chunk_shift: Vec<[f32; NB]>,
 }
 
 struct Buf<const NB: usize> {
@@ -248,7 +237,6 @@ fn run<const NB: usize>(scene: &Scene, cam: &Camera, tau_s: f64, nu_in: &[f64], 
     let ctx = Ctx::<NB> {
         cam,
         view,
-        nu,
         nb,
         psf,
         forms: RowForms::new(&disc.geom, &view),
@@ -256,13 +244,11 @@ fn run<const NB: usize>(scene: &Scene, cam: &Camera, tau_s: f64, nu_in: &[f64], 
         cloud,
         diffuse: scene.diffuse.map(|d| (d, shift(d.components()), sky_table(&lens))),
         stars: scene.stars.map(|s| (s, shift(&s.library), ImageTables::new(&lens))),
-        chunk_shift: vec![],
         disc,
         lens,
     };
     let (tw, th) = (cam.width.div_ceil(TILE_W), cam.height.div_ceil(TILE_H));
-    let (vis, lists, drawn, aggregated, chunk_shift) = bin_stars(&ctx, scene.lod_px, tw, th);
-    let ctx = Ctx { chunk_shift, ..ctx };
+    let (vis, lists, drawn) = bin_stars(&ctx, tw, th);
     let stats: Vec<TileStats> = (0..tw * th)
         .into_par_iter()
         .with_max_len(1)
@@ -284,7 +270,6 @@ fn run<const NB: usize>(scene: &Scene, cam: &Camera, tau_s: f64, nu_in: &[f64], 
         star_flux_image: trim(&img),
         disc_grid_residual: ctx.disc.grid_residual,
         sources_drawn: drawn,
-        sources_aggregated: aggregated,
         lens_residual_rad: ctx.lens.residual,
         psf_truncated: ctx.psf.truncated,
         doppler_range: doppler,
@@ -336,29 +321,25 @@ impl Lists {
     }
 }
 
-type Binned<const NB: usize> = (Vec<Vis>, Lists, u64, u64, Vec<[f32; NB]>);
-
 /// Classify every chunk for both images and list the tiles it touches.
-fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, lod_px: f64, tw: usize, th: usize) -> Binned<NB> {
+fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, tw: usize, th: usize) -> (Vec<Vis>, Lists, u64) {
     let Some((cat, _, tables)) = &ctx.stars else {
-        return (vec![], Lists { start: vec![0; tw * th + 1], items: vec![] }, 0, 0, vec![]);
+        return (vec![], Lists { start: vec![0; tw * th + 1], items: vec![] }, 0);
     };
     let sx = StarXform::new(cat, &ctx.lens, tables, &ctx.view, ctx.cam);
     let (w, h) = (ctx.cam.width as f32, ctx.cam.height as f32);
     const JOB: usize = 8 * GROUP;
-    struct Out<const NB: usize> {
+    struct Out {
         vis: Vec<Vis>,
         tiles: Vec<(u32, u32)>,
         drawn: u64,
-        agg: u64,
-        spec: Vec<[f32; NB]>,
     }
-    let jobs: Vec<Out<NB>> = cat
+    let jobs: Vec<Out> = cat
         .chunks
         .par_chunks(JOB)
         .enumerate()
         .map_init(Batch::default, |batch, (j, chunks)| {
-            let mut o = Out { vis: vec![], tiles: vec![], drawn: 0, agg: 0, spec: vec![] };
+            let mut o = Out { vis: vec![], tiles: vec![], drawn: 0 };
             let push = |tiles: &mut Vec<(u32, u32)>, v: usize, (x0, x1, y0, y1): (f32, f32, f32, f32)| {
                 let m = 0.5 * TAPS as f32;
                 let t = |v: f32, n: usize, size: usize| ((v / size as f32).floor().max(0.0) as usize).min(n - 1);
@@ -378,24 +359,8 @@ fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, lod_px: f64, tw: usize, th: usize) 
                     if hidden[(which == Image::Secondary) as usize] {
                         continue;
                     }
-                    let Some((path, rad)) = sx.classify(ch, which) else { continue };
+                    let Some(path) = sx.classify(ch, which) else { continue };
                     let id = (j * JOB + k) as u32;
-                    if rad < lod_px && ch.len > 1 {
-                        if let Some((px, py, d, w1)) = sx.exact(unit(ch.center.map(|v| v as f64)), which) {
-                            let (px, py) = (px as f32, py as f32);
-                            if px > -3.0 && py > -3.0 && px < w + 3.0 && py < h + 3.0 {
-                                push(&mut o.tiles, o.vis.len(), (px, px, py, py));
-                                // The chunk's own spectrum at this Doppler factor.
-                                let lib = &cat.chunk_spec;
-                                let sp = &lib.spectra[id as usize * lib.n_nu..][..lib.n_nu];
-                                let v = std::array::from_fn(|b| crate::spectra::SpectralLibrary::apply(sp, &lib.stencil(ctx.nu[b] * ctx.view.lapse / d)));
-                                o.vis.push(Vis { chunk: o.spec.len() as u32, which, kind: Kind::Whole(px, py, w1 as f32) });
-                                o.spec.push(v);
-                                o.agg += ch.len as u64;
-                            }
-                        }
-                        continue;
-                    }
                     sx.transform(ch, which, &path, batch);
                     let (mut x0, mut x1, mut y0, mut y1, mut n) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN, 0u64);
                     for i in 0..ch.len as usize {
@@ -407,7 +372,7 @@ fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, lod_px: f64, tw: usize, th: usize) 
                     }
                     if n > 0 {
                         push(&mut o.tiles, o.vis.len(), (x0, x1, y0, y1));
-                        o.vis.push(Vis { chunk: id, which, kind: Kind::Stars(path) });
+                        o.vis.push(Vis { chunk: id, which, path });
                         o.drawn += n;
                     }
                 }
@@ -426,24 +391,17 @@ fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, lod_px: f64, tw: usize, th: usize) 
     }
     let mut items = vec![0u32; start[tw * th] as usize];
     let mut next = start.clone();
-    let (mut vis, mut spec, mut drawn, mut agg) = (Vec::new(), Vec::new(), 0, 0);
+    let (mut vis, mut drawn) = (Vec::new(), 0);
     for o in jobs {
-        let (v0, s0) = (vis.len() as u32, spec.len() as u32);
+        let v0 = vis.len() as u32;
         for (t, v) in o.tiles {
             items[next[t as usize] as usize] = v0 + v;
             next[t as usize] += 1;
         }
-        vis.extend(o.vis.into_iter().map(|mut v| {
-            if matches!(v.kind, Kind::Whole(..)) {
-                v.chunk += s0;
-            }
-            v
-        }));
-        spec.extend(o.spec);
+        vis.extend(o.vis);
         drawn += o.drawn;
-        agg += o.agg;
     }
-    (vis, Lists { start, items }, drawn, agg, spec)
+    (vis, Lists { start, items }, drawn)
 }
 
 /// Add `v` through the PSF at tile coordinates (x, y) of the padded buffer.
@@ -558,22 +516,14 @@ fn points_tile<const NB: usize>(ctx: &Ctx<NB>, vis: &[Vis], list: &[u32], x0: us
     let (xm, ym) = (w as f32 + 3.0, h as f32 + 3.0);
     for &vi in list {
         let v = &vis[vi as usize];
-        match &v.kind {
-            Kind::Whole(px, py, wt) => {
-                let s = ctx.chunk_shift[v.chunk as usize].map(|s| s * wt);
-                deposit(pts, stride, &ctx.psf, px - ox, py - oy, &s);
-            }
-            Kind::Stars(path) => {
-                let ch = &cat.chunks[v.chunk as usize];
-                sx.transform(ch, v.which, path, &mut buf.batch);
-                for i in 0..ch.len as usize {
-                    let (x, y) = (buf.batch.px[i] - ox, buf.batch.py[i] - oy);
-                    if x > -3.0 && y > -3.0 && x < xm && y < ym && buf.batch.ok[i] {
-                        let wt = buf.batch.w[i];
-                        let s = shift.at(cat.spec[ch.start as usize + i] as usize, buf.batch.d[i]).map(|s| s * wt);
-                        deposit(pts, stride, &ctx.psf, x, y, &s);
-                    }
-                }
+        let ch = &cat.chunks[v.chunk as usize];
+        sx.transform(ch, v.which, &v.path, &mut buf.batch);
+        for i in 0..ch.len as usize {
+            let (x, y) = (buf.batch.px[i] - ox, buf.batch.py[i] - oy);
+            if x > -3.0 && y > -3.0 && x < xm && y < ym && buf.batch.ok[i] {
+                let wt = buf.batch.w[i];
+                let s = shift.at(cat.spec[ch.start as usize + i] as usize, buf.batch.d[i]).map(|s| s * wt);
+                deposit(pts, stride, &ctx.psf, x, y, &s);
             }
         }
     }
@@ -591,8 +541,8 @@ fn points_tile<const NB: usize>(ctx: &Ctx<NB>, vis: &[Vis], list: &[u32], x0: us
 }
 
 /// Coefficients (a, b) of the asymptotic direction a m + b s_hat of a ray seen
-/// at m, against x = 1 - cos(theta), for theta outside the limb.
-fn sky_table(lens: &LensTable) -> BitTable<2> {
+/// at m, and dPhi/dtheta, against x = 1 - cos(theta), for theta outside the limb.
+fn sky_table(lens: &LensTable) -> BitTable<3> {
     let tl = lens.theta_limb;
     BitTable::new(2.0 * (0.5 * tl).sin().powi(2) * (1.0 - 1e-12), |x| {
         let th = 2.0 * (0.5 * x).sqrt().min(1.0).asin();
@@ -600,10 +550,10 @@ fn sky_table(lens: &LensTable) -> BitTable<2> {
     })
 }
 
-fn sky_coef(lens: &LensTable, th: f64) -> [f64; 2] {
+fn sky_coef(lens: &LensTable, th: f64) -> [f64; 3] {
     let (phi, d) = lens.sky_angle_d(th);
     let a = if std::f64::consts::PI - th < 1e-6 { d } else { phi.sin() / th.sin() };
-    [a, phi.cos() - a * th.cos()]
+    [a, phi.cos() - a * th.cos(), d]
 }
 
 /// Diffuse radiance: exact rays at block corners, bilinear inside. Blocks that
@@ -614,14 +564,15 @@ fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, 
     let wt = &mut buf.weights;
     wt.resize(nc, 0.0);
     let x_l = 2.0 * (0.5 * ctx.lens.theta_limb).sin().powi(2);
+    let pix = 1.0 / ctx.cam.f_px;
     // None inside the star's limb. `clip` moves the ray to the limb instead,
     // for limb pixels whose centre is covered: a shift below one pixel.
-    let mut ray = |x: f64, y: f64, clip: bool| -> Option<[f32; NB]> {
+    let mut ray = |x: f64, y: f64, px: f64, clip: bool| -> Option<[f32; NB]> {
         let (d, m) = ctx.view.to_static(ctx.cam.ray(x, y));
         let s = ctx.view.s_hat;
         let e = [m[0] - s[0], m[1] - s[1], m[2] - s[2]];
         let x = 0.5 * dot(e, e);
-        let (m, [a, b]) = if x < x_l {
+        let (m, [a, b, dr]) = if x < x_l {
             if !clip {
                 return None;
             }
@@ -632,7 +583,9 @@ fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, 
             let k = table.at(x.min(2.0));
             (m, if k[0].is_finite() { k } else { sky_coef(&ctx.lens, 2.0 * (0.5 * x).sqrt().asin()) })
         };
-        sky.weights(comb(m, a, s, b), wt);
+        // `px` pixels here cover this angle at infinity: the lens stretches the
+        // sky by |a| across and dPhi/dtheta along the radius, the boost by D_b.
+        sky.weights(comb(m, a, s, b), px * pix * d * a.abs().max(dr), wt);
         // I_cam(nu) = D_tot^3 I_inf(nu/D_tot).
         let dt = (d / ctx.view.lapse) as f32;
         let d3 = dt * dt * dt;
@@ -651,7 +604,7 @@ fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, 
     buf.hidden.clear();
     for j in 0..=bh {
         for i in 0..=bw {
-            let v = ray((x0 + i * BLOCK) as f64, (y0 + j * BLOCK) as f64, false);
+            let v = ray((x0 + i * BLOCK) as f64, (y0 + j * BLOCK) as f64, BLOCK as f64, false);
             buf.hidden.push(v.is_none());
             buf.nodes.push(v.unwrap_or([0.0; NB]));
         }
@@ -710,7 +663,7 @@ fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, 
                         _ => 1.0,
                     };
                     if open > 1e-12 {
-                        let v = ray(xx + 0.5, yy + 0.5, true).expect("clipped rays always leave");
+                        let v = ray(xx + 0.5, yy + 0.5, 1.0, true).expect("clipped rays always leave");
                         let o = &mut out[(py + y) * w + px + x];
                         for k in 0..NB {
                             o[k] += v[k] * open as f32;

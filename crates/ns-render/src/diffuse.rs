@@ -9,6 +9,7 @@ use crate::spectra::SpectralLibrary;
 pub trait DiffuseSky: Sync {
     fn source(&self) -> Provenance;
     fn components(&self) -> &SpectralLibrary;
-    /// Non-negative weights of every component towards `dir` (unit, ICRS).
-    fn weights(&self, dir: V3, out: &mut [f32]);
+    /// Weights of every component towards `dir` (unit, ICRS), averaged over a
+    /// region about `width_rad` across. A weight may be negative, the sum not.
+    fn weights(&self, dir: V3, width_rad: f64, out: &mut [f32]);
 }

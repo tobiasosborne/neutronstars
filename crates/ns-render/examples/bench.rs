@@ -46,7 +46,7 @@ fn main() {
     for km in radii {
         let o = Toy(FlatOptics { star_radius_cm: 1.2e6, r_peri_cm: km * 1e5, beta: 0.35, peri: unit([0.3, -0.5, 0.8]), normal: unit(cross([0.3, -0.5, 0.8], [0.2, 0.9, 0.1])), tau_end_s: 1.0 });
         for (name, stars, diff) in [("all", true, true), ("stars", true, false), ("diffuse", false, true), ("star disc", false, false)] {
-            let sc = Scene { optics: &o, surface: &s, stars: stars.then_some(&cat), diffuse: diff.then_some(&sky as &dyn DiffuseSky), pose: StarPose { axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], phi_rot: 0.0 }, disc_grid: DiscGrid::default(), lod_px: 0.25 };
+            let sc = Scene { optics: &o, surface: &s, stars: stars.then_some(&cat), diffuse: diff.then_some(&sky as &dyn DiffuseSky), pose: StarPose { axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], phi_rot: 0.0 }, disc_grid: DiscGrid::default() };
             for th in a[4].split(',') {
                 let pool = rayon::ThreadPoolBuilder::new().num_threads(th.parse().unwrap()).build().unwrap();
                 let (mut best, mut bc) = (f64::MAX, f64::MAX);
@@ -57,7 +57,7 @@ fn main() {
                     best = best.min(t.elapsed().as_secs_f64());
                     bc = bc.min(cpu() - c);
                 }
-                println!("r {km:7} km {name:9} {th:>2} threads: wall {:7.1} ms  cpu {:7.1} ms   drawn {} aggregated {} R {:.0} px", best * 1e3, bc * 1e3, rep.sources_drawn, rep.sources_aggregated, rep.star_radius_px);
+                println!("r {km:7} km {name:9} {th:>2} threads: wall {:7.1} ms  cpu {:7.1} ms   drawn {} R {:.0} px", best * 1e3, bc * 1e3, rep.sources_drawn, rep.star_radius_px);
             }
         }
     }

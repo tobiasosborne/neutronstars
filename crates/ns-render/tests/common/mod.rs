@@ -16,7 +16,7 @@ pub fn flat(r: f64, beta: f64) -> FlatOptics {
 }
 
 pub fn scene<'a>(o: &'a dyn Optics, s: &'a dyn SurfaceRadiance, stars: Option<&'a PointCatalogue>, diffuse: Option<&'a dyn DiffuseSky>) -> Scene<'a> {
-    Scene { optics: o, surface: s, stars, diffuse, pose: POSE, disc_grid: DiscGrid::default(), lod_px: 0.0 }
+    Scene { optics: o, surface: s, stars, diffuse, pose: POSE, disc_grid: DiscGrid::default() }
 }
 
 pub fn cam(w: usize, h: usize, hfov_deg: f64) -> Camera {

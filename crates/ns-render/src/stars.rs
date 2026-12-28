@@ -6,9 +6,7 @@
 //! `A(c) n + B(c) s_hat` with c = n . s_hat and A, B cubic polynomials fitted
 //! at four exact points. The boost is linear in that vector, so the whole
 //! transform is a short polynomial and one 4x4 product per star. Chunks near
-//! the lens axis or the secondary-image limit take the exact path instead. A
-//! chunk whose image is far smaller than a pixel is deposited as one source
-//! carrying the exact summed spectrum.
+//! the lens axis or the secondary-image limit take the exact path instead.
 
 use crate::camera::{Camera, Projection, View};
 use crate::lens::{BitTable, LensTable, cubic};
@@ -28,7 +26,7 @@ const X_LO: f64 = 1e-8;
 pub struct Chunk {
     pub start: u32,
     pub len: u32,
-    /// Flux-weighted mean direction, normalised, and bounding radius in rad.
+    /// Mean direction, normalised, and bounding radius in rad.
     pub center: [f32; 3],
     pub radius: f32,
 }
@@ -42,8 +40,6 @@ pub struct PointCatalogue {
     pub chunks: Vec<Chunk>,
     /// Bounding cones of `GROUP` consecutive chunks.
     pub groups: Vec<([f64; 3], f64)>,
-    /// Summed spectrum of each chunk on the library grid.
-    pub chunk_spec: SpectralLibrary,
     pub library: SpectralLibrary,
     pub source: Provenance,
 }
@@ -98,39 +94,16 @@ impl PointCatalogue {
             bounds.push((s as u32, (e - s) as u32));
             s = e;
         }
-        let nk = library.n_nu;
-        // Chunk spectra keep every `st`-th sample, at most 3.5% apart.
-        let st = (1..=nk - 1).filter(|s| (nk - 1) % s == 0 && (nk - 1) / s >= 3 && *s as f64 * library.dln_nu <= 0.035).max().unwrap_or(1);
-        let built: Vec<(Chunk, Vec<f32>)> = bounds
+        let chunks: Vec<Chunk> = bounds
             .par_iter()
             .map(|&(start, len)| {
                 let r = start as usize..(start + len) as usize;
-                let (mut m, mut geo) = ([0f64; 3], [0f64; 3]);
-                let mut sp = vec![0f64; nk];
-                for i in r.clone() {
-                    let d = [x[i] as f64, y[i] as f64, z[i] as f64];
-                    m = add(m, scale(d, amp[i] as f64));
-                    geo = add(geo, d);
-                    let l = &library.spectra[spec[i] as usize * nk..][..nk];
-                    for k in 0..nk {
-                        sp[k] += amp[i] as f64 * l[k] as f64;
-                    }
-                }
-                let c = unit(if norm(m) > 0.0 { m } else { geo });
-                let rad = r.map(|i| norm(cross(c, [x[i] as f64, y[i] as f64, z[i] as f64])).asin()).fold(0.0, f64::max);
-                (
-                    Chunk { start, len, center: c.map(|v| v as f32), radius: rad as f32 * 1.0001 + 2e-7 },
-                    sp.iter().step_by(st).map(|v| *v as f32).collect(),
-                )
+                let at = |i: usize| [x[i] as f64, y[i] as f64, z[i] as f64];
+                let c = unit(r.clone().fold([0f64; 3], |m, i| add(m, at(i))));
+                let rad = r.map(|i| norm(cross(c, at(i))).asin()).fold(0.0, f64::max);
+                Chunk { start, len, center: c.map(|v| v as f32), radius: rad as f32 * 1.0001 + 2e-7 }
             })
             .collect();
-        let mut chunks = Vec::with_capacity(built.len());
-        let mut cs = Vec::with_capacity(built.len() * nk);
-        for (c, s) in built {
-            chunks.push(c);
-            cs.extend(s);
-        }
-        let chunk_spec = SpectralLibrary { ln_nu0: library.ln_nu0, dln_nu: library.dln_nu * st as f64, n_nu: (nk - 1) / st + 1, spectra: cs };
         let groups = chunks
             .chunks(GROUP)
             .map(|g| {
@@ -139,7 +112,7 @@ impl PointCatalogue {
                 (c, r.fold(0.0, f64::max) + 1e-6)
             })
             .collect();
-        PointCatalogue { x, y, z, amp, spec, chunks, groups, chunk_spec, library, source }
+        PointCatalogue { x, y, z, amp, spec, chunks, groups, library, source }
     }
     pub fn len(&self) -> usize {
         self.x.len()
@@ -341,8 +314,8 @@ impl<'a> StarXform<'a> {
     }
 
     /// Classify a chunk for one image. Returns None when it cannot touch the
-    /// frame. The second value is the bound on the image radius in pixels.
-    pub fn classify(&self, ch: &Chunk, which: Image) -> Option<(Path, f64)> {
+    /// frame.
+    pub fn classify(&self, ch: &Chunk, which: Image) -> Option<Path> {
         let n = ch.center.map(|v| v as f64);
         // The cubic is fitted over at least 1e-3 rad: over a smaller range its
         // divided differences drown in rounding.
@@ -356,7 +329,7 @@ impl<'a> StarXform<'a> {
         let near_limit = if which == Image::Secondary { phi + rho >= reach } else { phi - rho <= -reach };
         // cos(Phi) in f32 carries 6e-8, a relative 6e-8/Phi^2 in the stretch.
         if phi < (6.0 * rho).max(0.08) || near_limit {
-            return Some((Path::Exact, f64::INFINITY));
+            return Some(Path::Exact);
         }
         let [a, b, mag] = self.coef(n, which)?;
         let (d, v) = self.view.to_camera(comb(n, a, self.view.s_hat, b));
@@ -376,7 +349,7 @@ impl<'a> StarXform<'a> {
         for (j, u) in [-1.0, -1.0 / 3.0, 1.0 / 3.0, 1.0].into_iter().enumerate() {
             let k = self.tables.at((1.0 - c0 - h * u).clamp(X_LO, 2.0), which);
             if !k[0].is_finite() {
-                return Some((Path::Exact, f64::INFINITY));
+                return Some(Path::Exact);
             }
             (y[0][j], y[1][j], y[2][j]) = (k[0], k[1], k[2]);
         }
@@ -385,7 +358,7 @@ impl<'a> StarXform<'a> {
             let p = cubic(y);
             [p[0] as f32, (p[1] * i) as f32, (p[2] * i * i) as f32, (p[3] * i * i * i) as f32]
         };
-        Some((Path::Poly { c0: c0 as f32, a: fit(y[0]), b: fit(y[1]), m: fit(y[2]) }, rad * self.cam.f_px * 1.3))
+        Some(Path::Poly { c0: c0 as f32, a: fit(y[0]), b: fit(y[1]), m: fit(y[2]) })
     }
 
     #[inline(always)]

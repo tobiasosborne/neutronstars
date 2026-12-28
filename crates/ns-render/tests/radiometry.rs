@@ -85,7 +85,7 @@ impl DiffuseSky for Cavity {
     fn components(&self) -> &SpectralLibrary {
         &self.0
     }
-    fn weights(&self, _d: V3, out: &mut [f32]) {
+    fn weights(&self, _d: V3, _w: f64, out: &mut [f32]) {
         out[0] = 1.0;
     }
 }
@@ -190,8 +190,7 @@ impl SurfaceRadiance for Dark {
     }
 }
 
-/// The chunk polynomials and the aggregation against one-by-one exact
-/// transforms of every star, on a whole frame.
+/// The chunk polynomials against one-by-one exact transforms of every star, on a whole frame.
 #[test]
 fn chunked_catalogue_equals_the_exact_transform() {
     let cat = catalogue(60_000, 5, unit([0.1, 0.4, 1.0]), LIB_RANGE);
@@ -226,10 +225,6 @@ fn chunked_catalogue_equals_the_exact_transform() {
     let inner: f64 = flux_in_image(&f, &c, 4);
     println!("flux of images fully inside {exp:.9e}; image total {inner:.9e} (includes border footprints)");
     assert!(inner > exp * (1.0 - 1e-4) && inner < exp * 1.05);
-    let g = render_frame(&Scene { lod_px: 0.3, ..scene(&o, &Dark, Some(&cat), None) }, &c, 0.0, &NU8);
-    let gi = flux_in_image(&g, &c, 4);
-    println!("aggregated {} of {} images, flux ratio - 1 = {:+.1e} (tol 1e-4)", g.report.sources_aggregated, n, gi / inner - 1.0);
-    assert!((gi / inner - 1.0).abs() < 1e-4);
 }
 
 #[test]
@@ -252,4 +247,25 @@ fn frames_are_bit_identical_for_any_thread_count() {
         println!("{n:2} threads against 1: {} values, bit-identical: {same}", a.i.len());
         assert!(same);
     }
+}
+
+/// A spectrum with a hard edge: linear interpolation keeps it non-negative and
+/// inside its samples at every Doppler factor.
+#[test]
+fn linear_spectra_stay_between_their_samples() {
+    let v: Vec<f32> = (0..232).map(|k| if k < 100 { 0.0 } else { 1.0 + (k % 7) as f32 }).collect();
+    let lib = SpectralLibrary::new(1.5e14, 1.5e15, 232, v, spectra::Interp::Linear);
+    let t = spectra::ShiftTable::<8>::new(&lib, &NU8, 0.98, (0.7, 1.4));
+    let (mut lo, mut hi, mut worst) = (f32::MAX, f32::MIN, 0f64);
+    for i in 0..=20_000 {
+        let d = 0.7 + 0.7 * i as f64 / 20_000.0;
+        for (b, s) in t.at(0, d as f32).into_iter().enumerate() {
+            (lo, hi) = (lo.min(s), hi.max(s));
+            worst = worst.max((s as f64 - lib.eval(0, NU8[b] * 0.98 / d)).abs());
+        }
+    }
+    println!("samples in [0, 7]; interpolated range [{lo}, {hi}]; largest distance to the direct interpolant {worst:.2} (step between samples up to 7)");
+    assert!(lo >= 0.0 && hi <= 7.0);
+    // Half a sample step apart in ln(nu): at most 1/4 of the largest kink 6 + 7.
+    assert!(worst < 3.25);
 }
