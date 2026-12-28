@@ -1,0 +1,20 @@
+//! Hydrogen and radiation in the strong magnetic field of a neutron star.
+//! See `API.md` for the calls, units and conventions.
+
+#![allow(clippy::needless_range_loop)]
+
+pub mod constants;
+pub mod dual;
+pub mod eos;
+pub mod ffmag;
+pub mod gaunt;
+pub mod hydrogen;
+pub mod linalg;
+pub mod modes;
+pub mod opacity;
+pub mod special;
+pub mod vacuum;
+
+pub use dual::D2;
+pub use eos::Eos;
+pub use opacity::{Config, Error, Line, Matter, Micro, ModeOpacity, ModeOpacityD, NonBorn, Point, Slab, VacuumResonance};
