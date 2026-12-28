@@ -6,7 +6,10 @@
 //! `A(c) n + B(c) s_hat` with c = n . s_hat and A, B cubic polynomials fitted
 //! at four exact points. The boost is linear in that vector, so the whole
 //! transform is a short polynomial and one 4x4 product per star. Chunks near
-//! the lens axis or the secondary-image limit take the exact path instead.
+//! the lens axis or the secondary-image limit take the exact path instead. A
+//! chunk whose image is far smaller than a pixel, such as the crowd of
+//! secondary images behind a distant star, is deposited once: its stars' summed
+//! spectrum at their flux-weighted mean position.
 
 use crate::camera::{Camera, Projection, View};
 use crate::lens::{BitTable, LensTable, cubic};
@@ -314,8 +317,8 @@ impl<'a> StarXform<'a> {
     }
 
     /// Classify a chunk for one image. Returns None when it cannot touch the
-    /// frame.
-    pub fn classify(&self, ch: &Chunk, which: Image) -> Option<Path> {
+    /// frame. The second value bounds the image radius in pixels.
+    pub fn classify(&self, ch: &Chunk, which: Image) -> Option<(Path, f64)> {
         let n = ch.center.map(|v| v as f64);
         // The cubic is fitted over at least 1e-3 rad: over a smaller range its
         // divided differences drown in rounding.
@@ -329,7 +332,7 @@ impl<'a> StarXform<'a> {
         let near_limit = if which == Image::Secondary { phi + rho >= reach } else { phi - rho <= -reach };
         // cos(Phi) in f32 carries 6e-8, a relative 6e-8/Phi^2 in the stretch.
         if phi < (6.0 * rho).max(0.08) || near_limit {
-            return Some(Path::Exact);
+            return Some((Path::Exact, f64::INFINITY));
         }
         let [a, b, mag] = self.coef(n, which)?;
         let (d, v) = self.view.to_camera(comb(n, a, self.view.s_hat, b));
@@ -349,7 +352,7 @@ impl<'a> StarXform<'a> {
         for (j, u) in [-1.0, -1.0 / 3.0, 1.0 / 3.0, 1.0].into_iter().enumerate() {
             let k = self.tables.at((1.0 - c0 - h * u).clamp(X_LO, 2.0), which);
             if !k[0].is_finite() {
-                return Some(Path::Exact);
+                return Some((Path::Exact, f64::INFINITY));
             }
             (y[0][j], y[1][j], y[2][j]) = (k[0], k[1], k[2]);
         }
@@ -358,7 +361,7 @@ impl<'a> StarXform<'a> {
             let p = cubic(y);
             [p[0] as f32, (p[1] * i) as f32, (p[2] * i * i) as f32, (p[3] * i * i * i) as f32]
         };
-        Some(Path::Poly { c0: c0 as f32, a: fit(y[0]), b: fit(y[1]), m: fit(y[2]) })
+        Some((Path::Poly { c0: c0 as f32, a: fit(y[0]), b: fit(y[1]), m: fit(y[2]) }, rad * self.cam.f_px))
     }
 
     #[inline(always)]

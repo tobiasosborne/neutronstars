@@ -2,29 +2,39 @@
 //!
 //! The deflection delta(theta) = theta - sky_angle(theta) behaves like
 //! (r_g/r) cot(theta/2), so `delta tan(theta/2)` is smooth; it is interpolated
-//! by a Chebyshev series in w = sin(theta_l/2)/sin(theta/2). The inverse map
+//! by Chebyshev series on panels in x = ln sin(theta/2). The panel at the limb
+//! is short, because the critical impact parameter lies close below it; the
+//! others resolve the change from grazing to backward rays at any distance.
+//! The inverse map
 //! theta(Phi) is then tabulated as a cubic Hermite spline in
 //! p = asinh(Phi/(2 theta_s)), which follows both branches (primary Phi > 0,
 //! secondary Phi < 0) through the Einstein ring without a singularity.
 
 use crate::optics::RadialLens;
+use rayon::prelude::*;
 use std::f64::consts::PI;
 
-const N_CHEB: usize = 28;
+/// Terms per panel, length of the panel at the limb, longest other panel.
+const N_CHEB: usize = 20;
+const PANEL_LIMB: f64 = 0.35;
+const PANEL: f64 = 1.0;
 const N_INV: usize = 3072;
 
 pub struct LensTable {
     pub theta_limb: f64,
     /// Smallest signed sky angle that still reaches the camera.
     pub phi_min: f64,
-    sin_half_limb: f64,
-    cheb: [f64; N_CHEB],
+    /// x at the limb; panel ends: x0, x0 + first, then steps of `step` to 0.
+    x0: f64,
+    first: f64,
+    step: f64,
+    panels: Vec<[f64; N_CHEB]>,
     theta_s: f64,
     p0: f64,
     dp: f64,
     /// (theta, dtheta/dp) at uniform p.
     inv: Vec<(f64, f64)>,
-    /// Largest residual of the forward series against the supplied lens.
+    /// Largest residual of the forward series against the supplied lens, rad.
     pub residual: f64,
 }
 
@@ -32,29 +42,47 @@ impl LensTable {
     pub fn new(lens: &dyn RadialLens) -> LensTable {
         let theta_limb = lens.theta_limb();
         assert!(theta_limb > 0.0 && theta_limb < 0.5 * PI, "theta_limb must be in (0, pi/2), got {theta_limb}");
-        let shl = (0.5 * theta_limb).sin();
-        let g = |w: f64| {
-            let th = 2.0 * (shl / w).min(1.0).asin();
+        let x0 = (0.5 * theta_limb).sin().ln();
+        let first = PANEL_LIMB.min(-x0);
+        let n_rest = ((-x0 - first) / PANEL).ceil() as usize;
+        let step = if n_rest > 0 { (-x0 - first) / n_rest as f64 } else { 1.0 };
+        let g = |x: f64| {
+            let th = (2.0 * x.min(0.0).exp().asin()).min(PI);
             let d = th - lens.sky_angle(th);
             assert!(d.is_finite(), "sky_angle({th}) is not finite");
             d * (0.5 * th).tan()
         };
-        // w runs over [shl, 1]; at w = shl (theta = pi) tan diverges while
-        // delta vanishes, so the Chebyshev nodes stay strictly inside.
-        let (a, b) = (shl, 1.0);
-        let vals: Vec<f64> =
-            (0..N_CHEB).map(|j| g(0.5 * (a + b) + 0.5 * (b - a) * (PI * (j as f64 + 0.5) / N_CHEB as f64).cos())).collect();
-        let mut cheb = [0.0; N_CHEB];
-        for (k, c) in cheb.iter_mut().enumerate() {
-            let s: f64 = vals.iter().enumerate().map(|(j, v)| v * (PI * k as f64 * (j as f64 + 0.5) / N_CHEB as f64).cos()).sum();
-            *c = s * if k == 0 { 1.0 } else { 2.0 } / N_CHEB as f64;
+        // Chebyshev nodes stay strictly inside the panels: at x = 0 tan
+        // diverges while delta vanishes.
+        let vals: Vec<f64> = (0..(1 + n_rest) * N_CHEB)
+            .into_par_iter()
+            .map(|i| {
+                let (p, j) = (i / N_CHEB, i % N_CHEB);
+                let (a, w) = if p == 0 { (x0, first) } else { (x0 + first + (p - 1) as f64 * step, step) };
+                g(a + 0.5 * w * (1.0 + (PI * (j as f64 + 0.5) / N_CHEB as f64).cos()))
+            })
+            .collect();
+        let panels = vals
+            .chunks_exact(N_CHEB)
+            .map(|v| {
+                std::array::from_fn(|k| {
+                    let s: f64 = v.iter().enumerate().map(|(j, v)| v * (PI * k as f64 * (j as f64 + 0.5) / N_CHEB as f64).cos()).sum();
+                    s * if k == 0 { 1.0 } else { 2.0 } / N_CHEB as f64
+                })
+            })
+            .collect();
+        let mut t = LensTable { theta_limb, phi_min: 0.0, x0, first, step, panels, theta_s: 0.0, p0: 0.0, dp: 0.0, inv: vec![], residual: 0.0 };
+        let check: Vec<(f64, f64)> = (0..48)
+            .into_par_iter()
+            .map(|i| {
+                let th = (theta_limb * (PI / theta_limb).powf(i as f64 / 47.0)).min(PI);
+                (th, (t.sky_angle(th) - lens.sky_angle(th)).abs())
+            })
+            .collect();
+        for (th, e) in check {
+            assert!(e < 1e-8 * th, "lens map is not resolved: residual {e:e} rad at theta = {th}, theta_limb = {theta_limb}");
+            t.residual = t.residual.max(e);
         }
-        let mut t = LensTable { theta_limb, phi_min: 0.0, sin_half_limb: shl, cheb, theta_s: 0.0, p0: 0.0, dp: 0.0, inv: vec![], residual: 0.0 };
-        for i in 0..64 {
-            let th = theta_limb * (PI / theta_limb).powf(i as f64 / 63.0).min(PI / theta_limb);
-            t.residual = t.residual.max((t.sky_angle(th) - lens.sky_angle(th)).abs());
-        }
-        assert!(t.residual < 1e-8, "lens map is not resolved by the {N_CHEB}-term series: residual {:e} rad at theta_limb = {theta_limb}", t.residual);
         t.phi_min = t.sky_angle(theta_limb);
         // Scale of the hyperbola theta = theta_s e^p: the Einstein radius if
         // there is one, never below a fraction of the limb.
@@ -94,21 +122,27 @@ impl LensTable {
     /// Signed asymptotic angle and its derivative with respect to theta.
     pub fn sky_angle_d(&self, th: f64) -> (f64, f64) {
         let (s, c) = (0.5 * th).sin_cos();
-        let w = self.sin_half_limb / s;
-        let (a, b) = (self.sin_half_limb, 1.0);
-        let x = (2.0 * w - a - b) / (b - a);
+        let y = s.ln() - self.x0;
+        let (p, a, w) = if y < self.first || self.panels.len() == 1 {
+            (0, 0.0, self.first)
+        } else {
+            let p = (((y - self.first) / self.step) as usize).min(self.panels.len() - 2);
+            (p + 1, self.first + p as f64 * self.step, self.step)
+        };
+        let cheb = &self.panels[p];
+        let x = 2.0 * (y - a) / w - 1.0;
         // Clenshaw for the series and its derivative.
         let (mut b1, mut b2, mut d1, mut d2) = (0.0, 0.0, 0.0, 0.0);
         for k in (1..N_CHEB).rev() {
             let d0 = 2.0 * x * d1 - d2 + 2.0 * b1;
-            let b0 = 2.0 * x * b1 - b2 + self.cheb[k];
+            let b0 = 2.0 * x * b1 - b2 + cheb[k];
             (d2, d1, b2, b1) = (d1, d0, b1, b0);
         }
-        let g = x * b1 - b2 + self.cheb[0];
+        let g = x * b1 - b2 + cheb[0];
         let gx = b1 + x * d1 - d2;
         let cot = c / s;
-        let dw = -0.5 * w * cot;
-        let dg = gx * 2.0 / (b - a) * dw;
+        // dx/dtheta = cot(theta/2)/2
+        let dg = gx * cot / w;
         (th - g * cot, 1.0 - dg * cot + 0.5 * g / (s * s))
     }
     pub fn sky_angle(&self, th: f64) -> f64 {
@@ -146,7 +180,6 @@ pub struct BitTable<const M: usize> {
 impl<const M: usize> BitTable<M> {
     /// `f` is evaluated on [x_lo, 2]; None marks a segment without a value.
     pub fn new(x_lo: f64, f: impl Fn(f64) -> Option<[f64; M]> + Sync) -> Self {
-        use rayon::prelude::*;
         assert!(x_lo > 1e-300 && x_lo < 2.0, "x_lo = {x_lo}");
         let base = x_lo.to_bits() >> (52 - SEG);
         let n = (2f64.to_bits() >> (52 - SEG)) - base;

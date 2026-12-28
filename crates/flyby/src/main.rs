@@ -212,7 +212,7 @@ fn bench(s: &Session, a: &Args) -> Result<(), String> {
     let threads = a.list("threads", "1,12")?;
     let rep = a.get("repeat")?.unwrap_or(3);
     println!("{}x{}, {} bands, {} stars, diffuse {}", s.camera.width, s.camera.height, s.nu.len(), s.sky.as_ref().map_or(0, |s| s.points.len()), s.sky.as_ref().is_some_and(|s| s.diffuse.is_some()));
-    println!("{:>6} {:>11} {:>8} {:>8} {:>10} {:>10} {:>9} {:>9}  load", "frame", "r [km]", "R [px]", "threads", "wall [ms]", "cpu [ms]", "+hash", "images");
+    println!("{:>6} {:>11} {:>8} {:>8} {:>10} {:>10} {:>9} {:>9} {:>9}  load", "frame", "r [km]", "R [px]", "threads", "wall [ms]", "cpu [ms]", "+hash", "images", "merged");
     for n in frames {
         let t = s.clock.frame(n);
         for th in &threads {
@@ -230,7 +230,7 @@ fn bench(s: &Session, a: &Args) -> Result<(), String> {
                 std::hint::black_box(h.finish());
                 wh = wh.min(t0.elapsed().as_secs_f64());
             }
-            println!("{n:>6} {:>11.1} {:>8.2} {th:>8} {:>10.1} {:>10.1} {:>9.1} {:>9}  {}", s.optics.event(t.tau_s).r_cm / 1e5, r.star_radius_px, w * 1e3, c * 1e3, wh * 1e3, r.sources_drawn, load());
+            println!("{n:>6} {:>11.1} {:>8.2} {th:>8} {:>10.1} {:>10.1} {:>9.1} {:>9} {:>9}  {}", s.optics.event(t.tau_s).r_cm / 1e5, r.star_radius_px, w * 1e3, c * 1e3, wh * 1e3, r.sources_drawn, r.sources_merged, load());
         }
     }
     Ok(())

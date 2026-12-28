@@ -140,26 +140,6 @@ impl CubeSky {
         let (k, basis) = sky.diffuse_basis();
         let (lo, hi) = sky.nu_range();
         let lib = SpectralLibrary::signed(lo, hi, basis.len() / k, basis.to_vec(), Interp::Linear);
-        // Every coefficient vector must be a radiance: no negative sums.
-        let n_nu = lib.n_nu;
-        let worst = (0..healpix::npix(lvl))
-            .into_par_iter()
-            .map(|p| {
-                let c = sky.diffuse_coeffs(p);
-                if c.iter().all(|v| *v == 0.0) {
-                    return 0.0;
-                }
-                let (mut lo, mut hi) = (f32::MAX, 0f32);
-                for j in (0..n_nu).step_by(3) {
-                    let i: f32 = c.iter().enumerate().map(|(m, a)| a * basis[m * n_nu + j]).sum();
-                    (lo, hi) = (lo.min(i), hi.max(i));
-                }
-                if hi > 0.0 { (-lo / hi).max(0.0) } else { f32::INFINITY }
-            })
-            .reduce(|| 0.0, f32::max);
-        if worst > 1e-3 {
-            return Err(format!("diffuse map: a pixel spectrum dips to {worst:e} of its peak below zero"));
-        }
         let s = n + 2;
         const SUB: usize = 3;
         let mut v = vec![0f32; 6 * s * s * k];
@@ -220,6 +200,33 @@ impl CubeSky {
             return Err(format!("diffuse resampling changes the sky integral by {:e}", c.resampling_error));
         }
         Ok(c)
+    }
+}
+
+impl CubeSky {
+    /// The coefficients are those of a signed basis; their sums must be
+    /// radiances. Largest dip below zero over the texels, relative to the
+    /// texel's peak, at the grid frequencies in [lo, hi] and their neighbours.
+    pub fn deepest_dip(&self, (lo, hi): (f64, f64)) -> f64 {
+        let (n_nu, b) = (self.lib.n_nu, &self.lib.spectra);
+        let at = |nu: f64| (nu.ln() - self.lib.ln_nu0) / self.lib.dln_nu;
+        let (j0, j1) = (at(lo).floor(), at(hi).ceil());
+        assert!(j0 >= 0.0 && j1 <= (n_nu - 1) as f64, "[{lo:e}, {hi:e}] Hz leaves the diffuse map's grid");
+        self.levels[0]
+            .v
+            .par_chunks(self.k)
+            .map(|c| {
+                if c.iter().all(|v| *v == 0.0) {
+                    return 0.0;
+                }
+                let (mut lo, mut hi) = (f64::MAX, 0f64);
+                for j in j0 as usize..=j1 as usize {
+                    let i: f64 = c.iter().enumerate().map(|(m, a)| *a as f64 * b[m * n_nu + j] as f64).sum();
+                    (lo, hi) = (lo.min(i), hi.max(i));
+                }
+                if hi > 0.0 { (-lo / hi).max(0.0) } else { f64::INFINITY }
+            })
+            .reduce(|| 0.0, f64::max)
     }
 }
 

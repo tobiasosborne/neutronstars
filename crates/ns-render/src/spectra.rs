@@ -1,6 +1,7 @@
 //! Spectra on a common logarithmic frequency grid, and their Doppler-shifted
 //! values at the frame's frequencies.
 
+use crate::simd::blend;
 use rayon::prelude::*;
 
 /// Spectra sampled at ln(nu) = ln_nu0 + k dln_nu, k < n_nu, rest frame of the
@@ -143,15 +144,11 @@ impl<const NB: usize> ShiftTable<NB> {
     pub fn at(&self, spec: usize, d_b: f32) -> [f32; NB] {
         let u = (d_b - self.d0) * self.inv_dd;
         debug_assert!(u > -0.01 && u < self.n_d as f32 - 0.99, "D_b = {d_b} is outside the table");
-        let mut o = [0f32; NB];
         if self.linear {
             let i = (u as i32).clamp(0, self.n_d as i32 - 2);
             let t = u - i as f32;
             let r = &self.v[spec * self.n_d + i as usize..][..2];
-            for k in 0..NB {
-                o[k] = r[0][k].mul_add(1.0 - t, r[1][k] * t);
-            }
-            return o;
+            return blend([&r[0], &r[1]], [1.0 - t, t]);
         }
         let i = ((u as i32) - 1).clamp(0, self.n_d as i32 - 4);
         let t = u - i as f32;
@@ -159,9 +156,6 @@ impl<const NB: usize> ShiftTable<NB> {
         let (w0, w2, w3) = (b * c * d * (-1.0 / 6.0), a * b * d * -0.5, a * b * c * (1.0 / 6.0));
         let w1 = 1.0 - (w0 + w2 + w3);
         let r = &self.v[spec * self.n_d + i as usize..][..4];
-        for k in 0..NB {
-            o[k] = r[0][k].mul_add(w0, r[1][k].mul_add(w1, r[2][k].mul_add(w2, r[3][k] * w3)));
-        }
-        o
+        blend([&r[0], &r[1], &r[2], &r[3]], [w0, w1, w2, w3])
     }
 }

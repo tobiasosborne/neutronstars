@@ -122,7 +122,7 @@ fn ensemble_members_replace_only_what_they_name() {
 }
 
 /// Diffuse light through the cube: a smooth field is reproduced, wide
-/// footprints average, negative light is refused.
+/// footprints average, negative light is noticed.
 #[test]
 fn cube_sky_reproduces_a_smooth_map() {
     use ns_sky::healpix::*;
@@ -156,7 +156,9 @@ fn cube_sky_reproduces_a_smooth_map() {
     println!("cube against field, relative: {:.1e} at 0.01 rad, {:.1e} at 0.05 rad (tol 1e-2, 3e-2: one texel's gradient); sky integral off by {:.1e} (tol 1e-4)", worst[0], worst[1], c.resampling_error);
     assert!(worst[0] < 1e-2 && worst[1] < 3e-2 && c.resampling_error.abs() < 1e-4);
     let neg = |d: V3, _| if d[2] > 0.99 { -1e-18 } else { 1e-18 };
-    let e = sky::CubeSky::new(&write(&neg), 128, Provenance::default()).err().unwrap();
+    let band = (3e14, 9e14);
+    let (good, bad) = (c.deepest_dip(band), sky::CubeSky::new(&write(&neg), 128, Provenance::default()).unwrap().deepest_dip(band));
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(e.contains("below zero"), "{e}");
+    println!("deepest dip: {good} for the positive field, {bad} for the one with negative light");
+    assert!(good == 0.0 && bad > 0.0);
 }

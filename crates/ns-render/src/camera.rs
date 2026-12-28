@@ -30,8 +30,6 @@ pub struct Camera {
     pub f_px: f64,
     pub projection: Projection,
     pub pointing: Pointing,
-    /// Core PSF: standard deviation of the Gaussian, pixels.
-    pub psf_sigma_px: f64,
 }
 
 impl Camera {
@@ -49,7 +47,7 @@ impl Camera {
                 0.5 * width as f64 / half
             }
         };
-        Camera { width, height, f_px, projection, pointing, psf_sigma_px: 0.5 }
+        Camera { width, height, f_px, projection, pointing }
     }
 
     /// Unit direction in camera axes (right, up, forward) at image position
@@ -143,7 +141,6 @@ impl Camera {
     pub fn validate(&self) {
         assert!(self.width > 0 && self.height > 0, "empty image {}x{}", self.width, self.height);
         assert!(self.f_px > 0.0 && self.f_px.is_finite(), "f_px must be > 0, got {}", self.f_px);
-        assert!((0.3..=0.8).contains(&self.psf_sigma_px), "psf_sigma_px must be in [0.3, 0.8] (support is 6 pixels), got {}", self.psf_sigma_px);
         if self.projection == Projection::Equidistant {
             let h = self.half_diagonal();
             assert!(h <= std::f64::consts::PI, "equidistant image corner at field angle {h} rad exceeds pi");

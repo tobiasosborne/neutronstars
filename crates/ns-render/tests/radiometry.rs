@@ -25,7 +25,7 @@ fn static_star_flux_is_the_closed_form_through_the_transition() {
     let c = cam(256, 256, 10.0);
     let s = bb();
     println!("{:>12} {:>7} {:>22} {:>22} {:>9} {:>9}", "radius [px]", "mode", "2 pi B (1-cos th)", "image flux", "rel err", "ref err");
-    for px in [0.02, 0.5, 1.0, 3.0, 8.0, 20.0, 44.9, 44.999, 45.001, 45.1, 60.0, 100.0] {
+    for px in [0.02, 0.5, 1.0, 3.0, 8.0, 20.0, 19.9, 19.999, 20.001, 20.1, 45.0, 60.0, 100.0] {
         let r = 1.2e6 / (px / c.f_px as f64).sin();
         let o = flat(r, 0.0);
         let f = render_frame(&scene(&o, &s, None, None), &c, 0.0, &NU8);
@@ -39,6 +39,31 @@ fn static_star_flux_is_the_closed_form_through_the_transition() {
             assert!(q.abs() < 1e-7); // f32 grid nodes
         }
     }
+}
+
+/// The two ways to draw the star agree pixel by pixel where they hand over.
+#[test]
+fn cloud_and_raster_give_the_same_picture_at_the_switch() {
+    let c = cam(128, 128, 5.0);
+    let at = |px: f64| {
+        let o = flat(1.2e6 / (px / c.f_px as f64).sin(), 0.0);
+        render_frame(&scene(&o, &Patterned, None, None), &c, 0.0, &NU8)
+    };
+    let (a, b) = (at(19.9999), at(20.0001));
+    assert_eq!((a.report.star_mode.as_str(), b.report.star_mode.as_str()), ("cloud", "raster"));
+    let top = a.i.iter().copied().fold(0f32, f32::max);
+    let d = a.i.iter().zip(&b.i).map(|(x, y)| (x - y).abs() / top).fold(0f32, f32::max);
+    let (p, q) = (a.quv.unwrap(), b.quv.unwrap());
+    let dq = (0..128 * 128 * 24).map(|k| {
+        let get = |p: &frame::Patch| { let (x, y) = (k / 24 % 128, k / 24 / 128); if x >= p.x0 && x < p.x0 + p.w && y >= p.y0 && y < p.y0 + p.h { p.v[((y - p.y0) * p.w + x - p.x0) * 24 + k % 24] } else { 0.0 } };
+        (get(&p) - get(&q)).abs() / top
+    }).fold(0f32, f32::max);
+    // Pixels whose PSF stays 3 px clear of the limb.
+    let inner = (0..128 * 128).filter(|k| ((k % 128) as f64 - 63.5).hypot((k / 128) as f64 - 63.5) < 15.0);
+    let di = inner.flat_map(|k| (0..8).map(move |b| k * 8 + b)).map(|k| (a.i[k] - b.i[k]).abs() / top).fold(0f32, f32::max);
+    println!("largest pixel difference cloud - raster over the peak: I {d:.1e}, QUV {dq:.1e} at the limb, I {di:.1e} inside");
+    println!("(tol 6e-3 at the limb, where 256 samples per pixel scatter by up to 0.5/16 = 3e-2; 5e-5 inside)");
+    assert!(d < 6e-3 && dq < 6e-3 && di < 5e-5);
 }
 
 /// A limb-darkened, position-dependent, polarised surface: the image must
@@ -62,7 +87,7 @@ fn patterned_star_flux_is_conserved_by_the_raster_and_the_cloud() {
     let c = cam(512, 256, 12.0);
     println!("{:>11} {:>7} {:>9} {:>9} {:>9} {:>9}", "radius [px]", "mode", "I", "Q", "U", "V");
     let mut bad = false;
-    for px in [2.0, 10.0, 44.99, 45.01, 60.0, 110.0] {
+    for px in [2.0, 10.0, 19.99, 20.01, 45.0, 110.0] {
         for beta in [0.0, 0.35] {
             let o = flat(1.2e6 / (px / c.f_px as f64).sin(), beta);
             let f = render_frame(&scene(&o, &Patterned, None, None), &c, 0.0, &NU8);
@@ -175,8 +200,8 @@ fn point_sources_carry_exact_flux_to_the_exact_place() {
         worst.1 = worst.1.max((cx[1] / cx[0] - px).hypot(cx[2] / cx[0] - py));
         n += 1;
     }
-    println!("{n} single-star frames: worst flux error {:.1e} (tol 2e-5), worst centroid error {:.1e} px (tol 4.3e-3 = sqrt2 x 2.3e-3 alias ripple + phase step)", worst.0, worst.1);
-    assert!(n > 90 && worst.0 < 2e-5 && worst.1 < 4.3e-3);
+    println!("{n} single-star frames: worst flux error {:.1e} (tol 2e-5), worst centroid error {:.1e} px (tol 1e-3: f32 directions, 6e-8 rad, at this focal length)", worst.0, worst.1);
+    assert!(n > 90 && worst.0 < 2e-5 && worst.1 < 1e-3);
 }
 
 /// No emission from the star.
@@ -214,7 +239,7 @@ fn chunked_catalogue_equals_the_exact_transform() {
                 if !k.is_nan() {
                     exp += wt * cat.amp[i] as f64 * cat.library.eval(cat.spec[i] as usize, NU8[4] * ev.lapse / db);
                 }
-                if x > -3.0 && x < 483.0 && y > -3.0 && y < 273.0 {
+                if x > -2.0 && x < 482.0 && y > -2.0 && y < 272.0 {
                     n += 1;
                 }
             }

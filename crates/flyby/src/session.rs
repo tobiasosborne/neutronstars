@@ -22,6 +22,9 @@ pub struct Session {
     pub surface: Box<dyn SurfaceRadiance>,
     pub sky: Option<Arc<SkyModel>>,
     pub star_axes: [V3; 3],
+    /// Deepest dip of a diffuse spectrum below zero, relative to its peak, over
+    /// the frequencies any frame of this path can ask for.
+    pub diffuse_dip: f64,
     truth: Truth,
 }
 
@@ -45,12 +48,30 @@ impl Session {
             camera.pointing = Pointing::Inertial { axis: unit(on_gyros(v.triad[2])), up: unit(on_gyros(v.triad[1])) };
         }
         camera.validate();
+        let nu = shot.nu();
+        let mut diffuse_dip = 0.0;
+        if let Some(d) = sky.as_ref().and_then(|s| s.diffuse.as_ref()) {
+            // Largest shift anywhere on the path, for any direction: the
+            // camera is fastest and deepest at periastron.
+            let p = optics.event(0.0);
+            let b = norm(p.beta);
+            let up = ((1.0 + b) / (1.0 - b)).sqrt() / p.lapse;
+            let down = ((1.0 - b) / (1.0 + b)).sqrt();
+            let band = (nu.iter().copied().fold(f64::MAX, f64::min) / up, nu.iter().copied().fold(0.0, f64::max) / down);
+            let dip = d.deepest_dip(band);
+            diffuse_dip = dip;
+            // The frame itself refuses any negative pixel; this catches a
+            // broken map before hours of rendering.
+            if dip > 1e-2 {
+                return Err(format!("diffuse map: a spectrum dips to {dip:e} of its peak below zero between {:e} and {:e} Hz", band.0, band.1));
+            }
+        }
         let surface: Box<dyn SurfaceRadiance> = match shot.star.surface {
             SurfaceSpec::BlackBody { t_k } => Box::new(BlackBody { t_k }),
         };
         let star_axes = shot.star_axes(sky.as_ref().map_or(unit(SUN_DIR), |s| s.sun_dir));
         let truth = Truth::open(&repo().join("truth/entries"))?;
-        Ok(Session { nu: shot.nu(), optics, clock, camera, surface, sky, star_axes, truth, shot })
+        Ok(Session { nu, optics, clock, camera, surface, sky, star_axes, truth, diffuse_dip, shot })
     }
 
     /// Rotation phase in the light reaching the camera, relative to periastron.
@@ -119,7 +140,7 @@ impl Session {
         ids.sort();
         ids.dedup();
         let b = norm(ev.beta);
-        let sky_checks = self.sky.as_ref().map(|s| json!({ "stars_in_catalogue": s.points.len(), "diffuse_resampling_error": s.diffuse.as_ref().map(|d| d.resampling_error) }));
+        let sky_checks = self.sky.as_ref().map(|s| json!({ "stars_in_catalogue": s.points.len(), "diffuse_deepest_dip": self.diffuse_dip, "diffuse_resampling_error": s.diffuse.as_ref().map(|d| d.resampling_error) }));
         Ok(json!({
             "format": "flyby-manifest-1",
             "units": "CGS-Gaussian; I_nu in erg s^-1 cm^-2 Hz^-1 sr^-1, camera frame; pixel value = mean over the pixel's solid angle after the core PSF",
@@ -136,7 +157,7 @@ impl Session {
             "frame": { "time": time, "tau_s": ev.tau_s, "t_s": ev.t_s, "r_cm": ev.r_cm, "phi_rad": ev.phi_rad, "position_icrs": ev.r_hat, "orbit_normal_icrs": ev.orbit_normal,
                 "beta_static_frame": ev.beta, "speed_c": b, "gamma": 1.0 / (1.0 - b * b).sqrt(), "lapse": ev.lapse, "gyro": ev.gyro,
                 "slow_motion": self.clock.slow_motion(tau_s) },
-            "camera": { "width": self.camera.width, "height": self.camera.height, "f_px": self.camera.f_px, "projection": self.camera.projection, "pointing": self.camera.pointing, "psf_sigma_px": self.camera.psf_sigma_px,
+            "camera": { "width": self.camera.width, "height": self.camera.height, "f_px": self.camera.f_px, "projection": self.camera.projection, "pointing": self.camera.pointing, "core_psf": "cubic B-spline M4(x) M4(y), one-pixel knots", "core_psf_sigma_px": ns_render::psf::SIGMA_PX,
                 "stokes": "Q > 0: E along image up, projected perpendicular to the line of sight; angle counter-clockwise on screen" },
             "nu_hz": self.nu,
             "ingredients": ingredients,

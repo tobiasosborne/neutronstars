@@ -18,6 +18,7 @@ pub mod math;
 pub mod mock;
 pub mod optics;
 pub mod psf;
+pub mod simd;
 pub mod spectra;
 pub mod stars;
 pub mod surface;

@@ -8,26 +8,21 @@
 //! exact at the nodes. Pixels interpolate with 4 x 4 cubics.
 //!
 //! Below `CLOUD_RADIUS_PX` the disc is deposited as quadrature nodes through
-//! the PSF; above, it is rasterised with the limb integrated in closed form and
-//! convolved with the same PSF. Both reproduce one reference flux.
+//! the PSF; above, it is rasterised with the limb integrated in closed form
+//! under the same PSF. Both reproduce one reference flux.
 
 use crate::camera::{Camera, View};
 use crate::lens::LensTable;
 use crate::limb;
 use crate::math::*;
 use crate::optics::{CameraEvent, Optics, RadialLens};
+use crate::simd::{axpy, blend};
 use crate::surface::SurfaceRadiance;
 use rayon::prelude::*;
 use std::f64::consts::PI;
 
 /// Switch between point-cloud and raster, limb radius in pixels.
-pub const CLOUD_RADIUS_PX: f64 = 45.0;
-/// Below this limb radius, limb pixels are split 2 x 2: the surface pattern
-/// then varies little enough over each part to be taken at its centroid.
-pub const SPLIT_RADIUS_PX: f64 = 250.0;
-/// Pixels within this distance of the limb are integrated in closed form.
-pub const LIMB_BAND_PX: f64 = 4.0;
-
+pub const CLOUD_RADIUS_PX: f64 = 20.0;
 /// Orientation of the star: rows are the star axes (x, y, z) of `ns-surf` on
 /// ICRS axes, and the rotation phase.
 #[derive(Clone, Copy, Debug)]
@@ -261,11 +256,11 @@ impl DiscImage {
             }
         }
         let mut img = DiscImage { geom, nb, polarised, nq, naz, nc, v, flux: vec![], grid_residual: 0.0 };
-        // Reference flux and, for a small disc, the cloud: nodes at most 0.7
-        // pixel apart, so that the PSF (sigma >= 0.3 px) smooths them out.
+        // Reference flux and, for a small disc, the cloud: nodes at most 0.35
+        // pixel apart, so that the PSF smooths them out.
         let r = geom.radius_px;
         let cloud = r < CLOUD_RADIUS_PX;
-        let (n_gl, n_az) = if cloud { ((3.2 * r) as usize + 16, naz.max((9.0 * r) as usize)) } else { (40, 2 * naz) };
+        let (n_gl, n_az) = if cloud { ((6.4 * r) as usize + 16, naz.max((18.0 * r) as usize)) } else { (40, 2 * naz) };
         let gl = gauss_legendre(n_gl);
         let da = 2.0 * PI / n_az as f64;
         let rings: Vec<(Vec<V3>, Vec<f64>)> = gl
@@ -355,32 +350,27 @@ impl DiscImage {
         debug_assert_eq!(self.nc, NS * NB);
         let (i, j, wq, wa) = self.stencil(q, az);
         let stride = (self.naz + 3) * self.nc;
+        let w: [[f32; 4]; 4] = wq.map(|r| wa.map(|k| k * r));
         let mut o = [[0f32; NB]; NS];
-        for (r, wr) in wq.iter().enumerate() {
-            let row = &self.v[(i + r) * stride + j * self.nc..][..4 * NS * NB];
-            let w: [f32; 4] = wa.map(|k| k * wr);
-            for (s, o) in o.iter_mut().enumerate() {
-                for (k, w) in w.iter().enumerate() {
-                    let v = &row[(k * NS + s) * NB..][..NB];
-                    for b in 0..NB {
-                        o[b] = v[b].mul_add(*w, o[b]);
-                    }
-                }
+        for (s, o) in o.iter_mut().enumerate() {
+            for (r, w) in w.iter().enumerate() {
+                let row = &self.v[(i + r) * stride + j * self.nc..][..4 * NS * NB];
+                let v = |k: usize| -> &[f32; NB] { row[(k * NS + s) * NB..][..NB].try_into().unwrap() };
+                let t = blend([v(0), v(1), v(2), v(3)], *w);
+                axpy(o, &t, 1.0);
             }
         }
         o
     }
 
-    /// Mean over a pixel polygon (gnomonic, normalised) that meets the limb
-    /// band; returns the covered fraction. `at` maps plane coordinates back to
-    /// a camera direction.
-    pub fn limb_pixel(&self, view: &View, poly: &[(f64, f64); 4], tmp: &mut [f32], out: &mut [f32]) -> f64 {
+    /// Mean over a cell (polygon in normalised gnomonic coordinates) of the
+    /// disc's image, zero outside the limb.
+    pub fn limb_cell<const NB: usize, const NS: usize>(&self, view: &View, poly: &[(f64, f64); 4]) -> [[f32; NB]; NS] {
+        let mut out = [[0f32; NB]; NS];
         let m = limb::moments(poly);
         let area = limb::polygon_area(poly);
-        let nc = self.nc;
-        out[..nc].fill(0.0);
         if m.area <= 1e-14 * area {
-            return 0.0;
+            return out;
         }
         // Evaluate at the centroid of the covered part, which lies in the disc.
         let (cx, cy) = (m.mx / m.area, m.my / m.area);
@@ -388,30 +378,28 @@ impl DiscImage {
         let g = &self.geom;
         let n = unit(add(g.axis, scale(comb(g.e1, cx, g.e2, cy), g.tan_c)));
         let (_, az, mu_c) = g.surface_coords(view, n);
-        let mb = 2.0 * m.h1 / m.area * mu_c / h_c;
-        if !(h_c > 1e-5 && mb > 1e-6) {
-            // A sliver of vanishing width: grazing emission. Tested before any
-            // `min`, which would hide the NaN or infinity of h_c = 0.
-            self.eval(1.0, az, out);
-            let k = (m.area / area) as f32;
-            out[..nc].iter_mut().for_each(|o| *o *= k);
-            return m.area / area;
-        }
-        let mb = mb.min(1.0);
-        let s = mu_c / h_c;
-        // Quadratic in mu through 0, mb/2, mb, where mb spans the pixel.
-        let (h1, h2) = (m.h1 * s / mb / area, m.h2 * s * s / (mb * mb) / area);
-        let a0 = m.area / area;
-        // Basis integrals of 1 - 3x + 2x^2, 4x - 4x^2, 2x^2 - x with x = mu/mb.
-        let w = [a0 - 3.0 * h1 + 2.0 * h2, 4.0 * (h1 - h2), 2.0 * h2 - h1];
-        for (k, w) in w.iter().enumerate() {
-            let mu = 0.5 * k as f64 * mb;
-            self.eval((1.0 - mu).sqrt(), az, tmp);
-            for c in 0..nc {
-                out[c] += *w as f32 * tmp[c];
+        let az = if az < 0.0 { az + 2.0 * PI } else { az } as f32;
+        let mut take = |mu: f64, w: f64| {
+            for (o, v) in out.iter_mut().zip(self.eval_blocks::<NB, NS>((1.0 - mu).sqrt() as f32, az)) {
+                axpy(o, &v, w as f32);
             }
+        };
+        let a0 = m.area / area;
+        if !(h_c > 1e-5) {
+            // A sliver of vanishing width: grazing emission. Tested first, so
+            // that no 0/0 arises.
+            take(0.0, a0);
+            return out;
         }
-        a0
+        // mu = S h with S constant over the cell: mean and variance of mu in
+        // closed form. Two nodes with the same mean and variance integrate
+        // every quadratic in mu exactly.
+        let s = mu_c / h_c;
+        let mean = m.h1 / m.area * s;
+        let sd = (m.h2 / m.area * s * s - mean * mean).max(0.0).sqrt();
+        take((mean - sd).clamp(0.0, 1.0), 0.5 * a0);
+        take((mean + sd).clamp(0.0, 1.0), 0.5 * a0);
+        out
     }
 }
 

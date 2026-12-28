@@ -66,8 +66,6 @@ pub struct CameraSpec {
     pub hfov_deg: f64,
     pub projection: Projection,
     pub pointing: PointingSpec,
-    /// Standard deviation of the core PSF, pixels.
-    pub psf_sigma_px: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -126,7 +124,7 @@ impl Shot {
     }
     pub fn camera(&self) -> Camera {
         let c = &self.camera;
-        Camera { psf_sigma_px: c.psf_sigma_px, ..Camera::with_hfov(c.width, c.height, c.hfov_deg.to_radians(), c.projection, Pointing::Track) }
+        Camera::with_hfov(c.width, c.height, c.hfov_deg.to_radians(), c.projection, Pointing::Track)
     }
     /// The worldline between the two radii at which the star's limb is
     /// `end_radius_px` wide, and the clock over it.

@@ -175,29 +175,32 @@ fn limb_moments_are_additive_at_pixel_scale() {
 
 #[test]
 fn psf_has_unit_sum_and_the_right_moments() {
-    for sigma in [0.3, 0.5, 0.8] {
-        let p = Psf::new(sigma);
-        let (mut e0, mut e1) = (0f64, 0f64);
-        for ph in 0..=PHASES {
-            let r = &p.table[ph];
-            let s: f64 = r.iter().map(|v| *v as f64).sum();
-            let m: f64 = r.iter().enumerate().map(|(i, v)| (i as f64 + 0.5) * *v as f64).sum();
-            e0 = e0.max((s - 1.0).abs());
-            e1 = e1.max((m - (2.5 + ph as f64 / PHASES as f64)).abs());
+    // M4 is four boxes convolved: mean 0, variance 4/12.
+    let mut worst = [0f64; 4];
+    for i in 0..=20_000 {
+        let x = 37.0 + i as f64 / 20_000.0;
+        let ((j, w), (k, v)) = (weights(x as f32), weights_f64(x));
+        let m = |p: i32| w.iter().enumerate().map(|(t, w)| ((j + t as i32) as f64 + 0.5 - x).powi(p) * *w as f64).sum::<f64>();
+        worst[0] = worst[0].max((m(0) - 1.0).abs());
+        worst[1] = worst[1].max(m(1).abs());
+        worst[2] = worst[2].max((m(2) - SIGMA_PX * SIGMA_PX).abs());
+        assert!(j == k && w.iter().all(|w| *w >= 0.0));
+        for t in 0..4 {
+            worst[3] = worst[3].max((w[t] as f64 - v[t]).abs());
         }
-        println!("sigma {sigma}: |sum - 1| {e0:.1e} (tol 2e-7), centroid error {e1:.1e} px, truncated tail {:.1e}", p.truncated);
-        // A pixel-integrated Gaussian has a centroid ripple e^{-2 pi^2 sigma^2}/pi,
-        // the first alias of the pixel grid; the wide one is cut at 2.5 px.
-        let ripple = (-2.0 * PI * PI * sigma * sigma).exp() / PI;
-        println!("    aliasing bound e^(-2 pi^2 sigma^2)/pi = {ripple:.1e} px");
-        assert!(e0 < 2e-7 && e1 < 1.05 * ripple + if sigma > 0.6 { 5e-3 } else { 1e-5 });
-        let k: f64 = p.kernel.iter().map(|k| *k as f64).sum();
-        assert!((k - 1.0).abs() < 3e-8, "kernel sum - 1 = {:e}", k - 1.0);
-        assert_eq!(p.kernel[0], p.kernel[6]);
     }
-    let x = 17.23f32;
-    let (i, ph) = Psf::locate(x);
-    row("locate", x as f64, i as f64 + 2.5 + ph as f64 / PHASES as f64, 0.5 / PHASES as f64 + 1e-6);
+    println!("cubic B-spline, worst over 20001 phases: |sum - 1| {:.1e}, |centroid| {:.1e} px, |variance - 1/3| {:.1e} px^2, f32 - f64 {:.1e} (tol 2e-7, 3e-6, 3e-6, 3e-6)", worst[0], worst[1], worst[2], worst[3]);
+    assert!(worst[0] < 2e-7 && worst[1..].iter().all(|w| *w < 3e-6));
+    // Weights for half-cell means: together with the cell's own width they have
+    // the moments of M4, and every cell is shared out completely.
+    let c = |i: usize| -1.25 + 0.5 * i as f64;
+    let m = |p: i32| HALF_CELLS.iter().enumerate().map(|(i, w)| w * c(i).powi(p)).sum::<f64>();
+    row("half cells: sum", 1.0, m(0), 1e-15);
+    row("half cells: variance", 1.0 / 3.0, m(2) + 0.25 / 12.0, 1e-15);
+    row("half cells: share of an even cell", 0.5, HALF_CELLS[0] + HALF_CELLS[2] + HALF_CELLS[4], 1e-15);
+    let s: f64 = SAMPLED.iter().map(|v| *v as f64).sum();
+    row("samples: sum", 1.0, s, 1e-7);
+    row("samples: variance", 1.0 / 3.0, (SAMPLED[0] + SAMPLED[2]) as f64, 1e-7);
 }
 
 #[test]
