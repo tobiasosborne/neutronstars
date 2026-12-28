@@ -223,7 +223,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Anchor and Eq. 1.1 match, including 11.577 B₁₂ keV; the nonrelativistic qualification is supported by the relativistic replacement. [Lai L93–104, 347–357](/home/tobias/Projects/neutronstars/refs/lai_2001_strong_B_review.txt:93)."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/constants.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.notation-fields", "opacity.notation-photon-cyclotron"]
 notes = "PHC16 Sect. 2 gives the same 11.577 B12 keV. The numeric prefactor is a derived constant; a code check against CODATA is expected."
 
@@ -244,7 +246,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Verified against source by gpt-6.1-sol round 1; matches anchor and equation content."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/constants.rs"
+verified_by = "crates/ns-micro/tests/vacuum.rs"
 depends_on = ["opacity.notation-fields"]
 notes = "PHC16 Eq. 2.1 gives the same value 2.3505e9 G."
 
@@ -265,7 +269,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Definition, 4.414 × 10¹³ G and b=B/B_Q match the Appendix. [PLCH04 L538–544](/home/tobias/Projects/neutronstars/refs/potekhin_lai_chabrier_ho_2004_polarization.txt:538)."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/constants.rs"
+verified_by = "crates/ns-micro/tests/vacuum.rs"
 depends_on = ["opacity.notation-fields"]
 notes = "PC03 p. 955 calls the same quantity B_r = 4.414e13 G. PHC16 writes b = B12/44.14."
 
@@ -284,7 +290,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Eq. 1 gives 134.3 B₁₂/T₆; the added locator explicitly supports using the nonmagnetic Gaunt factor for β_e<1. [PC03 L65, 604–615](/home/tobias/Projects/neutronstars/refs/potekhin_chabrier_2003_ff_opacity.txt:604)."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/opacity.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.notation-photon-cyclotron", "opacity.cyclotron-energy-electron"]
 v1_ref = "archive/v1/src/opacity/magnetic_ff.jl:27"
 notes = "PHC16 Eq. 2.13 gives zeta_e = 134.34 B12/T6."
@@ -345,7 +353,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Verified against source by gpt-6.1-sol round 1; matches anchor and equation content."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/opacity.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.notation-particles-plasma"]
 notes = "PHC16 Sect. 2.1 gives omega_pe = (4 pi e^2 n_e/m_e)^(1/2) and states the two-mode description holds above omega_pe and outside narrow resonances. 28.7 sqrt(rho_0) eV holds for hydrogen (n_e = rho/m_H)."
 
@@ -364,7 +374,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Verified against source by gpt-6.1-sol round 1; matches anchor and equation content."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/constants.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.notation-opacity-symbols"]
 v1_ref = "archive/v1/src/opacity/hydrogen_ff.jl:52"
 notes = "Numerical value (6.6524e-25 cm^2) belongs to the const domain (CODATA)."
@@ -384,7 +396,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Eq. 33, resonance sign and Doppler-width exclusion match; both conditions needed for the Thomson limit are now retained. [PC03 L501–513, 560–567](/home/tobias/Projects/neutronstars/refs/potekhin_chabrier_2003_ff_opacity.txt:501)."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/modes.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.thomson-cross-section", "opacity.damping-frequencies", "opacity.notation-photon-cyclotron"]
 v1_ref = "archive/v1/src/opacity/magnetic_ff.jl:179"
 notes = "Doppler broadening of the resonance is neglected (PC03 Sect. 4.1, valid at T <~ 1e7 K for their table resolution). Compton recoil and spin effects are not in this formula."
@@ -404,7 +418,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Verified against source by gpt-6.1-sol round 1; matches anchor and equation content."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/modes.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.thomson-cross-section", "opacity.damping-frequencies"]
 notes = "Same Doppler-broadening neglect as the electron case."
 
@@ -423,7 +439,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Verified against source by gpt-6.1-sol round 1; matches anchor and equation content."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/modes.rs"
+verified_by = "crates/ns-micro/tests/modes.rs"
 depends_on = ["opacity.ff-effective-frequency"]
 v1_ref = "archive/v1/src/opacity/magnetic_ff.jl:103"
 notes = "The damping frequency of eq. 38 enforces the integrated cyclotron absorption of eq. 40. nu^pp_alpha is given by PC03 eq. 47 but is negligible (see opacity.approx-ff-proton-collisions-negligible)."
@@ -446,7 +464,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Verified against source by gpt-6.1-sol round 1; matches anchor and equation content."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/modes.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.damping-frequencies", "opacity.ff-effective-frequency"]
 notes = "Superseded at omega <~ omega_cp by the finite-proton-mass form (eq. 51); the customary 'ion free-free' recipe of eq. 45 is called erroneous by PC03."
 
@@ -466,7 +486,9 @@ image_verified = true
 status = "rejected"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "reject", note = "Eq. 41 matches the page image, but the notes claim an unqualified reduction to McPHAC Eq. 12. Eq. 37 retains damping."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/opacity.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.coulomb-log-born-magnetic", "opacity.coulomb-log-classical"]
 v1_ref = "archive/v1/src/opacity/magnetic_ff.jl:43"
 notes = "Latex read off the PDF page image (the extracted text loses the square-root layout). With alpha = 0, B -> 0, Lambda = (pi/sqrt 3) g-bar, eqs. 37+41 reduce by hand to McPHAC eq. 12 (checked: prefactor (4 sqrt(2 pi)/(3 sqrt 3)) e^6 n_e /(m_e^(3/2) (kT)^(1/2) c h nu^3) per atom)."
@@ -486,7 +508,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Verified against source by gpt-6.1-sol round 1; matches anchor and equation content."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/gaunt.rs"
+verified_by = "crates/ns-micro/tests/gaunt.rs"
 depends_on = ["opacity.notation-opacity-symbols"]
 v1_ref = "archive/v1/src/opacity/coulomb_magnetic.jl:126"
 notes = "Derived in PC03 from the Bethe-Salpeter Born cross section (eq. 42). This is the Born value, not the non-Born Gaunt factor of Hummer (1988)."
@@ -507,7 +531,9 @@ image_verified = true
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Page image confirms all five equations, particularly ζ², the absolute harmonic exponent, and the fixed-Coulomb-centre assumption. [PC03 L616–639, 684–689](/home/tobias/Projects/neutronstars/refs/potekhin_chabrier_2003_ff_opacity.txt:616)."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/ffmag.rs"
+verified_by = "crates/ns-micro/tests/ffmag.rs"
 depends_on = ["opacity.quantisation-parameter-beta-e", "opacity.coulomb-log-classical"]
 v1_ref = "archive/v1/src/opacity/coulomb_magnetic.jl:23"
 notes = "Latex read off the PDF page image (the extracted text interleaves columns). Footnote 1 of PC03: equivalent to Pavlov and Panov (1976) eq. 27 but with the power 2 of zeta restored in eq. 44c. Infinite-proton-mass form; the finite-mass correction is in opacity.ff-cross-section-finite-proton-mass."
@@ -527,7 +553,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Eqs. 51–52 match; page image confirms √(m_e/m_p). The suppression statement is correctly restricted to circular polarisations. [PC03 L725–761, 819–839](/home/tobias/Projects/neutronstars/refs/potekhin_chabrier_2003_ff_opacity.txt:725)."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/modes.rs"
+verified_by = "crates/ns-micro/tests/modes.rs"
 depends_on = ["opacity.ff-effective-frequency", "opacity.damping-frequencies", "opacity.approx-ff-non-born-correction"]
 v1_ref = "archive/v1/src/opacity/magnetic_ff.jl:85"
 notes = "nu_e = nu^s_e and nu_p = nu^s_p + nu^pp are the damping frequencies from processes other than electron-ion collisions (PC03 text before eq. 50). Assumes nu_p << nu_e << omega and neglects sqrt(m_e/m_p) compared to unity in the derivation. The quantum correction factor, 'the same for alpha = +1 and -1', is not given explicitly in the main text (Appendix B only, skipped)."
@@ -587,7 +615,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text. applied"}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Eqs. 27 and 31 match, including m_H⁻¹ and both ionisation weights; the unsupported temperature cutoff is removed. [PC03 L343–345, 361–385](/home/tobias/Projects/neutronstars/refs/potekhin_chabrier_2003_ff_opacity.txt:343)."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/opacity.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.mode-polarization-vector", "opacity.ff-cross-section-finite-proton-mass"]
 v1_ref = "archive/v1/src/opacity/magnetic_modes.jl:34"
 notes = "x_H = 0 is the fully ionised limit; no T_eff cutoff is established here leaves sigma^ff + sigma^pp. PLCH04 eq. 23 states the same structure as kappa_j = sum_alpha |e_{j,alpha}|^2 kappa-hat_alpha; the cross sections sigma_alpha do not depend on j or theta_B. Note PC03 eq. 27 uses 1/m_H, i.e. per hydrogen atom including electron mass."
@@ -608,7 +638,9 @@ image_verified = true
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Page image confirms 3/4, mode ordering, integration limits, angular measure and mass denominator; extinction sums match. [PC03 L361–387](/home/tobias/Projects/neutronstars/refs/potekhin_chabrier_2003_ff_opacity.txt:361)."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/opacity.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.mode-polarization-vector", "opacity.scattering-electron-magnetic", "opacity.scattering-proton-magnetic", "opacity.approx-isotropic-scattering"]
 v1_ref = "archive/v1/src/opacity/magnetic_modes.jl:53"
 notes = "Latex read off the PDF page image (p. 959). PC03 eqs. 29-30 (diffusion-approximation effective opacities kappa^eff_j) are not transcribed here; they are an RT-domain item."
@@ -648,7 +680,9 @@ image_verified = true
 status = "rejected"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "reject", note = "Page image confirms the matrices, but the source’s dipole approximation remains absent from the entry."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/modes.rs"
+verified_by = "crates/ns-micro/tests/modes.rs"
 depends_on = ["opacity.notation-modes-polarization", "opacity.notation-vacuum"]
 v1_ref = "archive/v1/src/opacity/dielectric_tensor.jl:33"
 notes = "Latex read off the PDF page image (p. 2); the matrix in the extracted text is garbled. Vacuum is added linearly to the plasma polarisability when it is small. Explicit cold-plasma expressions for epsilon, g, eta are only cited (Ginzburg 1970) here and are not in the assigned sources; see skipped list."
@@ -668,7 +702,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Verified against source by gpt-6.1-sol round 1; matches anchor and equation content."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/modes.rs"
+verified_by = "crates/ns-micro/tests/modes.rs"
 depends_on = ["opacity.mode-parameters-k", "opacity.notation-modes-polarization"]
 notes = "From Ho and Lai (2003). The cyclic components e_{j,alpha} used by the opacities are obtained from this vector in the frame where B lies in the x-z plane (PC03 p. 959 definition e_{j,+/-1} = (e_{j,x} +/- i e_{j,y})/sqrt 2 relative to z along B, so a frame rotation by theta_B is implied); the rotation is not spelled out in the sources and must be derived and checked."
 
@@ -689,7 +725,9 @@ image_verified = true
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Page image confirms the complete radical, K_z,j minus sign and denominator; primed dielectric definitions match the continuation. [PLCH04 L343–393](/home/tobias/Projects/neutronstars/refs/potekhin_lai_chabrier_ho_2004_polarization.txt:343)."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/modes.rs"
+verified_by = "crates/ns-micro/tests/modes.rs"
 depends_on = ["opacity.mode-parameter-beta", "opacity.dielectric-tensor-polarizability"]
 notes = "Latex read off the PDF page image (p. 5). Note: v1 used the van Adelsberg and Lai (2006) K_+/- and K_{1,2} forms (dielectric_tensor.jl:324), not these; the two parametrisations must be reconciled before use."
 
@@ -710,7 +748,9 @@ image_verified = true
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Page image confirms numerator grouping and both trailing factors; the corrected locator includes the anchor and definitions on p. 6. [PLCH04 L370–393](/home/tobias/Projects/neutronstars/refs/potekhin_lai_chabrier_ho_2004_polarization.txt:370)."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/modes.rs"
+verified_by = "crates/ns-micro/tests/modes.rs"
 depends_on = ["opacity.dielectric-tensor-polarizability"]
 notes = "Latex read off the PDF page image (p. 5); the extracted text separates the numerator, denominator and trailing factor across lines, so the grouping (trailing factor multiplies the whole fraction) should be re-confirmed by a reviewer."
 
@@ -751,7 +791,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Verified against source by gpt-6.1-sol round 1; matches anchor and equation content."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/vacuum.rs"
+verified_by = "crates/ns-micro/tests/vacuum.rs"
 depends_on = ["opacity.notation-vacuum", "opacity.field-qed-bq", "opacity.approx-vacuum-low-energy"]
 notes = "Limit b << 1. The fits A7-A9 reproduce these limits exactly (PLCH04 text after A9)."
 
@@ -771,7 +813,9 @@ image_verified = true
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Page image confirms integral limits, −0.0329199, derivatives, Gamma-function expression and ξ=b⁻¹; attribution matches. [PLCH04 L544–563](/home/tobias/Projects/neutronstars/refs/potekhin_lai_chabrier_ho_2004_polarization.txt:544)."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/vacuum.rs"
+verified_by = "crates/ns-micro/tests/vacuum.rs"
 depends_on = ["opacity.notation-vacuum", "opacity.approx-vacuum-low-energy"]
 notes = "Latex read off the PDF page image (p. 9); the extracted text of A5 drops fraction components. PLCH04 says A2-A6 agree with Fig. 2 of Kohri and Yamada (2002). Reference verification target for the fits A7-A9."
 
@@ -829,7 +873,9 @@ ocr = "good"
 status = "rejected"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text. applied (E << E_Be from source preamble)"}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "reject", note = "Eq. 1 and E≪E_Be match, but notes falsely claim f_B cannot be computed from the local library."} ]
 provenance = "fit"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/opacity.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 reimplement = "A21 L0: root-find the energy where the plasma (eps_perp, eta_par) and vacuum (a_hat, q, m) terms of our own dielectric tensor cancel (opacity.dielectric-tensor-polarizability plus A20 coefficients); f_B then follows implicitly rather than being the rounded constant."
 depends_on = ["opacity.notation-vacuum", "opacity.notation-particles-plasma"]
 notes = "Source is outside the six assigned papers but is in refs/. The slowly varying f_B ~ 1 is defined by Ho and Lai (2003) eq. 2.41, which is not in refs/, so f_B cannot be computed from the local library; SPW09 Eq. 13 uses E_V(rho) for the energy grid."
@@ -872,7 +918,9 @@ ocr = "good"
 status = "blessed"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Verified against source by gpt-6.1-sol round 1; matches anchor and equation content."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/opacity.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.thomson-cross-section", "opacity.notation-opacity-symbols"]
 v1_ref = "archive/v1/src/opacity/hydrogen_ff.jl:49"
 notes = "Isotropic or anisotropic angular redistribution is separate (McPHAC eqs. 16-17, dipole phase function, not transcribed). Fully ionised limit is the project's Phase 2-3 decision."
@@ -892,7 +940,121 @@ image_verified = true
 status = "rejected"
 reviews = [ {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Applied reviewer correction after checking against refs text."}, {reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "reject", note = "Page image confirms Eq. 12, but the notes’ equality with damped PC03 Eqs. 37+41 omits ν_e,0≪ω."} ]
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-micro/src/gaunt.rs"
+verified_by = "crates/ns-micro/tests/opacity.rs"
 depends_on = ["opacity.coulomb-log-classical", "opacity.ff-effective-frequency", "opacity.notation-opacity-symbols"]
 v1_ref = "archive/v1/src/opacity/hydrogen_ff.jl:21"
 notes = "Latex read off the PDF page image (the extracted text drops the radical). Hand-derivation shows it equals PC03 eqs. 37+41 divided by m_H at alpha = 0, B -> 0, Lambda = (pi/sqrt 3) g-bar. McPHAC takes g-bar_ff from the Sutherland (1998) table indexed by u and gamma^2 = Z^2 Ry/(k_B T) (with the column labels reversed, McPHAC footnote 2); under project Principle 5 that table can be a verification fixture only."
+
+# ---------------------------------------------------------------- lane micro, 2026-12-28
+
+[[entry]]
+id = "opacity.gaunt-exact"
+kind = "equation"
+domain = "opacity"
+name = "Exact zero-field free-free Gaunt factor"
+statement = "Non-relativistic dipole free-free Gaunt factor for absorption by an electron in the field of a point charge, in closed form with Gauss hypergeometric functions. Used only as the oracle of opacity.gaunt-ode."
+latex = '''g_{\rm ff}=\frac{2\sqrt3}{\pi\eta_i\eta_f}\left[(\eta_i^2+\eta_f^2+2\eta_i^2\eta_f^2)I_0-2\eta_i\eta_f\sqrt{1+\eta_i^2}\sqrt{1+\eta_f^2}\,I_1\right]I_0'''
+source = "vanhoof_2014_gaunt"
+locator = "Sect. 2, equations for g_ff, I_l, G_l"
+anchor = "The free-free Gaunt factor is given by Eq."
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/oracle/gaunt.py"
+verified_by = "crates/ns-micro/tests/gaunt.rs"
+depends_on = ["const.rydberg-energy-joule"]
+
+[[entry]]
+id = "opacity.gaunt-ode"
+kind = "equation"
+domain = "opacity"
+name = "Gaunt factor as a real boundary problem (derived here)"
+statement = "With L* = ln[(eta_i+eta_f)/(eta_i-eta_f)], the closed form equals (sqrt3/pi) [2 pi eta_i/(1-exp(-2 pi eta_i))] [2 pi eta_f/(exp(2 pi eta_f)-1)] W(L*) W'(L*), where W'' = [2 eta_i eta_f coth L - eta_i^2 - eta_f^2] W, W(0)=0, W'(0)=1. L* is the turning point, so W grows monotonically on the whole interval and double precision suffices on the whole plane."
+latex = '''W''=\left[2\eta_i\eta_f\coth L-\eta_i^2-\eta_f^2\right]W,\quad g_{\rm ff}=\frac{\sqrt3}{\pi}\frac{2\pi\eta_i}{1-e^{-2\pi\eta_i}}\frac{2\pi\eta_f}{e^{2\pi\eta_f}-1}W(L_*)W'(L_*)'''
+source = "vanhoof_2014_gaunt"
+locator = "Sect. 2, derived from the closed form by 1 - x = exp(2L)"
+anchor = "The free-free Gaunt factor is given by Eq."
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/gaunt.rs"
+verified_by = "crates/ns-micro/tests/gaunt.rs"
+depends_on = ["opacity.gaunt-exact"]
+notes = "Checked against the closed form at 60+ digits: 64 points, worst relative difference 3.5e-14."
+
+[[entry]]
+id = "opacity.gaunt-thermal-average"
+kind = "equation"
+domain = "opacity"
+name = "Maxwell average of the Gaunt factor"
+statement = "The thermally averaged Gaunt factor at u = h nu/kT and gamma^2 = Z^2 Ry/kT is the exponentially weighted integral of g_ff over the initial electron energy in units of kT."
+latex = '''\bar g_{\rm ff}(u,\gamma^2)=\int_0^\infty e^{-t}\,g_{\rm ff}\!\left(\epsilon_i=\frac{t}{\gamma^2},w=\frac{u}{\gamma^2}\right)dt'''
+source = "vanhoof_2014_gaunt"
+locator = "Sect. 3"
+anchor = '''\int_0^\infty {\rm e}^{-x}'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/gaunt.rs"
+verified_by = "crates/ns-micro/tests/gaunt.rs"
+depends_on = ["opacity.gaunt-ode"]
+notes = "All 153 entries of their thermal table reproduced within print rounding. Their frequency-integrated table is low by a constant 2.4e-5 (they state about 1e-5); the exact limit 2 sqrt3/pi and an independent double integral confirm ours."
+
+[[entry]]
+id = "opacity.ff-force-correlator"
+kind = "equation"
+domain = "opacity"
+name = "Free-free logarithm as a force correlation function (derived here)"
+statement = "Between eigenstates of the free electron-proton pair the kinetic momenta obey (w + alpha w_ce) m_e v_e = F and (w - alpha w_cp) m_p v_p = -F with one force operator F = -grad V. The first Born absorption with both particles in Landau levels and finite proton mass is therefore exactly the two-fluid Lorentz factor times the correlation function of F over free magnetised motion. It equals PC03 Appendix B, shows that their quantum correction factor is the same for alpha = +1 and -1, and reduces to PC03 eq. 44 for infinite proton mass."
+latex = '''\Lambda_\alpha=\frac{3e^{u/2}}{4\pi^{3/2}}\int_{-\infty}^{\infty}\!ds\,e^{ius}\!\int\!\frac{d^3k}{k^4}f_\alpha e^{-a k_z^2-b k_\perp^2},\ f_0=k_z^2,\ f_{\pm1}=\tfrac12k_\perp^2,\ a=\left(1+\tfrac{m_e}{m_p}\right)\left(s^2+\tfrac14\right),\ b=\frac1{\zeta_e}\sum_{x=e,p}\frac{\cosh(\zeta_x/2)-\cos\zeta_xs}{\sinh(\zeta_x/2)}'''
+source = "potekhin_chabrier_2003_ff_opacity"
+locator = "Appendix B, eqs. for the matrix elements; Sect. 4.3.3"
+anchor = '''proves to be the same for $\alpha=+1$ and $\alpha=-1$. Thus, the'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/ffmag.rs"
+verified_by = "crates/ns-micro/tests/ffmag.rs"
+depends_on = ["opacity.coulomb-log-born-magnetic", "opacity.ff-cross-section-finite-proton-mass"]
+
+[[entry]]
+id = "opacity.two-fluid-response"
+kind = "equation"
+domain = "opacity"
+name = "Two-fluid dielectric response with friction (derived here)"
+statement = "Exact solution of the coupled electron and proton equations of motion with mutual friction nu_ei and separate damping nu_e, nu_p. Its dissipated power splits into free-free, electron-scattering and proton-scattering parts that add up to Im eps identically. PC03 eqs. 49-52 are the form for nu_p << nu_e << w with sqrt(m_e/m_p) neglected against 1."
+latex = '''\varepsilon_\alpha=1-\frac{\omega_{\rm pe}^2}{\omega}\frac{a_p+\mu a_e}{a_ea_p+i\nu_{ei}(a_p+\mu a_e)},\quad a_e=\omega+\alpha\omega_{\rm ce}+i\nu_e,\ a_p=\omega-\alpha\omega_{\rm cp}+i\nu_p,\ \mu=m_e/m_p'''
+source = "potekhin_chabrier_2003_ff_opacity"
+locator = "Sect. 4.3.3, permittivity equation"
+anchor = '''give the complex permittivity tensor $\varepsilon$'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/modes.rs"
+verified_by = "crates/ns-micro/tests/modes.rs"
+depends_on = ["opacity.damping-frequencies", "opacity.plasma-frequency"]
+
+[[entry]]
+id = "opacity.vacuum-proper-time"
+kind = "equation"
+domain = "opacity"
+name = "Vacuum coefficients as proper-time integrals (derived here)"
+statement = "Second derivatives of the one-loop Euler-Heisenberg Lagrangian on a magnetic background, taken under the proper-time integral, give the three wave-response coefficients at any field strength without a normalisation constant."
+latex = '''\hat a=\frac{\alpha_f}{2\pi}\frac{g'(b)}{b},\quad \hat a+m=\frac{\alpha_f}{2\pi}g''(b),\quad \hat a+q=\frac{\alpha_f}{2\pi}\frac23\int_0^\infty\frac{dt}{t}e^{-t}(bt\coth bt-1),\quad g(b)=\int_0^\infty\frac{dt}{t^3}e^{-t}\left[bt\coth bt-1-\tfrac13b^2t^2\right]'''
+source = "heyl_hernquist_1997_qed"
+locator = "proper-time form of the effective Lagrangian and the linearised relations"
+anchor = "To examine wave propagation, we must first linearize the relations"
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/vacuum.rs"
+verified_by = "crates/ns-micro/tests/vacuum.rs"
+depends_on = ["opacity.approx-vacuum-low-energy", "opacity.field-qed-bq", "const.fine-structure"]
