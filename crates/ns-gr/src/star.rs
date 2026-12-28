@@ -29,6 +29,13 @@ impl Star {
         self.omega = omega;
         self
     }
+    /// Unit spin axis in W.
+    pub fn axis(&self) -> V3 {
+        self.axis
+    }
+    pub fn omega(&self) -> f64 {
+        self.omega
+    }
     pub fn r_g(&self) -> f64 {
         self.rg
     }

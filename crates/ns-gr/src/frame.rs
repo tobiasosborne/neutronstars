@@ -111,6 +111,12 @@ pub struct Frame {
     pub(crate) star_map: LogMap<3>,
     pub(crate) sky_map: LogMap<2>,
     pub(crate) c: Consts,
+    /// azimuth swept by the sight line along the limb
+    pub(crate) phi_limb: f64,
+    /// `1 + cos xi` at the limb
+    pub(crate) y_span: f64,
+    /// angle of the limb from the outward radial
+    pub(crate) a_limb: f64,
     avx: bool,
 }
 
@@ -246,7 +252,9 @@ impl Frame {
         let avx = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
         #[cfg(not(target_arch = "x86_64"))]
         let avx = false;
-        Frame { cam: *cam, star: *star, ends, par, star_map, sky_map, c, avx }
+        let cos_limb = par.delta2.sqrt();
+        let phi_limb = exact::sweep(vc, kappa, cos_limb);
+        Frame { cam: *cam, star: *star, ends, par, star_map, sky_map, c, phi_limb, y_span: 1.0 + cos_limb, a_limb: kappa.atan2(-cos_limb), avx }
     }
 
     /// Force the portable kernel (tests).
@@ -294,6 +302,19 @@ impl Frame {
         self.dispatch(&src, xs.len(), out);
     }
 
+    /// Trace unit sight directions in camera axes (at most RUN).
+    pub fn trace_sights(&self, n: &[V3], out: &mut Run) {
+        assert!(n.len() <= RUN, "{} sight directions, RUN = {RUN}", n.len());
+        let mut src = SightSource([[0.0; RUN]; 3]);
+        for (i, v) in n.iter().enumerate() {
+            assert!((norm(*v) - 1.0).abs() < 1e-12, "sight direction {v:?} is not a unit vector");
+            for k in 0..3 {
+                src.0[k][i] = v[k];
+            }
+        }
+        self.dispatch(&src, n.len(), out);
+    }
+
     #[inline(always)]
     fn dispatch<S: Source>(&self, src: &S, len: usize, out: &mut Run) {
         #[cfg(target_arch = "x86_64")]
@@ -339,17 +360,10 @@ impl Frame {
             let mut k2 = [zero; 2];
             let mut star = [zero; 2];
             for h in 0..2 {
-                let (x, yy) = src.at::<V>(at + 4 * h);
-                let q = x.fma(x, yy.mul(yy));
-                let (nx, ny, nf, nl) = if EQUI {
-                    let (co, si) = cos_sinc_sqrt(q);
-                    (x.mul(si), yy.mul(si), co, one)
-                } else {
-                    (x, yy, one, q.add(one).sqrt())
-                };
+                let [nx, ny, nf, nl] = src.sight::<V, EQUI>(at + 4 * h);
                 let form = |m: &[f64; 4]| {
                     let a = nx.fma(s(m[0]), ny.mul(s(m[1])));
-                    let a = if EQUI { nf.fma(s(m[2]), a) } else { a.add(s(m[2])) };
+                    let a = nf.fma(s(m[2]), a);
                     nl.fma(s(m[3]), a)
                 };
                 kin[h] = form(&c.k[0]);
@@ -520,8 +534,21 @@ impl Frame {
     }
 }
 
+/// Sight vectors `(right, up, forward, length)` of four pixels, any length.
 trait Source {
-    fn at<V: Vector>(&self, i: usize) -> (V, V);
+    fn sight<V: Vector, const EQUI: bool>(&self, i: usize) -> [V; 4];
+}
+/// Image-plane position in focal lengths to sight vector.
+#[inline(always)]
+fn project<V: Vector, const EQUI: bool>(x: V, y: V) -> [V; 4] {
+    let one = V::splat(1.0);
+    let q = x.fma(x, y.mul(y));
+    if EQUI {
+        let (co, si) = cos_sinc_sqrt(q);
+        [x.mul(si), y.mul(si), co, one]
+    } else {
+        [x, y, one, q.add(one).sqrt()]
+    }
 }
 struct RowSource {
     x0: f64,
@@ -530,10 +557,14 @@ struct RowSource {
 }
 impl Source for RowSource {
     #[inline(always)]
-    fn at<V: Vector>(&self, i: usize) -> (V, V) {
+    fn sight<V: Vector, const EQUI: bool>(&self, i: usize) -> [V; 4] {
         let i = V::splat(i as f64).add(V::load(&[0.0, 1.0, 2.0, 3.0]));
-        (i.fma(V::splat(self.dx), V::splat(self.x0)), V::splat(self.y))
+        project::<V, EQUI>(i.fma(V::splat(self.dx), V::splat(self.x0)), V::splat(self.y))
     }
+}
+#[inline(always)]
+fn get<V: Vector>(a: &[f64; RUN], i: usize) -> V {
+    V::load(a[i..i + 4].try_into().unwrap())
 }
 struct PointSource {
     x: [f64; RUN],
@@ -541,9 +572,15 @@ struct PointSource {
 }
 impl Source for PointSource {
     #[inline(always)]
-    fn at<V: Vector>(&self, i: usize) -> (V, V) {
-        let g = |a: &[f64; RUN]| V::load(a[i..i + 4].try_into().unwrap());
-        (g(&self.x), g(&self.y))
+    fn sight<V: Vector, const EQUI: bool>(&self, i: usize) -> [V; 4] {
+        project::<V, EQUI>(get(&self.x, i), get(&self.y, i))
+    }
+}
+struct SightSource([[f64; RUN]; 3]);
+impl Source for SightSource {
+    #[inline(always)]
+    fn sight<V: Vector, const EQUI: bool>(&self, i: usize) -> [V; 4] {
+        [get(&self.0[0], i), get(&self.0[1], i), get(&self.0[2], i), V::splat(1.0)]
     }
 }
 

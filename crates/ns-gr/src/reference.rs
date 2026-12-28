@@ -38,9 +38,73 @@ fn boosted(u: P4, n: V3) -> P4 {
     P4(un, add(n, scale(u.1, un / (1.0 + u.0))))
 }
 
+/// Photon at the surface as the co-rotating emitter sees it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Emission {
+    pub n_body: V3,
+    pub k_body: V3,
+    pub cos_em: f64,
+    /// photon energy in the co-rotating frame, in units of the energy at infinity
+    pub energy: f64,
+    /// `e_perp` in static gauge on (orbit-plane normal, normal x direction)
+    pub frame: [f64; 2],
+}
+
+/// `n`: position on the sphere; `tau`: tangent of the ray there, toward the
+/// observer; `lhat = n x tau`; `(sa, ca)` of the static emission angle.
+pub(crate) fn emission(star: &Star, n: V3, tau: V3, lhat: V3, sa: f64, ca: f64, t_em: f64) -> Emission {
+    // static tetrad at the surface: energy and direction of the photon
+    let e_r = star.one_plus_z();
+    let q = P4(e_r, combine(e_r * ca, n, e_r * sa, tau, 0.0, n));
+    // surface element: rigid rotation, u = gamma (e_t + beta phi_hat)
+    let axis = star.axis;
+    let beta = star.omega * star.radius / C_CGS * star.one_plus_z();
+    let bv = scale(cross(axis, n), beta);
+    let gs = 1.0 / (1.0 - dot(bv, bv)).sqrt();
+    let us = P4(gs, scale(bv, gs));
+    let e_em = -q.dot(us);
+    // co-rotating triad: the static one carried by the pure boost
+    let k_em = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|ax| q.dot(boosted(us, ax)) / e_em);
+
+    // body axes at the emission time
+    let phase = star.omega * t_em;
+    let m2 = cross(axis, star.meridian);
+    let bx = combine(phase.cos(), star.meridian, phase.sin(), m2, 0.0, axis);
+    let by = combine(-phase.sin(), star.meridian, phase.cos(), m2, 0.0, axis);
+    let to_body = |v: V3| [dot(v, bx), dot(v, by), dot(v, axis)];
+
+    // polarisation: e_perp in the co-rotating frame, along n x k'
+    let ep = cross(n, k_em);
+    let l = norm(ep);
+    // radial emission has no plane of incidence: use the orbit plane
+    let ep = if l > 0.0 { scale(ep, 1.0 / l) } else { cross(n, tau) };
+    let f = boosted(us, ep);
+    let f0 = f.axpy(-f.0 / q.0, q); // static gauge: no time component
+    let dir_s = scale(q.1, 1.0 / q.0);
+    Emission {
+        n_body: to_body(n),
+        k_body: to_body(k_em),
+        cos_em: dot(k_em, n),
+        energy: e_em,
+        frame: [dot(f0.1, lhat), dot(f0.1, cross(lhat, dir_s))],
+    }
+}
+impl Emission {
+    pub fn colat(&self) -> f64 {
+        self.n_body[0].hypot(self.n_body[1]).atan2(self.n_body[2])
+    }
+    pub fn lon(&self) -> f64 {
+        self.n_body[1].atan2(self.n_body[0])
+    }
+}
+
 pub fn trace(star: &Star, cam: &Camera, x: f64, y: f64) -> Pixel {
+    trace_sight(star, cam, cam.sight(x, y))
+}
+
+/// The same for a unit sight direction in camera axes.
+pub fn trace_sight(star: &Star, cam: &Camera, n_cam: V3) -> Pixel {
     let ev = cam.event();
-    let n_cam = cam.sight(x, y);
     let u = P4(ev.gamma, scale(ev.velocity, ev.gamma));
     let legs = cam.legs.map(|l| boosted(u, l));
     // photon of unit camera energy moving along -n_cam
@@ -81,47 +145,15 @@ pub fn trace(star: &Star, cam: &Camera, x: f64, y: f64) -> Pixel {
     let (s, c) = psi.sin_cos();
     let n = combine(c.hi, r_hat, s.hi, t_hat, 0.0, r_hat);
     let delay = (exact::light_time_rg(&ends, sa, ca) * Dd::new(star.rg) / Dd::new(C_CGS)).hi;
-
-    // static tetrad at the surface: energy and direction of the photon
-    let e_r = e_inf / (Dd::new(1.0) - ends.vr).sqrt().hi;
     // tangent of the ray at n: from n toward the camera in the orbit plane
     let tau = combine(s.hi, r_hat, -c.hi, t_hat, 0.0, r_hat);
-    let q = P4(e_r, combine(e_r * ca.hi, n, e_r * sa.hi, tau, 0.0, n));
-
-    // surface element: rigid rotation, u = gamma (e_t + beta phi_hat)
-    let axis = star.axis;
-    let sin_phi_hat = cross(axis, n); // sin(theta) phi_hat
-    let beta = star.omega * star.radius / C_CGS / (1.0 - star.compactness()).sqrt();
-    let bv = scale(sin_phi_hat, beta);
-    let gs = 1.0 / (1.0 - dot(bv, bv)).sqrt();
-    let us = P4(gs, scale(bv, gs));
-    let e_em = -q.dot(us);
-    // co-rotating triad: the static one carried by the pure boost
-    let k_em = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|ax| q.dot(boosted(us, ax)) / e_em);
-
-    // body axes at the emission time
-    let phase = star.omega * (ev.t - delay);
-    let m2 = cross(axis, star.meridian);
-    let bx = combine(phase.cos(), star.meridian, phase.sin(), m2, 0.0, axis);
-    let by = combine(-phase.sin(), star.meridian, phase.cos(), m2, 0.0, axis);
-    let to_body = |v: V3| [dot(v, bx), dot(v, by), dot(v, axis)];
-    let nb = to_body(n);
-
-    // polarisation: e_perp in the co-rotating frame, along n x k'
-    let mut ep = cross(n, k_em);
-    let l = norm(ep);
-    // radial emission has no plane of incidence: use the orbit plane
-    ep = if l > 0.0 { scale(ep, 1.0 / l) } else { cross(n, tau) };
-    let f = boosted(us, ep);
-    // parallel transport: the orbit-plane normal and its companion in the plane
     let lhat = cross(r_hat, scale(t_hat, -1.0)); // r x p / |r x p|
-    let in_plane = |dir: V3| cross(lhat, dir);
-    // components of f on (lhat, in-plane) are gauge invariant
-    let dir_s = scale(q.1, 1.0 / q.0);
-    let f0 = f.axpy(-f.0 / q.0, q); // static gauge: no time component
-    let (a, b) = (dot(f0.1, lhat), dot(f0.1, in_plane(dir_s)));
+    let em = emission(star, n, tau, lhat, sa.hi, ca.hi, ev.t - delay);
+
+    // parallel transport: the components of e_perp on the orbit-plane normal
+    // and its companion in the plane are constant along the ray
     let dir_c = scale(p.1, 1.0 / p.0);
-    let fc = P4(0.0, combine(a, lhat, b, in_plane(dir_c), 0.0, r_hat));
+    let fc = P4(0.0, combine(em.frame[0], lhat, em.frame[1], cross(lhat, dir_c), 0.0, r_hat));
     // camera frame: remove the time component along p, project on the image axes
     let fc = fc.axpy(fc.dot(u) / p.dot(u) * -1.0, p);
     let v = legs.map(|l| fc.dot(l));
@@ -140,12 +172,12 @@ pub fn trace(star: &Star, cam: &Camera, x: f64, y: f64) -> Pixel {
 
     Pixel {
         star: true,
-        dir: nb,
-        g: 1.0 / e_em,
-        colat: nb[0].hypot(nb[1]).atan2(nb[2]),
-        lon: nb[1].atan2(nb[0]),
-        cos_em: dot(k_em, n),
-        k_body: to_body(k_em),
+        dir: em.n_body,
+        g: 1.0 / (em.energy * e_inf),
+        colat: em.colat(),
+        lon: em.lon(),
+        cos_em: em.cos_em,
+        k_body: em.k_body,
         delay,
         pol: [(px * px - py * py) / pn, 2.0 * px * py / pn],
     }

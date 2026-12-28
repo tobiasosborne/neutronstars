@@ -128,6 +128,21 @@ impl<const F: usize> LogMap<F> {
         (d[0], 1.0 / d[1], c)
     }
 
+    /// Values and derivatives with respect to `u` at one argument.
+    pub fn value_and_slope(&self, u: f64) -> [(f64, f64); F] {
+        assert!(u >= self.lo && u < self.hi, "argument {u} outside the map [{}, {}]", self.lo, self.hi);
+        let (mid, half, c) = self.piece(((u.to_bits() >> self.shift) as i64 - self.base) as usize);
+        let t = (u - mid) / half;
+        c.map(|c| {
+            let (mut p, mut d) = (0.0, 0.0);
+            for a in c.iter().rev() {
+                d = f64::mul_add(d, t, p);
+                p = f64::mul_add(p, t, *a);
+            }
+            (p, d / half)
+        })
+    }
+
     /// Evaluate at eight arguments, clamped to the map's interval by the caller.
     #[inline(always)]
     pub fn eval8<V: Vector>(&self, u: [V; 2]) -> [[V; 2]; F] {

@@ -1,8 +1,10 @@
 //! Exact Schwarzschild optics. See API.md and DERIVATION.md.
 pub mod bound;
 pub mod camera;
+pub mod disc;
 pub mod exact;
 pub mod frame;
+pub mod images;
 pub mod kernel;
 pub mod limb;
 pub mod maps;
