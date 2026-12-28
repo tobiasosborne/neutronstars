@@ -7,7 +7,15 @@ description = "The instrument between spectral radiance and a screen: colour, ex
 
 [dependencies]
 ns-core = { path = "../ns-core" }
+ns-phot = { path = "../ns-phot" }
 rayon = "1"
+png = "0.18"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+exr = { version = "1", default-features = false, features = ["rayon"] }
 
 [dev-dependencies]
 proptest = "1"
+
+[[bench]]
+name = "glare"
+harness = false

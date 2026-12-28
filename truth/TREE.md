@@ -1,6 +1,21 @@
 # Recomputation tree (rendered by truth/check.py; do not edit)
 
-roots: 65; nodes: 501; green: 188, yellow: 313, red: 0
+roots: 73; nodes: 517; green: 203, yellow: 314, red: 0
+
+- 🟡 **colour.planckian-locus-end** [owned/derivable] Colour of an infinitely hot blackbody — 1 stub(s) below
+  - 🟡 **rt.planck-function-bnu** [stub/derivable] Planck function B_nu(T) (per unit frequency)
+    - 🟢 **const.planck** [leaf/measured] Planck constant
+    - 🟢 **const.boltzmann** [leaf/measured] Boltzmann constant
+    - 🟢 **const.speed-of-light** [leaf/measured] Speed of light in vacuum
+  - 🟢 **colour.xyz-absolute** [owned/convention] Absolute CIE XYZ of a spectral radiance
+    - 🟢 **colour.k-cd-luminous-efficacy** [leaf/convention] Luminous efficacy K_cd = 683 lm/W at 540e12 Hz (SI definition)
+    - 🟢 **colour.cie1931-2deg-cmf-file** [leaf/convention] CIE 1931 2-degree colour matching functions, CVRL file
+    - 🟢 **colour.notation-cie-cmf** [?/?] CIE 1931 colour matching function symbols and wavelength
+      - 🟢 **colour.cie1931-2deg-cmf-file** [leaf/convention] CIE 1931 2-degree colour matching functions, CVRL file
+        - (see above)
+    - 🟢 **colour.cie1931-2deg-cmf-short-wavelength-error** [leaf/convention] CIE 1931 2-deg CMFs are in error at short wavelengths
+      - 🟢 **colour.notation-cie-cmf** [?/?] CIE 1931 colour matching function symbols and wavelength
+        - (see above)
 
 - 🟡 **colour.reinhard-lwhite-limits** [stub/derivable] Limits of the Lwhite operator — 1 stub(s) below
   - 🟢 **colour.reinhard-white-operator** [leaf/convention] Global operator with burn-out Lwhite, Reinhard eq. 4
@@ -17,6 +32,22 @@ roots: 65; nodes: 501; green: 188, yellow: 313, red: 0
       - (see above)
   - 🟢 **colour.reinhard-simple-operator** [leaf/convention] Simple global tone-mapping operator, Reinhard eq. 3
     - (see above)
+
+- 🟡 **colour.stokes-hue-code** [owned/convention] Colour code of polarisation — 1 stub(s) below
+  - 🟡 **colour.spectral-nodes** [owned/derivable] Four spectral planes and their matrix to XYZ
+    - 🟢 **colour.xyz-absolute** [owned/convention] Absolute CIE XYZ of a spectral radiance
+      - 🟢 **colour.k-cd-luminous-efficacy** [leaf/convention] Luminous efficacy K_cd = 683 lm/W at 540e12 Hz (SI definition)
+      - 🟢 **colour.cie1931-2deg-cmf-file** [leaf/convention] CIE 1931 2-degree colour matching functions, CVRL file
+      - 🟢 **colour.notation-cie-cmf** [?/?] CIE 1931 colour matching function symbols and wavelength
+        - 🟢 **colour.cie1931-2deg-cmf-file** [leaf/convention] CIE 1931 2-degree colour matching functions, CVRL file
+          - (see above)
+      - 🟢 **colour.cie1931-2deg-cmf-short-wavelength-error** [leaf/convention] CIE 1931 2-deg CMFs are in error at short wavelengths
+        - 🟢 **colour.notation-cie-cmf** [?/?] CIE 1931 colour matching function symbols and wavelength
+          - (see above)
+    - 🟡 **rt.planck-function-bnu** [stub/derivable] Planck function B_nu(T) (per unit frequency)
+      - 🟢 **const.planck** [leaf/measured] Planck constant
+      - 🟢 **const.boltzmann** [leaf/measured] Boltzmann constant
+      - 🟢 **const.speed-of-light** [leaf/measured] Speed of light in vacuum
 
 - 🟡 **eos.barotropic-first-law** [stub/derivable] First law for a barotropic EoS (integral forms) — 1 stub(s) below
   - 🟢 **eos.notation-bsk-fit** [?/?] BSk analytic-fit symbols
@@ -267,7 +298,7 @@ roots: 65; nodes: 501; green: 188, yellow: 313, red: 0
     - 🟡 **opacity.approx-vacuum-low-energy** [stub/derivable] Vacuum polarisation from the Euler-Heisenberg Lagrangian, added linearly
       - (see above)
 
-- 🟡 **pipeline.rendered-frame** [stub/derivable] Rendered frame (HDR radiance plus derived display image) — 21030 stub(s) below
+- 🟡 **pipeline.rendered-frame** [stub/derivable] Rendered frame (HDR radiance plus derived display image) — 21026 stub(s) below
   - 🟡 **pipeline.pixel-radiance** [stub/derivable] Pixel spectral radiance in the camera frame (unpolarised)
     - 🟡 **gr.approx-opaque-surface** [stub/derivable] Opaque star with transparent exterior
     - 🟡 **pipeline.camera-tetrad-projection** [stub/derivable] Camera tetrad and pixel-to-photon-momentum projection
@@ -1267,8 +1298,8 @@ roots: 65; nodes: 501; green: 188, yellow: 313, red: 0
         - (see above)
       - 🟡 **gr.observer-sky-angle** [stub/derivable] Angle in the observer sky of a photon with impact parameter b
         - (see above)
-      - 🟡 **rt.psf-aperture-convention** [leaf/convention] Airy PSF for point-source and unresolved-star rendering (project convention)
-        - 🟡 **rt.airy-intensity-pattern** [stub/derivable] Airy diffraction pattern of a circular aperture (normalised PSF)
+      - 🟢 **rt.psf-aperture-convention** [leaf/convention] Airy PSF for point-source and unresolved-star rendering (project convention)
+        - 🟢 **rt.airy-intensity-pattern** [owned/derivable] Airy diffraction pattern of a circular aperture (normalised PSF)
       - 🟡 **pipeline.null-geodesic-trace** [stub/derivable] Exact null geodesic from camera pixel to surface or sky
         - (see above)
       - 🟡 **pipeline.frequency-shift** [stub/derivable] Gravitational, Doppler and aberration shift of I_nu
@@ -1534,15 +1565,35 @@ roots: 65; nodes: 501; green: 188, yellow: 313, red: 0
     - 🟢 **obs.rxj1856-xray-nh-chandra** [leaf/measured] RX J1856.5-3754 hydrogen column density (Burwitz+2003, Chandra LETGS)
       - (see above)
 
-- 🟡 **rt.airy-first-zero** [stub/derivable] First zero of the Airy pattern, 1.22 lambda/D — 2 stub(s) below
-  - 🟡 **rt.airy-intensity-pattern** [stub/derivable] Airy diffraction pattern of a circular aperture (normalised PSF)
-
 - 🟡 **rt.feautrier-matrix-coeffs-mcphac** [stub/derivable] Hermitian-method matrix coefficients R and T (McPHAC) — 5 stub(s) below
   - 🟡 **rt.feautrier-discrete-mcphac** [stub/derivable] Discretised Feautrier equation with Gauss-Legendre angle quadrature (McPHAC)
     - 🟡 **rt.source-function-mcphac** [stub/derivable] Source function with anisotropic Thomson scattering (McPHAC)
       - 🟡 **rt.feautrier-second-order-mcphac** [stub/derivable] Feautrier second-order transfer equation (McPHAC)
         - 🟢 **rt.notation-mcphac** [?/?] McPHAC plane-parallel RT notation (Haakonsen 2012)
       - 🟡 **rt.approx-coherent-scattering-mcphac** [stub/derivable] Coherent (non-Compton) scattering (McPHAC)
+
+- 🟡 **rt.glare-operator** [owned/derivable] Veiling glare over the whole frame — 1 stub(s) below
+  - 🟢 **rt.psf-random-screen** [owned/derivable] Diffraction and scattering of a camera with rough surfaces
+    - 🟢 **rt.airy-intensity-pattern** [owned/derivable] Airy diffraction pattern of a circular aperture (normalised PSF)
+    - 🟢 **rt.psf-aperture-convention** [leaf/convention] Airy PSF for point-source and unresolved-star rendering (project convention)
+      - 🟢 **rt.airy-intensity-pattern** [owned/derivable] Airy diffraction pattern of a circular aperture (normalised PSF)
+        - (see above)
+  - 🟢 **colour.xyz-absolute** [owned/convention] Absolute CIE XYZ of a spectral radiance
+    - 🟢 **colour.k-cd-luminous-efficacy** [leaf/convention] Luminous efficacy K_cd = 683 lm/W at 540e12 Hz (SI definition)
+    - 🟢 **colour.cie1931-2deg-cmf-file** [leaf/convention] CIE 1931 2-degree colour matching functions, CVRL file
+    - 🟢 **colour.notation-cie-cmf** [?/?] CIE 1931 colour matching function symbols and wavelength
+      - 🟢 **colour.cie1931-2deg-cmf-file** [leaf/convention] CIE 1931 2-degree colour matching functions, CVRL file
+        - (see above)
+    - 🟢 **colour.cie1931-2deg-cmf-short-wavelength-error** [leaf/convention] CIE 1931 2-deg CMFs are in error at short wavelengths
+      - 🟢 **colour.notation-cie-cmf** [?/?] CIE 1931 colour matching function symbols and wavelength
+        - (see above)
+  - 🟡 **colour.spectral-nodes** [owned/derivable] Four spectral planes and their matrix to XYZ
+    - 🟢 **colour.xyz-absolute** [owned/convention] Absolute CIE XYZ of a spectral radiance
+      - (see above)
+    - 🟡 **rt.planck-function-bnu** [stub/derivable] Planck function B_nu(T) (per unit frequency)
+      - 🟢 **const.planck** [leaf/measured] Planck constant
+      - 🟢 **const.boltzmann** [leaf/measured] Boltzmann constant
+      - 🟢 **const.speed-of-light** [leaf/measured] Speed of light in vacuum
 
 - 🟡 **rt.planck-function-blambda** [stub/derivable] Planck function B_lambda(T) (per unit wavelength) — 2 stub(s) below
   - 🟡 **rt.planck-function-bnu** [stub/derivable] Planck function B_nu(T) (per unit frequency)
@@ -1576,6 +1627,38 @@ roots: 65; nodes: 501; green: 188, yellow: 313, red: 0
 - 🟢 **colour.cie1931-2deg-cmf-origin** [leaf/convention] Origin of the CIE 1931 2-degree CMFs
   - 🟢 **colour.notation-cie-cmf** [?/?] CIE 1931 colour matching function symbols and wavelength
     - 🟢 **colour.cie1931-2deg-cmf-file** [leaf/convention] CIE 1931 2-degree colour matching functions, CVRL file
+
+- 🟢 **colour.display-tone-curve** [owned/convention] Exposure policy and tone curve
+  - 🟢 **colour.rgb-from-primaries** [owned/derivable] RGB matrices from chromaticities
+    - 🟢 **colour.srgb-primaries-chromaticity** [leaf/convention] sRGB (ITU-R BT.709) primaries chromaticities
+    - 🟢 **colour.srgb-d65-white-chromaticity** [leaf/convention] D65 white chromaticity in sRGB definition
+    - 🟢 **colour.srgb-stokes-xyz-to-linear-matrix** [leaf/convention] CIE XYZ to linear sRGB (Stokes eq. 1.1)
+      - 🟢 **colour.notation-stokes-cie-xyz** [?/?] CIE 1931 XYZ tristimulus symbols (sRGB spec)
+      - 🟢 **colour.notation-srgb-linear** [?/?] Linear sRGB tristimulus symbols
+    - 🟢 **colour.srgb-stokes-linear-to-xyz-matrix** [leaf/convention] Linear sRGB to CIE XYZ (Stokes eq. 1.8)
+      - 🟢 **colour.srgb-stokes-xyz-to-linear-matrix** [leaf/convention] CIE XYZ to linear sRGB (Stokes eq. 1.1)
+        - (see above)
+    - 🟢 **colour.bt2020-primaries** [leaf/convention] BT.2020 / BT.2100 primaries and white
+    - 🟢 **colour.bt2020-luma** [leaf/convention] BT.2020 luma weights
+  - 🟢 **colour.srgb-stokes-encode-power** [leaf/convention] sRGB encoding, power segment (Stokes eq. 1.2b)
+    - 🟢 **colour.srgb-encode-threshold** [leaf/convention] Linear-segment threshold for encoding, eq. 1.2 (0.00304)
+      - 🟢 **colour.notation-srgb-linear** [?/?] Linear sRGB tristimulus symbols
+        - (see above)
+    - 🟢 **colour.notation-srgb-nonlinear** [?/?] Non-linear sRGB symbols
+  - 🟢 **colour.pq-inverse-eotf** [leaf/convention] Inverse PQ EOTF (BT.2100)
+    - 🟢 **colour.pq-eotf** [leaf/convention] Reference PQ EOTF (BT.2100)
+
+- 🟢 **colour.focal-plane-exposure** [owned/derivable] Luminous exposure of the sensor
+  - 🟢 **colour.k-cd-luminous-efficacy** [leaf/convention] Luminous efficacy K_cd = 683 lm/W at 540e12 Hz (SI definition)
+  - 🟢 **rt.psf-aperture-convention** [leaf/convention] Airy PSF for point-source and unresolved-star rendering (project convention)
+    - 🟢 **rt.airy-intensity-pattern** [owned/derivable] Airy diffraction pattern of a circular aperture (normalised PSF)
+
+- 🟢 **colour.hdr10-light-level** [leaf/convention] Content light level metadata of HDR10
+
+- 🟢 **colour.hdr10-mastering-display** [leaf/convention] Mastering display metadata of HDR10
+  - 🟢 **colour.bt2020-primaries** [leaf/convention] BT.2020 / BT.2100 primaries and white
+
+- 🟢 **colour.pq-reference-white** [leaf/convention] HDR reference white, 203 cd/m^2
 
 - 🟢 **colour.reinhard-key-range** [leaf/convention] Typical range of key value a
 
@@ -1689,6 +1772,9 @@ roots: 65; nodes: 501; green: 188, yellow: 313, red: 0
   - 🟢 **obs.photon-weighted-band-mean** [leaf/convention] Photon-weighted mean flux density in a band
     - 🟢 **obs.hst-throughput-tables** [leaf/measured] HST component throughputs (STScI TRDS)
   - 🟢 **obs.vega-calspec** [leaf/measured] Flux-calibrated spectrum of Vega (CALSPEC alpha_lyr_stis_012)
+
+- 🟢 **rt.airy-first-zero** [owned/derivable] First zero of the Airy pattern, 1.22 lambda/D
+  - 🟢 **rt.airy-intensity-pattern** [owned/derivable] Airy diffraction pattern of a circular aperture (normalised PSF)
 
 - 🟢 **surface.gh83-modulation-definition** [leaf/convention] Degree of modulation of a pulsed thermal light curve (GH83)
   - 🟢 **surface.notation-geometry** [?/?] Surface/viewing geometry symbols (GH83, PPP15, PHC16)

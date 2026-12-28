@@ -1,71 +1,83 @@
 # ns-display: API
 
-The instrument between spectral radiance and a screen.
-Status words: **frozen** = code against it; **draft** = names may still move.
+The instrument between spectral radiance and a screen. Status: **working**, all names below exist.
 
-## What the renderer hands over (frozen)
-
-A `SpectralFrame`: `P` planes of specific intensity, one per spectral node.
+## In: spectral radiance
 
 ```rust
-let proj = ns_display::Projector::standard(&refs_dir)?;
-let nu: &[f64] = proj.nodes_hz();              // P frequencies, camera frame, Hz
-let mut f = SpectralFrame::new(width, height, nu)?;
-f.plane_mut(p)[y * width + x] = i_nu as f32;   // erg s^-1 cm^-2 Hz^-1 sr^-1
+let proj = Projector::standard(&refs_dir)?;    // 435.3, 491.1, 551.0, 625.1 nm in the camera frame
+let mut f = SpectralFrame::new(w, h, proj.nodes_hz())?;
+f.plane_mut(p)[y * w + x] = i_nu as f32;       // erg s^-1 cm^-2 Hz^-1 sr^-1, pixel mean
+let f = SpectralFrame::from_interleaved(w, h, proj.nodes_hz(), &frame.i)?;   // ns-render's layout
+f.deposit_point(x, y, &f_nu_nodes, omega_px_sr)?;                            // flux density at a point
+let nodes = proj.represent(|nu| spectrum(nu))?;                              // spectra with lines
 ```
 
-- Row 0 is the top row, `x` runs right. Values are pixel **means** of `I_nu` as
-  received in the camera tetrad: Doppler, redshift and lensing are applied.
-- No RGB, no exposure, no PSF, no clamping on your side.
-- A spectrum is sampled at the nodes and nowhere else. `P` is small because the
-  colour-matching integral over smooth spectra needs few nodes; the bound for
-  Planckian mixtures is `proj.certified_error()`.
-- **Point sources** (stars, or the neutron star far away): do not draw a PSF.
-  `f.deposit_point(x, y, &f_nu_nodes, omega_px_sr)` with `x, y` in fractional pixel
-  coordinates (pixel centres at integers + 0.5) and the source flux density
-  `F_nu` [erg s^-1 cm^-2 Hz^-1]. It adds `F_nu / omega_px` split over the
-  neighbouring pixels. The glare stage then gives every source the same PSF.
-- **Stokes**: optional `StokesFrame { q, u, v }`, with the same planes, units and
-  sign convention as `truth/NOTATION_DECISIONS.md`. The reference direction for Q > 0 is
-  the frame's **+y (up)** axis and the angle grows counter-clockwise as seen on screen.
+- Row 0 is the top row. Pixel centres lie at integers + 1/2. No RGB, exposure or glare on your side.
+- `P = 4`. Sums of blackbodies of 2000 K and hotter: XYZ right to `proj.certified_error()` = 9.2e-5.
+- **Stars with lines, or cooler than 2000 K:** do not sample the spectrum at the nodes. `represent` returns
+  node values with exactly the XYZ of the full spectrum. A deep line on a node costs 7 % otherwise.
+- `StokesFrame { q, u, v }`: same planes. `Q > 0` is an electric vector along image up; the
+  angle grows counter-clockwise on the screen.
 
-## The chain (frozen order, draft names)
+## Camera and glare
 
 ```rust
-let cam   = Camera { aperture_cm, focal_cm, exposure_s, pixel_cm, ..};
-let glare = Glare::build(&cam, &proj, width, height)?;  // once per camera
-let xyz: XyzFrame = glare.apply(&frame)?;   // absolute CIE XYZ, Y in cd m^-2
-write_exr(path, &xyz, Some(&frame), &meta)?;            // scene-referred, linear
-let expo  = ExposurePolicy::..;             // one scalar per frame, logged
-let sdr   = DisplayTransform::srgb(expo);
-let img   = sdr.encode(&xyz)?;              // u16 image + mask + sidecar
-let back  = sdr.decode(&img)?;              // absolute XYZ again
-let hdr   = DisplayTransform::hdr10(expo, peak_nits);
+let cam   = Camera::standard(w);               // f/2.8, 3.5 cm, 3.6 cm sensor, 1/50 s; all fields public
+let glare = Glare::build(&cam, &proj, w, h)?;  // seconds; once per camera and frame size
+let mut ws = glare.workspace();
+glare.apply_into(&frame, &mut ws, &mut xyz)?;  // absolute CIE XYZ, Y in cd m^-2
+let ideal = proj.image(&frame)?;               // no diffraction, no scattering; say so on the shot
+let c = glare.certify();                       // about 10 s at 4k; c.total() bounds every pixel
 ```
 
-- `proj.xyz(&i_nu_nodes) -> [f64; 3]` for one spectrum without glare.
-- `XyzFrame`: three `f32` planes. `Y` in cd m^-2; `X`, `Z` on the same scale.
-- Colour is kept, not clipped: the tone curve acts on the largest channel and
-  scales all three together, so chromaticity on screen equals chromaticity in
-  the scene, for the infinite-temperature blue-white as well.
-- `img.mask`: one byte per pixel; bit 0 clipped high, bit 1 clipped low, bit 2 gamut
-  compressed, bit 3 overlay text. Nothing is clipped without its bit.
+- `XyzFrame` holds what the sensor saw as scene luminance. `cam.lux_seconds(y)` and
+  `cam.electrons(y)` give exposure and signal.
+- Light from outside the frame is not there. Render a margin if a bright star sits just outside.
 
-## Polarisation (draft)
-
-`polar::encode(&xyz, &stokes) -> PolarPanels`: linear polarisation as hue (angle)
-and saturation (degree) with a printed wheel, tick marks along the electric vector,
-and `V/I` on a diverging scale. `polar::decode` reads Q/I, U/I, V/I back.
-
-## Video (draft)
+## Exposure, screen, and the way back
 
 ```rust
-let mut v = VideoWriter::hdr10(path, w, h, fps, &mastering)?;  // or ::sdr
-v.push(&img, &FrameInfo { tau_s, r_cm, beta, slowdown })?;     // draws the time remap
-v.finish()?;
+let mut meter = Meter::default();
+for x in frames { meter.add(x, &gamut::SRGB); }                    // the whole shot, not one frame
+let e   = ExposurePolicy::metered(&meter, decades)?;               // or ::new(toe, peak) in cd m^-2
+let sdr = DisplayTransform::srgb(e);
+let hdr = DisplayTransform::hdr10(e, 1000.0)?;                     // meter with gamut::BT2020
+let img = sdr.encode(&xyz)?;                                       // code, residual, shortening, mask
+let xyz = sdr.decode(&img)?;                                       // 1e-6 where the mask is clean
+write_png_with_sidecar(path, &img, &meta)?;  read_png_with_sidecar(path)?;
+write_exr(path, &xyz, Some(&frame), Some(&stokes), &[("key", text)])?;
 ```
+
+- One exposure per shot. The curve is linear below `toe` and logarithmic above it.
+- `decades` is the look: 5 to 7 shows the star's halo falling off; 15 or more lifts everything and flattens it.
+- Mask bits: 1 clipped high, 2 below `toe/4`, 4 brought into gamut (still invertible), 8 text or legend.
+- `decode` returns the image on the sensor, glare included, not the scene in front of the lens. The scene is in the EXR.
+
+## Polarisation
+
+```rust
+let s = StokesImage::luminous(&proj, &frame, &stokes)?;
+let mut p = polar::linear_panel(&s, p_max, floor)?.into_image();   // hue 2 chi, saturation p/p_max
+polar::linear_legend(&mut p, cx, cy, radius, scale, p_max);
+let mut v = polar::circular_panel(&s, v_max, floor)?.into_image(); // red V > 0, blue V < 0
+polar::ticks(&mut img, &s, cell, p_max, floor)?;                   // electric vectors on a picture
+polar::linear_value(code, p_max);  polar::circular_value(code, v_max);
+```
+
+## Video
+
+```rust
+let mut level = LightLevel::default();
+for (img, info) in shot { level.add(&info.drawn(img)?); }          // HDR10 metadata needs the whole shot first
+let mut v = VideoWriter::hdr10(path, w, h, (30, 1), 16, 1000.0, level)?;   // or ::sdr(path, w, h, fps, crf)
+v.push(&img, &FrameInfo { tau_s, r_cm, beta, slowdown })?;         // clock and time remapping on the frame
+v.finish()?;                                                       // fails if a frame exceeded `level`
+```
+
+`slowdown` is `slow_motion` of `ns-render`: video time per proper time.
 
 ## Failure
 
-NaN, infinite or negative intensity, a size mismatch and a node mismatch are errors
-that name the pixel and the value.
+NaN, infinite or negative light, a size or node mismatch, a missing sidecar and false metadata are errors
+that name the pixel and the value. `ffmpeg` with libx264, libx265 and zscale must be on the `PATH`.
