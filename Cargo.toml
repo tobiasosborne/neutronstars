@@ -1,0 +1,18 @@
+# Neutron Star Flyby: one workspace, one crate per lane under crates/.
+# Lanes add crates; nobody edits this file without a reason in the worklog.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = 1
