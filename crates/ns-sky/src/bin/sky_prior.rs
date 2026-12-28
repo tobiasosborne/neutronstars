@@ -53,7 +53,11 @@ fn main() {
         for (g, colour, r) in &rows {
             if is_extragalactic(r) {
                 n[2] += 1;
-                if !r.parallax.is_nan() && r.flags & flag::QSO_CANDIDATE != 0 {
+                // Zero-point sample: away from the plane and with no proper motion at the
+                // 3 sigma level (pm errors are close to the parallax error), because the
+                // candidate list alone is about half stars.
+                if !r.parallax.is_nan() && r.flags & flag::QSO_CANDIDATE != 0 && r.pmra.hypot(r.pmdec) < 3.0 * r.parallax_error
+                    && dot(healpix::pix2vec(12, r.source_id >> 35), pole).abs() > 0.342 {
                     a.q[(r.flags & flag::SIX_PARAM != 0) as usize][g_bin(*g)].push((r.parallax, r.parallax_error));
                 }
             } else { a.s.add(r, *g, *colour); }

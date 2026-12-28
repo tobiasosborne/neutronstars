@@ -226,7 +226,9 @@ anchor = 'This substitution gives $f_\mathrm{T}=f_\mathrm{V}=1$ and the distance
 anchor_tex = '\left[1+2\mu_{r0}t+\left(\mu_0^2+\mu_{r0}^2\right)t^2\right]^{-1/2}'
 ocr = 'good'
 provenance = 'derivable'
-ownership = 'stub'
+ownership = 'owned'
+impl = 'crates/ns-sky/src/astro.rs'
+verified_by = 'crates/ns-sky/tests/astro.rs'
 status = "blessed"
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "The limit and every term and exponent in printed Eq. (83) match. refs/butkevich_lindegren_2014_propagation.txt:731–740." }]
 depends_on = ["obs.bl-uniform-rectilinear-model", "obs.bl-parallax-radial-proper-motion"]
@@ -245,7 +247,9 @@ anchor = 'the barycentric direction'
 anchor_tex = '\vec{u}=\left[\vec{r}_0\left(1+\mu_{r0}t\right)+\vec{\mu}_0t\right]f_\mathrm{D}\, ,'
 ocr = 'good'
 provenance = 'derivable'
-ownership = 'stub'
+ownership = 'owned'
+impl = 'crates/ns-sky/src/astro.rs'
+verified_by = 'crates/ns-sky/tests/astro.rs'
 status = "blessed"
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "applied: locator set to 'Sect. 5.5, eq. (84), TeX lines 1173–1175' (old tex l.743 belongs to the rigorous section; formula unchanged)." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Corrected locator identifies Eq. (84); TeX anchors occur at lines 1173 and 1175. Vector terms, normalization and neglected-light-time condition match `refs/butkevich_lindegren_2014_propagation.txt:731–744`." }]
 depends_on = ["obs.bl-distance-factor-nolt", "obs.bl-proper-motion-components"]
@@ -669,3 +673,136 @@ ownership = 'leaf'
 status = "blessed"
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "applied: figure reference corrected from Fig. 5 to Fig. 7 (refs/mellinger_2009_panorama.txt:360); viewing and OpenEXR 'in preparation' statements retained; no licence grant exists in the paper." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Fig. 7 correction is applied. Viewing and OpenEXR “in preparation” statements match; the paper supplies no panorama download commitment or reuse licence. `refs/mellinger_2009_panorama.txt:360–361,394–397`." }]
 notes = 'Anchor is the verbatim viewing statement. The licence and download availability must be established from a source other than this paper before the map is used at runtime; the pipeline rule 7 requires a measurement or convention: the map would be a measurement (with its own checksums under refs/data/) but no licence is on disk. Not harvested: licence text.'
+
+
+# --------------------------------------------------------------------------
+# Clean-sheet lane `sky` (2026-12-28/29). All proposed; review waits for the
+# cross-model round.
+# --------------------------------------------------------------------------
+
+[[entry]]
+id = 'obs.sky-vantage-light-time'
+kind = 'equation'
+domain = 'obs'
+name = 'Change of vantage point: light-time equation at the camera'
+statement = "The camera at barycentric position X and coordinate time T sees a source where it was at the emission time T_em that solves T = T_em + |b(T_em) - X|/c. Gaia recorded light received at the Sun at T_0 = J2016.0, emitted at T_em0 = T_0 - b_0/c from the apparent position b_0. With uniform motion, b(T_em) = b_0 + v s, s = T_em - T_em0, and s is the retarded root of |b_0 + v s - X| = c (T - T_0 + b_0/c - s). For the camera event on Earth's past light cone at T_0 (T = T_0 - |X|/c) the triangle inequality gives -2|X|/c <= s <= 0 for a source at rest: up to 802 yr at 123 pc. The space velocity follows from the apparent proper motion per unit reception time: v_t = mu b_0 (1 + v_r/c)."
+latex = 'T = T_{em} + |\vec{b}_0 + \vec{v}s - \vec{X}|/c,\qquad s = T_{em} - (T_0 - b_0/c)'
+source = 'butkevich_lindegren_2014_propagation'
+locator = 'Sect. 2, light-time equation (observer at the barycentre; here the observer is at X)'
+anchor = 'T^\mathrm{obs} = T^\mathrm{em}+b(T^\mathrm{em})/c \, ,'
+ocr = 'good'
+provenance = 'derivable'
+ownership = 'owned'
+impl = 'crates/ns-sky/src/astro.rs'
+verified_by = 'crates/ns-sky/tests/astro.rs'
+status = "proposed"
+depends_on = ['obs.bl-uniform-rectilinear-model', 'obs.bl-proper-motion-components', 'const.speed-of-light', 'const.parsec']
+notes = "Quoted for an observer at the barycentre; the shift of the observer to X is ours. Checked against a 50-digit bisection oracle (crates/ns-sky/oracle/vantage_oracle.py): direction error below 1e-4 microarcsec, 1.1e-2 microarcsec for a source 1.4 pc from the camera (rounding amplified by b_0/d)."
+
+[[entry]]
+id = 'obs.sky-distance-prior'
+kind = 'equation'
+domain = 'obs'
+name = 'Distance prior: exponentially decreasing space density'
+statement = "Prior on the distance r of a source: P(r) = r^2 exp(-r/L) / (2 L^3) for r > 0, a constant volume density times an exponential decrease with length scale L. The likelihood is a Gaussian in parallax around 1/r plus the zero point. In this project L is not assumed: for each level-4 HEALPix cell and 1-mag bin of G it is the maximum-marginal-likelihood value over the parallaxes of the bin, negative ones included, found by expectation-maximisation, L <- mean(E[r | parallax, L]) / 3 (the mean of the prior is 3 L)."
+latex = 'P(r) = \frac{1}{2L^3} r^2 e^{-r/L}'
+source = 'bailerjones_2015_distances'
+locator = 'Sect. "An exponentially decreasing volume density prior", eq. r2e-2prior'
+anchor = '\frac{1}{2\rlen^3}\,r^2e^{-r/\rlen}'
+ocr = 'good'
+provenance = 'convention'
+ownership = 'leaf'
+impl = 'crates/ns-sky/src/distance.rs'
+verified_by = 'crates/ns-sky/tests/distance.rs'
+status = "proposed"
+notes = "A stated modelling choice, hence convention. Published distance catalogues are not used."
+
+[[entry]]
+id = 'obs.sky-healpix-boundaries'
+kind = 'equation'
+domain = 'obs'
+name = 'HEALPix pixel boundaries in the equatorial zone'
+statement = "Pixel boundaries of the HEALPix tessellation in the equatorial zone are straight lines in (z = cos theta, phi): z = 2/3 - 4k/(3 N_side) +- 8 phi/(3 pi). Pixels have equal area; the nested index of a parent pixel is the index divided by 4."
+latex = 'z = \frac{2}{3} - \frac{4k}{3 N_{side}} \pm \frac{8\phi}{3\pi}'
+source = 'gorski_2005_healpix'
+locator = 'Sect. "Pixel boundaries", tex l.550'
+anchor = 'z = \frac{2}{3} - \frac{4k}{3\nside} \pm \frac{8\phi}{3\pi}'
+ocr = 'good'
+provenance = 'convention'
+ownership = 'leaf'
+impl = 'crates/ns-sky/src/healpix.rs'
+verified_by = 'crates/ns-sky/tests/healpix.rs'
+status = "proposed"
+notes = "Independent check: the level-12 nested pixel that Gaia encodes in source_id."
+
+[[entry]]
+id = 'obs.sky-solar-spectrum'
+kind = 'datum'
+domain = 'obs'
+name = 'Solar reference spectrum at 1 au (CALSPEC sun_reference_stis_002)'
+statement = "Absolute solar flux at 1 au, erg s^-1 cm^-2 A^-1, vacuum wavelengths. Measured from 1195 to 9600 A (Woods et al. 1996, Neckel and Labs 1984, Arvesen et al. 1969); a Castelli model atmosphere from 9600 to 26950 A. Through the DR3 passbands it gives G = -26.904, BP = -26.582, RP = -27.390 (VEGAMAG)."
+value = 'spectrum file, sha256 in refs/CHECKSUMS'
+units = 'erg s^-1 cm^-2 A^-1'
+uncertainty = 'SYSERROR column of the file'
+source = 'calspec_sun_reference_stis_002'
+locator = 'FITS primary header, wavelength-range table'
+anchor = 'HISTORY  4100    8700       Neckel & Labs 1984      SUN_NL84'
+ocr = 'good'
+provenance = 'measured'
+ownership = 'leaf'
+status = "proposed"
+notes = "Beyond 960 nm the file is a model, so the part of the Sun's RP flux between 960 and 1050 nm is not a measurement."
+
+[[entry]]
+id = 'obs.sky-integrated-starlight-bianchi2024'
+kind = 'datum'
+domain = 'obs'
+name = 'Mean direct-starlight intensity at the Sun in the Gaia bands (verification target)'
+statement = "Sky-averaged surface brightness J_lambda of direct starlight at the Sun from Gaia DR3 plus the Hipparcos stars missing from it: 1.14 +- 0.02 in G, 1.20 +- 0.02 in BP, 1.12 +- 0.02 in RP, in W m^-3 sr^-1 (1.07, 1.12, 1.06 from Gaia alone; 0.07, 0.08, 0.06 from Hipparcos). Used only to check the integral of our own sky with the observer at the Sun."
+value = 'G 1.14; BP 1.20; RP 1.12'
+units = 'W m^-3 sr^-1'
+uncertainty = '0.02 each'
+source = 'bianchi_2024_lisrf'
+locator = 'Table 1 (tab:J_l), row Total'
+anchor = 'Total           &  1.14$\pm$0.02  & 1.20$\pm$0.02    & 1.12$\pm$0.02   \\'
+ocr = 'good'
+provenance = 'measured'
+ownership = 'leaf'
+status = "proposed"
+notes = "Verification target, not a runtime input."
+
+[[entry]]
+id = 'obs.sky-diffuse-galactic-light-share'
+kind = 'result'
+domain = 'obs'
+name = 'Share of dust-scattered starlight in the local radiation field'
+statement = "Bianchi (2024) finds that at |b| < 50 deg diffuse (dust-scattered) starlight contributes on average about 25 % of the total radiation. Our sky holds direct starlight only, so this light is missing from it."
+value = '25'
+units = '%'
+source = 'bianchi_2024_lisrf'
+locator = 'Abstract'
+anchor = 'diffuse starlight contributes on average to $\sim$25\% of the total radiation'
+ocr = 'good'
+provenance = 'measured'
+ownership = 'leaf'
+status = "proposed"
+notes = "Quantifies a stated omission."
+
+[[entry]]
+id = 'obs.sky-radiance-rxj1856'
+kind = 'pipeline'
+domain = 'obs'
+name = 'Background sky at RX J1856: Gaia DR3 source by source'
+statement = "Successor to the rejected pipeline.sky-radiance. (1) Every gaiadr3.gaia_source row with a G flux (bulk files, MD5 against the archive list) is re-projected individually. (2) Distances: posterior median under obs.sky-distance-prior; no significance cut; sources without parallax take the prior of their cell and magnitude; quasar and galaxy candidates without significant motion are placed at infinity; ensemble members draw from the posterior. (3) Vantage: position obs.rxj1856-position-walter2010, whose epoch is not printed (0.33 arcsec per year of epoch error), 123 pc, camera on Earth's past light cone at J2016.0 (obs.sky-vantage-light-time), at rest with respect to the star, whose radial velocity is not measured (0 assumed). (4) Sources brighter than the cut at the camera are point records; the light of all others is summed per HEALPix level-10 pixel at its own re-projected position, as coefficients on a 10-spectrum basis. (5) Spectra: a two-colour family that reproduces G, BP and RP through the DR3 passbands; the Sun from obs.sky-solar-spectrum. (6) Hipparcos supplies stars that are absent from Gaia, brighter than G = 4 or lacking a band or parallax there, never both. Extinction stays as seen from the Sun; dust-scattered light is absent."
+source = 'PRD'
+locator = 'Clean-sheet build contract, Decisions'
+anchor = '**Diffuse sky:** our own route from Gaia DR3 (the integrated light of every'
+ocr = 'good'
+provenance = 'derivable'
+ownership = 'owned'
+impl = 'crates/ns-sky/src/bin/sky_build.rs'
+verified_by = 'crates/ns-sky/oracle/check_catalogue.py'
+milestone = 1
+status = "proposed"
+depends_on = ['obs.sky-vantage-light-time', 'obs.sky-distance-prior', 'obs.sky-healpix-boundaries', 'obs.sky-solar-spectrum', 'obs.rxj1856-distance', 'obs.rxj1856-position-walter2010', 'obs.rxj1856-proper-motion-total', 'obs.gaia-reference-epoch-j2016', 'obs.gaia-reference-frame-crf3', 'obs.gaia-dr3-astrometric-parameters', 'obs.agis-normal-triad', 'obs.bl-propagation-direction-nolt', 'obs.gaia-synthetic-mean-fluxes', 'obs.gaia-ab-definition', 'obs.gaia-zero-points-ab', 'obs.gaia-zero-points-vegamag', 'obs.gaia-magnitude-range-and-bright-end', 'obs.hipparcos-optical-realization-icrs']
+notes = "Written here because pipeline.toml belongs to lane render; pipeline.sky-radiance should point to this entry."
