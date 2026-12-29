@@ -211,6 +211,9 @@ impl Medium for IonisedMicro {
             let ch = ns_micro::modes::channel(w, re, rp, nu_e, nu_p, mu, nei);
             r.abs[k] = wpe2 / (rho * C) * ch.ff;
             chi[k] = -wpe2 * ch.h;
+            if k == 2 {
+                r.eta_im = wpe2 / w * (ch.ff + ch.se + ch.sp);
+            }
             let dr = re * rp - nu_e * nu_p - nei * (nu_p + mu * nu_e);
             let di = re * nu_p + rp * nu_e + nei * w * (1.0 + mu);
             let q = w / (dr * dr + di * di);

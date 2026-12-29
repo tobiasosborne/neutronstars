@@ -40,7 +40,18 @@ fn held_out(t: &LayerTable, base: &Condensed) {
                 }
             }
             let d: Vec<f64> = nu.iter().zip(&f).map(|(n, f)| (f * planck_nu(*n, HARD[iy] * te) / atm.flux(&med, Some(&iron), *n)).ln()).collect();
-            let row = format!("B {b:.3e} theta {th:.2} T_eff {te:.1e} y {:4}: {}", TABLE_Y[iy], d.iter().map(|x| format!("{x:+.4}")).collect::<Vec<_>>().join(" "));
+            // directions, both modes together, against the exact rays of lane atm
+            let dirs = [(0.95, 0.5), (0.7, 2.6), (0.45, 1.3), (0.2, 0.2), (0.08, 2.0)];
+            let mut dir2 = 0.0;
+            for (i, n) in nu.iter().enumerate() {
+                let want = atm.emergent(&med, Some(&iron), *n, &dirs).unwrap();
+                for (d, w) in dirs.iter().zip(want) {
+                    t.modes(&nu, &[te], b, th, d.0, d.1, &mut m);
+                    let k = (iy * nu.len() + i) * 2;
+                    dir2 += ((m[k] + m[k + 1]) * planck_nu(*n, HARD[iy] * te) / (w[0] + w[1])).ln().powi(2) / (nu.len() * dirs.len()) as f64;
+                }
+            }
+            let row = format!("B {b:.3e} theta {th:.2} T_eff {te:.1e} y {:4}: {}", TABLE_Y[iy], d.iter().map(|x| format!("{x:+.4}")).collect::<Vec<_>>().join(" ")) + &format!(" | rays rms {:.4}", dir2.sqrt());
             (row, d.iter().fold(0.0f64, |s, x| s + x * x / d.len() as f64), d.iter().fold(0.0f64, |s, x| s.max(x.abs())))
         })
         .collect();

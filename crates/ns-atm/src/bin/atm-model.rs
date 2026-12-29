@@ -13,7 +13,7 @@ fn main() {
         .skip(1)
         .map(|s| s.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())).unwrap_or_else(|| panic!("expected key=value, got {s}")))
         .collect();
-    let known = ["teff", "g", "b", "theta", "column", "vac", "conv", "elements", "rings", "azimuths", "order", "panels", "mtop", "mbot", "tol", "spec", "prof", "serial", "opac", "corder", "cpanels", "flux"];
+    let known = ["teff", "g", "b", "theta", "column", "vac", "conv", "elements", "rings", "azimuths", "order", "panels", "mtop", "mbot", "tol", "spec", "prof", "serial", "opac", "corder", "cpanels", "flux", "dlo", "dhi"];
     for k in a.keys() {
         assert!(known.contains(&k.as_str()), "unknown key {k}");
     }
@@ -50,6 +50,7 @@ fn main() {
         azimuths: f("azimuths", d.azimuths as f64) as usize,
         nu_order: f("order", d.nu_order as f64) as usize,
         nu_panels: f("panels", d.nu_panels),
+        dense: (f("dlo", d.dense.0), f("dhi", d.dense.1)),
         coarse_nu: (f("corder", d.coarse_nu.0 as f64) as usize, f("cpanels", d.coarse_nu.1)),
         m_top: f("mtop", d.m_top),
         m_bot: f("mbot", d.m_bot),
