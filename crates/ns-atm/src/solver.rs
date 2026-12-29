@@ -189,6 +189,23 @@ macro_rules! each {
     };
 }
 
+impl AnySystem {
+    /// Strict solution at every depth, see `NuSystem::solve`.
+    pub fn solve(&mut self, tol: f64) {
+        each!(self, s => s.solve(tol))
+    }
+    /// Depth nodes of this frequency.
+    pub fn nodes(&self) -> usize {
+        each!(self, s => s.n.nq)
+    }
+    pub fn emergent(&self, col: &Column, dirs: &[(f64, f64)], theta_bn: f64, base: Option<&dyn LowerBoundary>) -> Vec<[f64; 2]> {
+        each!(self, s => s.emergent(col, dirs, theta_bn, base))
+    }
+    pub fn parts(&self, col: &Column, cs: &[f64], mus: &[f64]) -> crate::parts::Parts {
+        each!(self, s => s.parts(col, cs, mus))
+    }
+}
+
 impl AnyLines {
     pub fn new(magnetised: bool, theta_bn: f64, rings: usize, azimuths: usize, double_gauss: bool) -> Self {
         if !magnetised || theta_bn < 1e-6 {
@@ -245,7 +262,7 @@ impl<'a> Problem<'a> {
     }
     pub fn systems(&self, theta: &[f64], warm: Option<&[AnySystem]>, tol: f64, derivatives: bool) -> Vec<AnySystem> {
         let col = Column::new(self.medium, self.spec.gravity, &self.mesh, theta);
-        let o = MeshOptions { conversion: self.conversion, wien_step: 0.0, derivatives };
+        let o = MeshOptions { conversion: self.conversion, wien_step: 0.0, derivatives, ..MeshOptions::default() };
         self.map(|i| {
             let mut s = self.lines.system(&col, self.nus[i].0, self.base, self.spec.theta_bn, o);
             each!(&mut s, s => {
@@ -505,8 +522,8 @@ impl<'a> Problem<'a> {
                 let ms = crate::medium::ModeState::new(&r, &vac, mag);
                 let d = planck(nu, t).1 * w;
                 for (c, wc) in cs.iter().zip(&ws) {
-                    for e in ms.vectors(*c, 0.0) {
-                        let k: f64 = (0..3).map(|i| e[i] * e[i] * (r.abs[i] + r.scat[i])).sum();
+                    for e2 in ms.squares(*c, 0.0) {
+                        let k: f64 = (0..3).map(|i| e2[i] * (r.abs[i] + r.scat[i])).sum();
                         a += d * wc * 0.5 / k;
                     }
                     b += d * wc;
@@ -690,7 +707,7 @@ pub fn solve_from(medium: &dyn Medium, base: Option<&dyn LowerBoundary>, spec: &
     let mut cfg = cfg.clone();
     // Frequencies that sample the vacuum resonance too sparsely put its heat on single nodes. The balance can
     // then have no solution at all; the remedy is a denser grid and a fresh start (the last iterate is rough).
-    const REFINE: usize = 3;
+    const REFINE: usize = 5;
     let coarse = |cfg: &SolverConfig| {
         let c = SolverConfig { rings: 4, azimuths: 4, nu_order: cfg.coarse_nu.0, nu_panels: cfg.coarse_nu.1, double_gauss: true, ..cfg.clone() };
         Problem::new(medium, base, spec, &c)
@@ -747,7 +764,7 @@ impl Atmosphere {
     /// Emergent flux F_nu of both modes, erg s^-1 cm^-2 Hz^-1, integrated over angle with the model's own lines.
     pub fn flux(&self, medium: &dyn Medium, base: Option<&dyn LowerBoundary>, nu: f64) -> f64 {
         let col = Column::new(medium, self.spec.gravity, &self.mesh, &self.theta);
-        let o = MeshOptions { conversion: self.conversion, wien_step: 2.0, derivatives: false };
+        let o = MeshOptions { conversion: self.conversion, wien_step: 2.0, derivatives: false, ..MeshOptions::default() };
         let mut s = self.lines.system(&col, nu, base, self.spec.theta_bn, o);
         let mut t = Totals::new(self.m.len());
         each!(&mut s, s => {
@@ -756,17 +773,25 @@ impl Atmosphere {
         });
         4.0 * PI * t.h_top
     }
-    /// Emergent [X, O] intensities at one frequency along rays (mu, phi): exact formal solution.
-    pub fn emergent(&self, medium: &dyn Medium, base: Option<&dyn LowerBoundary>, nu: f64, dirs: &[(f64, f64)]) -> Result<Vec<[f64; 2]>, AtmError> {
+    /// The transfer solution at one frequency, converged at every depth.
+    fn system<'c>(&'c self, medium: &'c dyn Medium, base: Option<&dyn LowerBoundary>, nu: f64) -> Result<(AnySystem, Column<'c>), AtmError> {
         if !(nu.is_finite() && nu > 0.0) {
             return Err(AtmError::Domain(format!("nu = {nu} Hz")));
         }
         let col = Column::new(medium, self.spec.gravity, &self.mesh, &self.theta);
-        let o = MeshOptions { conversion: self.conversion, wien_step: 2.0, derivatives: false };
+        let o = MeshOptions { conversion: self.conversion, wien_step: 2.0, derivatives: false, ..MeshOptions::default() };
         let mut s = self.lines.system(&col, nu, base, self.spec.theta_bn, o);
-        Ok(each!(&mut s, s => {
-            s.solve(1e-9);
-            s.emergent(&col, dirs, self.spec.theta_bn, base)
-        }))
+        s.solve(1e-9);
+        Ok((s, col))
+    }
+    /// Emergent [X, O] intensities at one frequency along rays (mu, phi): exact formal solution.
+    pub fn emergent(&self, medium: &dyn Medium, base: Option<&dyn LowerBoundary>, nu: f64, dirs: &[(f64, f64)]) -> Result<Vec<[f64; 2]>, AtmError> {
+        let (s, col) = self.system(medium, base, nu)?;
+        Ok(s.emergent(&col, dirs, self.spec.theta_bn, base))
+    }
+    /// Azimuthal parts of the emergent field at one frequency, see `parts`.
+    pub fn parts(&self, medium: &dyn Medium, base: Option<&dyn LowerBoundary>, nu: f64, cs: &[f64], mus: &[f64]) -> Result<crate::parts::Parts, AtmError> {
+        let (s, col) = self.system(medium, base, nu)?;
+        Ok(s.parts(&col, cs, mus))
     }
 }

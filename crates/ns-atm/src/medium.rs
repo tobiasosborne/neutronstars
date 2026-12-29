@@ -16,6 +16,8 @@ pub struct Response {
     pub eps_m1: f64,
     pub eta_m1: f64,
     pub g: f64,
+    /// Im(eta): collisional damping of the oscillations along B
+    pub eta_im: f64,
 }
 
 /// Vacuum polarisation coefficients a - 1, q, m (opacity.vacuum-coeffs-heyl-hernquist).
@@ -247,6 +249,9 @@ impl Medium for IonisedStub {
             let den = x * x + gam * gam;
             r.abs[k] = k0 / den;
             chi[k] = -v * x / den;
+            if k == 2 {
+                r.eta_im = v * gam / den;
+            }
             xe[k] = pe;
             xi[k] = pi;
         }
@@ -266,6 +271,27 @@ impl Medium for IonisedStub {
     }
 }
 
+impl<M: Medium + Send + ?Sized> Medium for std::sync::Arc<M> {
+    fn label(&self) -> String {
+        (**self).label()
+    }
+    fn field(&self) -> f64 {
+        (**self).field()
+    }
+    fn vacuum(&self) -> Vacuum {
+        (**self).vacuum()
+    }
+    fn density(&self, p: f64, t: f64) -> f64 {
+        (**self).density(p, t)
+    }
+    fn response(&self, nu: f64, rho: f64, t: f64) -> Response {
+        (**self).response(nu, rho, t)
+    }
+    fn conductive_opacity(&self, rho: f64, t: f64) -> f64 {
+        (**self).conductive_opacity(rho, t)
+    }
+}
+
 /// Angle-independent part of the normal-mode problem at one depth and frequency.
 #[derive(Clone, Copy, Debug)]
 pub struct ModeState {
@@ -274,14 +300,12 @@ pub struct ModeState {
     pub b0: f64,
     /// r = 1 + r1 sin^2 th
     pub r1: f64,
-    /// K_z = (k1 sin cos K + k2 sin)/(e1 sin^2 + e2 cos^2)
-    pub k1: f64,
-    pub k2: f64,
+    /// eps' and Re(eta') of the plasma plus the vacuum, g
     pub e1: f64,
     pub e2: f64,
-    /// K_z of the X mode without cancellation, see `vectors`
-    pub k3: f64,
-    pub k4: f64,
+    pub g: f64,
+    /// Im(eta')
+    pub im: f64,
 }
 
 impl ModeState {
@@ -289,63 +313,89 @@ impl ModeState {
     pub fn new(r: &Response, vac: &Vacuum, magnetised: bool) -> ModeState {
         if !magnetised {
             // degenerate modes: linear basis, X = k x z, O in the k-z plane
-            return ModeState { a0: 1.0, b0: 0.0, r1: 0.0, k1: 0.0, k2: 0.0, e1: 1.0, e2: 1.0, k3: 0.0, k4: 0.0 };
+            return ModeState { a0: 1.0, b0: 0.0, r1: 0.0, e1: 1.0, e2: 1.0, g: 0.0, im: 0.0 };
         }
         let e1 = 1.0 + r.eps_m1 + vac.a_hat;
         let e2 = 1.0 + r.eta_m1 + vac.a_hat + vac.q;
         let mm = vac.m / (1.0 + vac.a_hat);
         // numerator of beta: eta' - eps' + g^2/eps' + eta' m/a
         let d = (r.eta_m1 - r.eps_m1) + vac.q + r.g * r.g / e1 + e2 * mm;
-        let de = (r.eps_m1 - r.eta_m1) - vac.q;
-        ModeState {
-            a0: d * e1,
-            b0: 2.0 * r.g * e2,
-            r1: mm,
-            k1: -de,
-            k2: -r.g,
-            e1,
-            e2,
-            k3: 2.0 * r.g * (r.g * r.g - de * de),
-            k4: 2.0 * r.g * mm * de * e2,
-        }
+        ModeState { a0: d * e1, b0: 2.0 * r.g * e2, r1: mm, e1, e2, g: r.g, im: r.eta_im }
     }
     /// Real cyclic components (e_+, e_-, e_0) of the X and O modes at cos th = c >= 0.
     /// `side` = sign of a0 to assume when a0 vanishes (the two faces of the vacuum resonance).
     ///
-    /// K_z,j = N_j/eps_zz with N_j = -(D c K_j + g) s, D = eps' - eta', eps_zz = eps' s^2 + eta' c^2.
-    /// Where eps_zz -> 0 (photon energies below the plasma energy) only the O mode is longitudinal;
-    /// N_X vanishes with eps_zz and N_X/eps_zz is rounding noise. From K_X K_O = -r, K_X + K_O = 2 beta,
-    ///   N_X N_O = s^2 eps_zz [ (g^2 - D^2)/eta' + (m/a) s^2 D ],
-    /// so K_z,X = s^2 [...]/N_O is regular there.
+    /// With k-frame amplitudes E ~ (i x, y, i z), D_z = 0 gives z, and in the frame of B
+    ///   E_x = Q/eps_zz,  Q = eta' c x - g s^2 y,     E_z = -s P/eps_zz,  P = eps' x + g c y,
+    /// where eps_zz = eps' s^2 + eta' c^2. O is (x, y) = (q, b), X is (-r b, q), with b = 2 g eta' c and
+    /// q = a +- sqrt(a^2 + r b^2). Where eps_zz vanishes (below the plasma energy) only O is longitudinal. For X
+    /// both numerators vanish with eps_zz; q^2 = 2 a q + r b^2 gives
+    ///   P_X P_O = 2 g c q eps_zz (g^2 - eps'^2),   Q_X Q_O = 2 g c eta' q eps_zz (eps' s^2 - r eta'),
+    /// which is free of the cancellation.
+    ///
+    /// Collisions broaden the resonance to Im(eta'), which near B is much wider than the angle. With complex eta' in
+    /// Q and eps_zz, and |b| in the root (the phase of the ellipticity x/y is left out),
+    ///   Im E_x = c s^2 Im(eta') P/|eps_zz|^2 for O,  2 g r Im(eta') q/(q - 2 g^2 s^2) for X,
+    /// E_z has the phase of 1/eps_zz. The second result holds the squares of these out-of-phase parts, [j][transverse,
+    /// along B], the first belonging to e_+ and e_- alike. |e|^2 is the sum of both; the vectors remain smooth.
     #[inline(always)]
-    pub fn vectors<S: Num>(&self, c: S, side: f64) -> [[S; 3]; 2] {
+    pub fn damped_vectors<S: Num>(&self, c: S, side: f64) -> ([[S; 3]; 2], [[S; 2]; 2]) {
         let f = S::set;
         let one = f(1.0);
+        // c = 0 and c = 1 stand for the limits c -> 0+ and c -> 1-: where a0 or sin^2 vanishes too, the modes
+        // or their labels would be undefined otherwise
+        let c = c + f(1e-30);
         let c2 = c * c;
-        let s2 = one - c2;
-        let s = s2.abs().sqrt();
+        let s2 = (one - c2).abs() + f(1e-30);
+        let s = s2.sqrt();
         // without a field the basis (X = k x z) does not depend on the size of a; keep it finite at c = 1
         let a = if self.b0 == 0.0 { f(self.a0) } else { f(self.a0) * s2 };
         let b = f(self.b0) * c;
         let r = one + f(self.r1) * s2;
-        let root = (a * a + r * b * b).sqrt();
+        let root = (a * a + r * c2 * f(self.b0 * self.b0 + 4.0 * self.g * self.g * self.im * self.im)).sqrt();
         let q = a + if side != 0.0 { root * f(side) } else { root.flip(a) };
-        let ezz = f(self.e1) * s2 + f(self.e2) * c2;
-        let size = f(self.e1.abs()) * s2 + f(self.e2.abs()) * c2;
-        let iez = one / ezz;
-        // O: (q, b, z_o);  X: (-r b, q, z_x), up to normalisation; E ~ (i x, y, i z)
-        let no = f(self.k1) * c * q + f(self.k2) * b;
-        let zo = s * no * iez;
-        let xx = -(r * b);
-        let direct = s * (f(self.k1) * c * xx + f(self.k2) * q) * iez;
-        let regular = q * s * c * (f(self.k3) + f(self.k4) * s2) / no;
-        let zx = (ezz.abs() - f(0.5) * size).pick(direct, regular);
-        let cyc = |x: S, y: S, z: S| {
-            let n = one / (f(2.0) * (x * x + y * y + z * z)).sqrt();
-            let xb = x * c + z * s;
-            [(xb + y) * n, (xb - y) * n, (z * c - x * s) * n * f(std::f64::consts::SQRT_2)]
-        };
-        [cyc(xx, q, zx), cyc(q, b, zo)]
+        let (e1, e2, g) = (f(self.e1), f(self.e2), f(self.g));
+        let (re, im) = (e1 * s2 + e2 * c2, f(self.im) * c2);
+        let size = (re * re + im * im).sqrt();
+        let iez = one / size;
+        let (gc, gs2) = (g * c, g * s2);
+        let (p0, p1) = (e1 * q, gc * b);
+        let po = p0 + p1;
+        // O, times |eps_zz|
+        let ox = ((e2 * c * q - gs2 * b) * re + f(self.im) * c * q * im) * iez;
+        let oi = f(self.im) * c * s2 * po * iez;
+        let oy = b * size;
+        let (oz, zi) = (-(s * po * re * iez), s * po * im * iez);
+        // X, in the regular form unless a denominator suffers from cancellation (|g| of order one)
+        let x = -(r * b);
+        let direct = iez.flip(re);
+        let quarter = f(0.25);
+        let gq = f(2.0) * g * q;
+        let (d0, d1) = (q, f(2.0 * self.g) * gs2);
+        let dx = d0 - d1;
+        let regular = dx.abs() - quarter * (d0.abs() + d1.abs());
+        let xx = regular.pick(gq * (e1 * s2 - r * e2) / dx, (e2 * c * x - gs2 * q) * direct);
+        let xi = regular.pick(gq * r * f(self.im) / dx, f(0.0));
+        let xz = (po.abs() - quarter * (p0.abs() + p1.abs())).pick(gq * c * s * f(self.e1 * self.e1 - self.g * self.g) / po, -(s * (e1 * x + gc * q) * direct));
+        let r2 = f(std::f64::consts::SQRT_2);
+        let (x2, o2, z2) = (xi * xi, oi * oi, zi * zi);
+        let nx = one / (f(2.0) * (xx * xx + x2 + q * q + xz * xz)).sqrt();
+        let no = one / (f(2.0) * (ox * ox + o2 + oy * oy + oz * oz + z2)).sqrt();
+        (
+            [[(xx + q) * nx, (xx - q) * nx, xz * nx * r2], [(ox + oy) * no, (ox - oy) * no, oz * no * r2]],
+            [[x2 * nx * nx, f(0.0)], [o2 * no * no, f(2.0) * z2 * no * no]],
+        )
+    }
+    /// The part of the mode vectors in phase with their transverse components: all of it without damping.
+    #[inline(always)]
+    pub fn vectors<S: Num>(&self, c: S, side: f64) -> [[S; 3]; 2] {
+        self.damped_vectors(c, side).0
+    }
+    /// |e_alpha|^2 of the X and O modes.
+    #[inline(always)]
+    pub fn squares<S: Num>(&self, c: S, side: f64) -> [[S; 3]; 2] {
+        let (e, d) = self.damped_vectors(c, side);
+        [0, 1].map(|j| [e[j][0] * e[j][0] + d[j][0], e[j][1] * e[j][1] + d[j][0], e[j][2] * e[j][2] + d[j][1]])
     }
     pub fn beta(&self, c: f64) -> f64 {
         self.a0 * (1.0 - c * c) / (self.b0 * c)
@@ -392,7 +442,8 @@ mod tests {
         for &(b, nu_kev, rho, t) in &[(1.5e13, 0.3, 1e-2, 5e5), (1e14, 2.0, 30.0, 5e6), (1.5e13, 0.0025, 1.0, 1e6), (1.5e13, 0.028, 0.95, 5e5), (1.5e13, 0.028, 3.0, 5e5), (5e14, 1.0, 1e-3, 5e6)] {
             let med = IonisedStub::new(b, true);
             let v = med.vacuum();
-            let r = med.response(nu_kev * KEV / H, rho, t);
+            // the equation is that of the Hermitian part
+            let r = Response { eta_im: 0.0, ..med.response(nu_kev * KEV / H, rho, t) };
             let ms = ModeState::new(&r, &v, true);
             for c in [0.03, 0.4, 0.8, 0.999, 0.999999] {
                 let s = (1.0f64 - c * c).sqrt();
@@ -448,6 +499,74 @@ mod tests {
                 assert!((l / r - 1.0).abs() < 1e-5, "c={c} d={d:e}: e_0(X) = {l:e} vs {r:e}");
             }
         }
+    }
+
+    /// Damping by collisions broadens the plasma resonance eps_zz = 0 to Im(eta), at optical energies far more
+    /// than the angle to B over which undamped modes turn longitudinal. Reference: the eigenvectors of the
+    /// tensor with complex eta, K = beta +- sqrt(beta^2 + r), in complex arithmetic.
+    #[test]
+    fn damped_modes_follow_the_complex_tensor() {
+        type Z = [f64; 2];
+        let mul = |a: Z, b: Z| [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+        let add = |a: Z, b: Z| [a[0] + b[0], a[1] + b[1]];
+        let sc = |a: Z, s: f64| [a[0] * s, a[1] * s];
+        let abs2 = |a: Z| a[0] * a[0] + a[1] * a[1];
+        let div = |a: Z, b: Z| sc(mul(a, [b[0], -b[1]]), 1.0 / abs2(b));
+        let sqrt = |a: Z| {
+            let m = abs2(a).sqrt();
+            let r = (0.5 * (m + a[0].abs())).sqrt();
+            if a[0] >= 0.0 { [r, 0.5 * a[1] / r] } else { [0.5 * a[1].abs() / r, r.copysign(a[1])] }
+        };
+        let med = IonisedStub::new(1.5e13, true);
+        let v = med.vacuum();
+        let mut worst = [0.0f64; 2];
+        let mut inside = 0;
+        for (ev, t) in [(1.0, 3e5), (4.0, 4e5), (28.0, 5e5)] {
+            let nu = ev * 1e-3 * KEV / H;
+            // density of the plasma resonance
+            let (mut a, mut b) = (1e-6, 1e3);
+            for _ in 0..200 {
+                let m = f64::sqrt(a * b);
+                if med.response(nu, m, t).eta_m1 > -1.0 { a = m } else { b = m }
+            }
+            for f in [0.3, 0.8, 0.95, 0.999, 1.001, 1.05, 1.3, 3.0] {
+                let r = med.response(nu, a * f, t);
+                let ms = ModeState::new(&r, &v, true);
+                for al in [1e-3f64, 1e-2, 0.1, 0.5, 1.4] {
+                    let (c, s) = (al.cos(), al.sin());
+                    // Inside sin^2 = 2 |g| Im(eta) / eps' the damped modes stay circular across the resonance and
+                    // exchange their labels where |K_1| = |K_2|, not exactly at Re(eta') = 0.
+                    if s * s < 4.0 * (2.0 * r.g.abs() * r.eta_im / ms.e1) {
+                        inside += 1;
+                        continue;
+                    }
+                    let (e1, g, rr) = (ms.e1, r.g, 1.0 + ms.r1 * s * s);
+                    let h: Z = [ms.e2, r.eta_im];
+                    let d = add(add(h, [-e1 + g * g / e1, 0.0]), sc(h, ms.r1));
+                    let beta = div(sc(d, e1 * s * s), sc(h, 2.0 * g * c));
+                    let root = sqrt(add(mul(beta, beta), [rr, 0.0]));
+                    let (k1, k2) = (add(beta, root), add(beta, sc(root, -1.0)));
+                    let ko = if abs2(k1) > abs2(k2) { k1 } else { k2 };
+                    let zz = add([e1 * s * s, 0.0], sc(h, c * c));
+                    // O mode, e_y = 1 and e_x = K, in the frame of B; then the cyclic components
+                    let ex = div(add(sc(mul(h, ko), c), [-g * s * s, 0.0]), zz);
+                    let ez = div(sc(add(sc(ko, e1), [g * c, 0.0]), -s), zz);
+                    let n = abs2(ex) + 1.0 + abs2(ez);
+                    let want = [0.5 * abs2(add(ex, [1.0, 0.0])) / n, 0.5 * abs2(add(ex, [-1.0, 0.0])) / n, abs2(ez) / n];
+                    let got = ms.squares(c, 0.0)[1];
+                    for k in 0..3 {
+                        let e = if k == 2 { (got[k] / want[k] - 1.0).abs() } else { (got[k] - want[k]).abs() };
+                        let i = usize::from(k == 2);
+                        if e > worst[i] {
+                            worst[i] = e;
+                            println!("{ev} eV rho/rho_p {f} Im eta {:.1e} angle {al}: |e_{k}|^2 of O expected {:.4e} computed {:.4e}", r.eta_im, want[k], got[k]);
+                        }
+                    }
+                }
+            }
+        }
+        println!("largest error of |e|^2: transverse {:.1e} (tol 1e-2), along B, relative {:.1e} (tol 3e-3); {inside} points in the cone of label exchange left out", worst[0], worst[1]);
+        assert!(worst[0] < 1e-2 && worst[1] < 3e-3 && inside < 15);
     }
 
     #[test]

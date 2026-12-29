@@ -7,7 +7,7 @@ const KEV_NU: f64 = 2.417989242e17;
 
 #[test]
 fn response_reproduces_ns_micro() {
-    let mut worst = [0.0f64; 4];
+    let mut worst = [0.0f64; 5];
     for b in [1e12, 1.5e13, 1e14] {
         let m = Micro::new(Config { b, matter: Matter::Ionised, non_born: NonBorn::default() }).unwrap();
         let med = IonisedMicro::new(b, true);
@@ -22,7 +22,12 @@ fn response_reproduces_ns_micro() {
                     worst[0] = worst[0].max((r.abs[mine] / s.kappa_abs_a[theirs] - 1.0).abs());
                     worst[1] = worst[1].max((r.scat[mine] / s.sigma_sca[theirs] - 1.0).abs());
                 }
-                // the tensor shows in the modes: |e_alpha|^2 at an angle away from both normal directions
+                // Im(eta) = (c/w) rho kappa_0 of all extinction along B
+                let im = 2.99792458e10 / (2.0 * std::f64::consts::PI * nu) * rho * (s.kappa_abs_a[1] + s.sigma_sca[1]);
+                worst[4] = worst[4].max((r.eta_im / im - 1.0).abs());
+                // The Hermitian tensor shows in the modes: |e_alpha|^2 at an angle away from both normal
+                // directions. ns-micro leaves the damping out of the mode vectors.
+                let r = Response { eta_im: 0.0, ..r };
                 for c in [0.1, 0.6, 0.95] {
                     let o = line.eval(&p, c);
                     let ms = ModeState::new(&r, &med.vacuum(), true).vectors(c, 0.0);
@@ -42,7 +47,7 @@ fn response_reproduces_ns_micro() {
         let p = ns_micro::Eos::ionised(rho, t, 1.5e13).p.v;
         worst[3] = worst[3].max((med.density(p, t) / rho - 1.0).abs());
     }
-    for (n, w, tol) in [("absorption", worst[0], 3e-6), ("scattering", worst[1], 3e-6), ("|e|^2", worst[2], 1e-6), ("rho(P,T)", worst[3], 1e-12)] {
+    for (n, w, tol) in [("absorption", worst[0], 3e-6), ("scattering", worst[1], 3e-6), ("|e|^2", worst[2], 1e-6), ("Im eta", worst[4], 3e-6), ("rho(P,T)", worst[3], 1e-12)] {
         println!("{n}: expected ns-micro Line::eval, worst difference {w:.2e}, tol {tol:e}");
         assert!(w < tol, "{n} {w:e}");
     }
