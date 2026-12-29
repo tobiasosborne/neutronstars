@@ -102,3 +102,37 @@ fn exposure_and_electrons() {
     assert!((cam.electrons(1000.0) / e - 1.0).abs() < 1e-12);
     assert!(PixelPsf::new(&cam, 5.5e-5).encircled(0.5) > 0.9);
 }
+
+#[test]
+fn impossible_cameras_are_refused() {
+    let ok = Camera::standard(3840);
+    ok.check().unwrap();
+    // A perfect surface is a camera; the correlation length may reach a twentieth of the aperture.
+    Camera { roughness_cm: 0.0, ..ok.clone() }.check().unwrap();
+    Camera { correlation_cm: 0.05 * 1.25, ..ok.clone() }.check().unwrap();
+    let too_long = Camera { correlation_cm: 0.0626, ..ok.clone() }.check().unwrap_err().to_string();
+    println!("{too_long}");
+    assert!(too_long.contains("0.0626") && too_long.contains("1.25"));
+    type Field = fn(&mut Camera) -> &mut f64;
+    let fields: [(&str, Field); 8] = [
+        ("aperture_cm", |c| &mut c.aperture_cm),
+        ("focal_cm", |c| &mut c.focal_cm),
+        ("pixel_cm", |c| &mut c.pixel_cm),
+        ("exposure_s", |c| &mut c.exposure_s),
+        ("correlation_cm", |c| &mut c.correlation_cm),
+        ("quantum_efficiency", |c| &mut c.quantum_efficiency),
+        ("full_well", |c| &mut c.full_well),
+        ("roughness_cm", |c| &mut c.roughness_cm),
+    ];
+    for (name, field) in fields {
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            if name == "roughness_cm" && bad == 0.0 {
+                continue;
+            }
+            let mut c = ok.clone();
+            *field(&mut c) = bad;
+            let e = c.check().unwrap_err().to_string();
+            assert!(e.contains(name), "{name} = {bad}: {e}");
+        }
+    }
+}
