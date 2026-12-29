@@ -256,3 +256,33 @@ fn cell_moments_match_the_closed_form() {
     assert!(worst[1] < 5e-6 && worst[0] < 1e-9 && worst[2] < 1e-9 && worst[3] < 1e-9);
     assert!(none > 10_000);
 }
+
+/// The limb is a circle in the gnomonic plane, and the gnomonic plane also
+/// holds the mirror image of everything behind: a camera that looks away from
+/// the star must not see it.
+#[test]
+fn no_mirror_star_behind_the_camera() {
+    let o = flat(4e6, 0.3);
+    let ev = o.event(0.0);
+    let s = bb();
+    for (p, name) in [(Projection::Pinhole, "pinhole"), (Projection::Equidistant, "equidistant")] {
+        for (sign, seen) in [(-1.0, true), (1.0, false)] {
+            let look = scale(ev.r_hat, sign);
+            let c = Camera::with_hfov(320, 180, 1.0, p, Pointing::Inertial { axis: look, up: ev.orbit_normal });
+            let f = render_frame(&scene(&o, &s, None, None), &c, 0.0, &NU8);
+            let lit = f.i.chunks_exact(8).filter(|v| v[0] > 0.0).count();
+            println!("{name}, camera looks {}: {lit} lit pixels", if seen { "at the star" } else { "away from it, expected 0" });
+            assert_eq!(lit > 0, seen);
+        }
+    }
+    // A fisheye that reaches around to the star sees it at its rim only.
+    for off in [0.4, -0.8] {
+        let axis = unit(comb(ev.r_hat, 1.0, ev.orbit_normal, off));
+        let c = Camera::with_hfov(300, 300, 4.2, Projection::Equidistant, Pointing::Inertial { axis, up: unit(cross(ev.r_hat, ev.orbit_normal)) });
+        let f = render_frame(&scene(&o, &s, None, None), &c, 0.0, &NU8);
+        let lit: Vec<f64> = (0..300 * 300).filter(|k| f.i[k * 8] > 0.0).map(|k| ((k % 300) as f64 - 149.5).hypot((k / 300) as f64 - 149.5) / c.f_px).collect();
+        let near = lit.iter().copied().fold(f64::MAX, f64::min);
+        println!("fisheye, axis {off} off: {} lit pixels, nearest {near:.2} rad from the axis, expected beyond 1.57", lit.len());
+        assert!(!lit.is_empty() && near > 0.5 * PI);
+    }
+}
