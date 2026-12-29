@@ -200,9 +200,57 @@ const N_E: usize = NE.0 + NE.1 + 2;
 /// Values of one (B, Theta, mu, c) node: [column][T][energy][mode]
 const BLOCK: usize = TABLE_Y.len() * TABLE_T.2 * N_E * 2;
 
-/// Settings of the transfer solver for the table.
+/// Numerical resolution of the table. The balance of a transparent node that sits in a
+/// vacuum resonance often cannot be met better than 1e-2 (0.4 % in its
+/// temperature) on the usual frequency grid, with the flux right to 1e-3; the solver would
+/// double the grid up to five times. Error in the spectrum: `a_loose_balance_does_not_move_the_spectrum`.
 pub fn layer_config() -> SolverConfig {
-    SolverConfig { tol: 3e-4, elements: 20, rings: 6, parallel: false, ..Default::default() }
+    SolverConfig { tol: 1e-2, elements: 20, rings: 6, parallel: false, ..Default::default() }
+}
+/// Doublings of the frequency grid `solve_layer` tries. Lane atm's own driver goes to five; it
+/// keeps the transfer systems of all frequencies, 32 times as many, in memory.
+const DOUBLINGS: u32 = 1;
+/// Errors of (flux, energy balance of a node) up to which the best iterate is
+/// taken when none meets the tolerance.
+const ACCEPT: (f64, f64) = (1e-2, 3e-2);
+
+/// One layer from a neighbour's ln T profile, or from the grey one. Starting there
+/// skips the solver's coarse problem and its own strict tolerance.
+pub fn solve_layer(med: &dyn Medium, base: &dyn LowerBoundary, spec: &ModelSpec, cfg: &SolverConfig, warm: Option<&[f64]>) -> Result<Atmosphere, String> {
+    let clock = std::time::Instant::now();
+    let mut best: Option<(f64, Atmosphere)> = None;
+    for k in 0..=DOUBLINGS {
+        let f = f64::from(1u32 << k);
+        let c = SolverConfig { nu_panels: cfg.nu_panels * f, coarse_nu: (cfg.coarse_nu.0, cfg.coarse_nu.1 * f), ..cfg.clone() };
+        let problem = |c: &SolverConfig| Problem::new(med, Some(base), spec, c).map_err(|e| e.to_string());
+        let coarse = problem(&SolverConfig { rings: 4, azimuths: 4, nu_order: c.coarse_nu.0, nu_panels: c.coarse_nu.1, double_gauss: true, ..c.clone() })?;
+        let mut starts: Vec<Vec<f64>> = if k == 0 { warm.map(|w| w.to_vec()).into_iter().collect() } else { best.iter().map(|b| b.1.theta.clone()).collect() };
+        starts.push(problem(&c)?.grey_start());
+        for mut theta in starts {
+            let p = problem(&c)?;
+            let mut report = Report::default();
+            let done = p.newton(&mut theta, &coarse, c.tol, c.max_newton, &mut report).is_ok();
+            // in units of what is accepted
+            let err = (report.flux_error / ACCEPT.0).max(report.equilibrium_error / ACCEPT.1);
+            if !err.is_finite() || (!done && best.as_ref().is_some_and(|b| b.0 <= err)) {
+                continue;
+            }
+            (report.label, report.frequencies, report.lines) = (format!("{}; base: {}", med.label(), base.label()), p.nus.len(), p.lines.count());
+            (report.refinements, report.seconds) = (k as usize, clock.elapsed().as_secs_f64());
+            let m: Vec<f64> = p.mesh.nodes().iter().map(|x| x.exp()).collect();
+            let temperature: Vec<f64> = theta.iter().map(|t| t.exp()).collect();
+            let density = m.iter().zip(&temperature).map(|(m, t)| med.density(spec.gravity * m, *t)).collect();
+            let atm = Atmosphere { spec: *spec, mesh: p.mesh, m, theta, temperature, density, report, lines: p.lines, conversion: c.conversion };
+            if done {
+                return Ok(atm);
+            }
+            best = Some((err, atm));
+        }
+    }
+    match best {
+        Some((err, a)) if err <= 1.0 => Ok(a),
+        b => Err(format!("solve_layer: {spec:?} at B = {:e} G: best (flux, balance) error {:?}, accepted {ACCEPT:?}", med.field(), b.map(|b| (b.1.report.flux_error, b.1.report.equilibrium_error)))),
+    }
 }
 /// The photon frequencies of the table at field `b`.
 pub fn table_frequencies(b: f64) -> Vec<f64> {
@@ -295,30 +343,34 @@ impl LayerTable {
     /// Columns are followed in T_eff, each solution starting the next.
     pub fn solve_slab(ib: usize, base: &Condensed, med: &dyn Medium, log: &(dyn Fn(String) + Sync)) -> Vec<f32> {
         let b = TABLE_B.0 * TABLE_B.1.powi(ib as i32);
-        assert!((med.field() / b - 1.0).abs() < 1e-12, "solve_slab: medium at {} G, node at {b} G", med.field());
+        // `partial::sound_field` may sit a few parts in 1e7 off the node
+        assert!((med.field() / b - 1.0).abs() < 1e-5, "solve_slab: medium at {} G, node at {b} G", med.field());
         let iron = CondensedBase::new(base, b);
         Self::slab(ib, &|b, theta_bn, iy, temps, dirs| {
             let mut start: Option<(Vec<f64>, f64)> = None;
-            temps
+            let clock = std::time::Instant::now();
+            let mut effort = vec![];
+            let chain = temps
                 .iter()
                 .map(|&teff| {
                     let spec = ModelSpec { teff, gravity: TABLE_G, theta_bn, column: Extent::Finite(TABLE_Y[iy]) };
                     let cfg = layer_config();
                     let warm = start.as_ref().map(|(th, t)| th.iter().map(|x| x + (teff / t).ln()).collect::<Vec<_>>());
-                    let usual = warm
-                        .and_then(|w| solve_from(med, Some(&iron), &spec, &SolverConfig { max_newton: 12, ..cfg.clone() }, Some(&w)).ok())
-                        .or_else(|| solve(med, Some(&iron), &spec, &cfg).ok());
+                    let usual = solve_layer(med, &iron, &spec, &cfg, warm.as_deref()).ok();
                     // only a profile on the usual mesh can start the next model
                     start = usual.as_ref().map(|a| (a.theta.clone(), teff));
                     let atm = usual
                         .or_else(|| {
                             log(format!("B {b:.3e} theta {theta_bn:.2} y {} T {teff:.3e}: finer mesh", TABLE_Y[iy]));
-                            solve(med, Some(&iron), &spec, &SolverConfig { elements: 28, nu_panels: 8.0, tol: 2e-3, ..cfg.clone() }).ok()
+                            solve_layer(med, &iron, &spec, &SolverConfig { elements: 28, ..cfg.clone() }, None).ok()
                         })
                         .unwrap_or_else(|| panic!("LayerTable: no solution at B = {b:.3e}, theta = {theta_bn}, y = {}, T_eff = {teff:.3e}", TABLE_Y[iy]));
+                    effort.push(format!("{:.0}s x{} {:.0e}", atm.report.seconds, 1 << atm.report.refinements, atm.report.flux_error.max(atm.report.equilibrium_error)));
                     layer_spectrum(&atm, med, &iron, HARD[iy] * teff, dirs)
                 })
-                .collect()
+                .collect();
+            log(format!("theta {theta_bn:.2} y {}: {:.0} s; time, grid, balance: {}", TABLE_Y[iy], clock.elapsed().as_secs_f64(), effort.join(", ")));
+            chain
         })
     }
     pub fn save_slab(path: &Path, v: &[f32]) {
@@ -720,6 +772,29 @@ mod tests {
             }
         }
         assert!(red_end(&cases) < 0.03);
+    }
+
+    /// Spectra at the table's tolerance, from the grey start, against tol = 1e-4.
+    #[test]
+    fn a_loose_balance_does_not_move_the_spectrum() {
+        let mut worst = 0.0f64;
+        for (b, th, y, teff) in [(2e13, 0.8, 0.3, 4e5), (4e12, 1.2, 4.0, 2.4e5)] {
+            let med = IonisedMicro::new(b, true);
+            let iron = CondensedBase::new(&Condensed::iron(Ions::Free, 1.0), b);
+            let spec = ModelSpec { teff, gravity: TABLE_G, theta_bn: th, column: Extent::Finite(y) };
+            let loose = solve_layer(&med, &iron, &spec, &layer_config(), None).unwrap();
+            let strict = solve(&med, Some(&iron), &spec, &SolverConfig { tol: 1e-4, ..layer_config() }).unwrap();
+            print!("B {b:.0e} theta {th} y {y} T {teff:.1e}: balance {:.1e} against {:.1e}; ln F, loose - strict:", loose.report.flux_error.max(loose.report.equilibrium_error), strict.report.flux_error.max(strict.report.equilibrium_error));
+            for e in [0.0026, 0.009, 0.05, 0.15, 0.3, 0.6] {
+                let nu = kev_to_hz(e * teff / 5.3e5);
+                let d = (loose.flux(&med, Some(&iron), nu) / strict.flux(&med, Some(&iron), nu)).ln();
+                print!(" {d:+.1e}");
+                worst = worst.max(d.abs());
+            }
+            println!();
+        }
+        println!("expected 0, worst {worst:.1e}, tol 1e-2 (the balance tolerance)");
+        assert!(worst < 1e-2);
     }
 
     /// A star of patches that radiate a diluted blackbody is that blackbody:
