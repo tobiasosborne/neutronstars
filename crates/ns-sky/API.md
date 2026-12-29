@@ -27,10 +27,13 @@ misses (Hipparcos), and the Sun, moved to the star's position.
 | name | content |
 |------|---------|
 | `tier0` | Hipparcos + Gaia G < 8.5 + the Sun, no diffuse light. First light. |
-| `full`  | deep point tier + diffuse light from every fainter Gaia source |
+| `full`  | **use this**: 161 507 867 points (G < 17 at the camera) + diffuse light of 1 644 746 804 fainter sources, 3.2 GB |
 | `dev`   | the first 60 of 3386 Gaia files: a patch of sky for testing the diffuse path |
-| `tier0-sun`, `full-sun` | observer at the Sun, for the identity test; not for pictures |
-| `full-sNNN` | the same with distances resampled from their posteriors, seed NNN |
+| `tier0-sun` | observer at the Sun, for the identity test; not for pictures |
+
+Not built yet, one pass of `sky_build --build ...` over the archive (command in the worklog):
+`full-sun` (identity, deep), `full-s001`, `full-s002` (distances resampled from their
+posteriors), `full-d108`, `full-d134` (the star nearer or farther).
 
 Same format and same calls for all of them; switch by changing the directory.
 
@@ -79,8 +82,9 @@ sky.diffuse_at_nu(nu) -> [f32; DIFFUSE_K];
 Diffuse light and points never overlap: a source is in exactly one of them. The
 cut (G at the camera) is `sky.meta()["point_cut_g"]`.
 
-Speed: build with `RUSTFLAGS="-C target-cpu=native"`. One thread (i7-1365U): 8 ns per star
-in batches, 9 ns star by star; `diffuse_spectrum` 140 ns per ray of a picture.
+Speed: build with `RUSTFLAGS="-C target-cpu=native"`. One thread (i7-1365U): on `full`,
+8.6 ns of CPU time per star in batches = 1.17e8 stars/s, 13 ns star by star = 7.6e7/s;
+`diffuse_spectrum` 145 ns per ray of a picture (measured at load average 76).
 
 Fast path: bake your own colour table once per Doppler factor,
 `table[sed] = integral shape(sed, nu') * response`, then multiply by `flux_g`.

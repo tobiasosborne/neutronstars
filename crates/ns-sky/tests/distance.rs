@@ -75,3 +75,23 @@ fn fast_exponential_is_accurate() {
     assert!(worst < 1e-11);
     assert_eq!((exp_neg(0.0), exp_neg(-800.0)), (1.0, 0.0));
 }
+
+/// The quantile without a parallax against plain bisection of the Gamma(3) CDF.
+#[test]
+fn prior_quantile_matches_bisection() {
+    let mut worst = 0.0f64;
+    for i in 1..2000 {
+        let q = i as f64 / 2000.0;
+        let (mut a, mut b) = (0.0f64, 60.0f64);
+        for _ in 0..60 {
+            let m = 0.5 * (a + b);
+            if 1.0 - (-m).exp() * (1.0 + m + 0.5 * m * m) < q { a = m } else { b = m }
+        }
+        worst = worst.max((prior_quantile(q, 0.7) / (0.35 * (a + b)) - 1.0).abs());
+    }
+    println!("prior quantile: largest difference {worst:.1e}, tolerance 1e-12");
+    assert!(worst < 1e-12);
+    // the ends of the unit interval stay finite and ordered
+    let e = [0.0, 1e-300, 1e-12, 1e-6, 1.0 - 1e-6, 1.0 - 1e-12, 1.0 - 1.2e-16].map(|q| prior_quantile(q, 1.0));
+    assert!(e.windows(2).all(|w| w[0] <= w[1]) && e[0] >= 0.0 && e[6] < 60.0, "{e:?}");
+}

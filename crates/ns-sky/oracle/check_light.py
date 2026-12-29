@@ -23,8 +23,10 @@ We = weights(P[:,1]*C/P[:,0]**2)
 shapes = np.fromfile(f"{cat}/sed.bin", dtype="<f4").reshape(-1, NN)
 bm = np.stack([shapes@w for w in Wm], 1); be = shapes@We
 R = np.memmap(f"{cat}/stars.bin", dtype=[("x","<u4"),("y","<u4"),("f","<f4"),("sed","<u2"),("dr","<u2")], mode="r")
-route = np.asarray(R["dr"]) & 7; hist = np.zeros((8, len(shapes)))
-for r in range(5): m = route == r; hist[r] = np.bincount(np.asarray(R["sed"])[m], weights=np.asarray(R["f"])[m].astype(float), minlength=len(shapes))
+hist = np.zeros(8*len(shapes))
+for i in range(0, len(R), 1 << 24):
+    q = np.array(R[i:i+(1 << 24)]); hist += np.bincount((q["dr"] & 7).astype(np.int64)*len(shapes)+q["sed"], weights=q["f"].astype(float), minlength=len(hist))
+hist = hist.reshape(8, -1)
 part = {n: hist[r]@bm for r, n in enumerate(["XpOwn","Bands","HipBV","GOnly","Sun"])}
 dif = None
 if "diffuse_level" in meta:
