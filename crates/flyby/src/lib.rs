@@ -1,5 +1,6 @@
 //! Shot description in, HDR spectral radiance frames and manifests out.
 
+pub mod counters;
 pub mod gr;
 pub mod hash;
 pub mod manifest;

@@ -111,13 +111,23 @@ pub fn blackbody_library(n_t: usize, (t_lo, t_hi): (f64, f64), (nu_lo, nu_hi): (
     })
 }
 
+/// 256 black bodies between 2500 and 40000 K, the spectra of the mock stars.
+pub fn star_library(nu_range: (f64, f64)) -> SpectralLibrary {
+    blackbody_library(256, (2500.0, 40000.0), nu_range, 64, 5.45e14)
+}
+/// A pool for `catalogue` that favours the first of `n` spectra.
+pub fn cool_pool(n: usize) -> Vec<u16> {
+    (0..4 * n).map(|i| (n as f64 * (i as f64 / (4 * n) as f64).powi(2)) as u16).collect()
+}
+
 /// Synthetic catalogue: `n` stars, half isotropic and half in a band about the
-/// plane perpendicular to `pole`, fluxes from cumulative counts N(>F) ~ F^-0.9.
-pub fn catalogue(n: usize, seed: u64, pole: V3, nu_range: (f64, f64)) -> PointCatalogue {
+/// plane perpendicular to `pole`, peak fluxes from cumulative counts
+/// N(>F) ~ F^-0.9. Each star takes a random entry of `pool`, an index in `lib`.
+pub fn catalogue(n: usize, seed: u64, pole: V3, lib: SpectralLibrary, pool: &[u16]) -> PointCatalogue {
     use rayon::prelude::*;
-    let nu_ref = 5.45e14;
-    let n_t = 256;
-    let lib = blackbody_library(n_t, (2500.0, 40000.0), nu_range, 64, nu_ref);
+    let unit_flux: Vec<f32> = lib.spectra.chunks_exact(lib.n_nu).map(|s| 1.0 / s.iter().copied().fold(0.0, f32::max)).collect();
+    // A library may hold an empty entry; stars that draw it stay dark.
+    let unit_flux: Vec<f32> = unit_flux.into_iter().map(|v| if v.is_finite() { v } else { 0.0 }).collect();
     let (b1, b2) = perp_basis(pole);
     let rows: Vec<(V3, f32, u16)> = (0..n as u64)
         .into_par_iter()
@@ -129,14 +139,14 @@ pub fn catalogue(n: usize, seed: u64, pole: V3, nu_range: (f64, f64)) -> PointCa
             let d = unit(add(comb(b1, rho * c, b2, rho * s), scale(pole, z)));
             // Brightest about 3e-20 (magnitude 0), then F ~ rank^(-1/0.9).
             let f = 3e-20 * ((i + 1) as f64).powf(-1.0 / 0.9) * 3.0;
-            let t = (n_t as f64 * u(3).powi(2)) as u16;
-            (d, f as f32, t.min(n_t as u16 - 1))
+            let t = pool[(pool.len() as f64 * u(3)) as usize];
+            (d, f as f32 * unit_flux[t as usize], t)
         })
         .collect();
     let d: Vec<V3> = rows.iter().map(|r| r.0).collect();
     let a: Vec<f32> = rows.iter().map(|r| r.1).collect();
     let s: Vec<u16> = rows.iter().map(|r| r.2).collect();
-    PointCatalogue::build(&d, &a, &s, lib, Provenance::new(&format!("MOCK synthetic catalogue: {n} black-body stars, seed {seed}"), &[]))
+    PointCatalogue::build(&d, &a, &s, lib, Provenance::new(&format!("MOCK synthetic catalogue: {n} stars, seed {seed}"), &[]))
 }
 
 /// A smooth band of light about a great circle.

@@ -24,7 +24,7 @@ impl SurfaceRadiance for Pol {
 fn fits_round_trip_is_bit_exact() {
     let c = cam(200, 120, 30.0);
     let o = flat(1.2e7, 0.1);
-    let cat = catalogue(5000, 3, [0.0, 0.0, 1.0], LIB_RANGE);
+    let cat = catalogue(5000, 3, [0.0, 0.0, 1.0], mock::star_library(LIB_RANGE), &mock::cool_pool(256));
     let f = render_frame(&scene(&o, &Pol, Some(&cat), None), &c, 0.0, &NU8[..5]);
     let dir = std::env::temp_dir().join(format!("ns-render-fits-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

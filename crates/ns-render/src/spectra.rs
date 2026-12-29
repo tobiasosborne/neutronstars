@@ -1,7 +1,7 @@
 //! Spectra on a common logarithmic frequency grid, and their Doppler-shifted
 //! values at the frame's frequencies.
 
-use crate::simd::blend;
+use crate::simd::{F8, blend, lane, put};
 use rayon::prelude::*;
 
 /// Spectra sampled at ln(nu) = ln_nu0 + k dln_nu, k < n_nu, rest frame of the
@@ -99,63 +99,111 @@ impl SpectralLibrary {
     }
 }
 
-/// Largest step of the Doppler grid in ln(D), cubic and linear.
-const STEP_CUBIC: f64 = 0.012;
-const STEP_LINEAR: f64 = 0.005;
+/// Step of the Doppler grid in ln(D) for cubic spectra.
+const STEP: f64 = 0.012;
 
-/// S_spec(nu_b/D_tot) for every spectrum on a uniform grid of the camera boost
-/// factor D_b (D_tot = D_b/lapse), interpolated in D_b with the library's own
-/// order. Layout [spec][i_d][band]: one lookup reads 2 or 4 consecutive rows.
+/// S_spec(nu_b/D_tot) at the frame's frequencies, D_tot = D_b/lapse.
+///
+/// Piecewise linear spectra are carried exactly. With `s` the shift -ln(D_b) in
+/// samples of the library's logarithmic grid, band `b` sits at u_b = i_b + f_b
+/// + s. Row `k` of a spectrum holds the samples i_b + k of all bands, so every
+/// star reads its value between samples from three neighbouring rows, whatever
+/// its shift. Smooth cubic spectra, of which there are few, are tabulated over
+/// D_b.
 pub struct ShiftTable<const NB: usize> {
+    /// Fraction f_b, and the factor from ln(D_b) to samples.
+    frac: [f32; NB],
+    per_ln_d: f32,
+    /// Shift of row 0.
+    k0: i32,
+    linear: bool,
     d0: f32,
     inv_dd: f32,
-    n_d: usize,
-    linear: bool,
+    /// Rows per spectrum.
+    n_row: usize,
     pub n_spec: usize,
+    /// [spec][row][band]
     v: Vec<[f32; NB]>,
 }
 
 impl<const NB: usize> ShiftTable<NB> {
+    /// `d_lo`, `d_hi`: range of D_b over the image.
+    #[track_caller]
     pub fn new(lib: &SpectralLibrary, nu: &[f64; NB], lapse: f64, (d_lo, d_hi): (f64, f64)) -> Self {
+        assert!(d_lo > 0.0 && d_hi > d_lo, "bad range of Doppler factors [{d_lo}, {d_hi}]");
+        for n in nu {
+            // Raises when a shifted frequency leaves the grid.
+            (lib.stencil(n * lapse / d_lo), lib.stencil(n * lapse / d_hi));
+        }
+        let u = nu.map(|n| ((n * lapse).ln() - lib.ln_nu0) / lib.dln_nu);
+        let k0 = (-d_hi.ln() / lib.dln_nu).floor() as i32;
         let linear = lib.interp == Interp::Linear;
-        let step = if linear { STEP_LINEAR } else { STEP_CUBIC };
-        let n_d = ((d_hi / d_lo).ln() / step).ceil() as usize + 4;
-        let dd = (d_hi - d_lo) / (n_d - 1) as f64;
-        let st: Vec<[Stencil; NB]> = (0..n_d)
-            .map(|i| {
-                let d_tot = (d_lo + dd * i as f64) / lapse;
-                std::array::from_fn(|b| lib.stencil(nu[b] / d_tot))
-            })
-            .collect();
-        let mut v = vec![[0f32; NB]; n_d * lib.len()];
-        v.par_chunks_mut(n_d * 64).zip(lib.spectra.par_chunks(lib.n_nu * 64)).for_each(|(out, sp)| {
-            for (out, sp) in out.chunks_exact_mut(n_d).zip(sp.chunks_exact(lib.n_nu)) {
-                for (o, st) in out.iter_mut().zip(&st) {
-                    for b in 0..NB {
-                        o[b] = SpectralLibrary::apply(sp, &st[b]);
+        let mut t = ShiftTable {
+            frac: u.map(|u| (u - u.floor()) as f32),
+            per_ln_d: (1.0 / lib.dln_nu) as f32,
+            k0,
+            linear,
+            d0: d_lo as f32,
+            inv_dd: 0.0,
+            n_row: 0,
+            n_spec: lib.len(),
+            v: vec![],
+        };
+        if linear {
+            // One row beyond each end takes up the rounding of f32.
+            t.k0 -= 1;
+            t.n_row = ((-d_lo.ln() / lib.dln_nu).floor() as i32 - t.k0) as usize + 4;
+            let i0 = u.map(|u| u.floor() as i32 + t.k0);
+            let (n_row, last) = (t.n_row, lib.n_nu as i32 - 1);
+            // Rows past the end of the grid carry no weight.
+            let idx: Vec<[usize; NB]> = (0..n_row as i32).map(|k| i0.map(|i| (i + k).clamp(0, last) as usize)).collect();
+            t.v = vec![[0f32; NB]; n_row * lib.len()];
+            t.v.par_chunks_mut(n_row * 256).zip(lib.spectra.par_chunks(lib.n_nu * 256)).for_each(|(out, sp)| {
+                for (out, sp) in out.chunks_exact_mut(n_row).zip(sp.chunks_exact(lib.n_nu)) {
+                    for (o, i) in out.iter_mut().zip(&idx) {
+                        *o = i.map(|i| sp[i]);
                     }
                 }
-            }
-        });
-        ShiftTable { d0: d_lo as f32, inv_dd: (1.0 / dd) as f32, n_d, linear, n_spec: lib.len(), v }
-    }
-    /// The caller guarantees that `d_b` lies in the tabulated range.
-    #[inline(always)]
-    pub fn at(&self, spec: usize, d_b: f32) -> [f32; NB] {
-        let u = (d_b - self.d0) * self.inv_dd;
-        debug_assert!(u > -0.01 && u < self.n_d as f32 - 0.99, "D_b = {d_b} is outside the table");
-        if self.linear {
-            let i = (u as i32).clamp(0, self.n_d as i32 - 2);
-            let t = u - i as f32;
-            let r = &self.v[spec * self.n_d + i as usize..][..2];
-            return blend([&r[0], &r[1]], [1.0 - t, t]);
+            });
+            return t;
         }
-        let i = ((u as i32) - 1).clamp(0, self.n_d as i32 - 4);
+        t.n_row = ((d_hi / d_lo).ln() / STEP).ceil() as usize + 4;
+        let dd = (d_hi - d_lo) / (t.n_row - 1) as f64;
+        t.inv_dd = (1.0 / dd) as f32;
+        let st: Vec<[Stencil; NB]> = (0..t.n_row).map(|i| nu.map(|n| lib.stencil(n * lapse / (d_lo + dd * i as f64)))).collect();
+        t.v = lib.spectra.chunks_exact(lib.n_nu).flat_map(|sp| st.iter().map(|st| std::array::from_fn(|b| SpectralLibrary::apply(sp, &st[b])))).collect();
+        t
+    }
+    /// The caller guarantees that `d_b`, with logarithm `ln_d`, lies in the
+    /// range given to `new`.
+    #[inline(always)]
+    pub fn at(&self, spec: usize, d_b: f32, ln_d: f32) -> [f32; NB] {
+        if self.linear {
+            let s = -ln_d * self.per_ln_d;
+            let fl = s.floor();
+            let k = (fl as i32 - self.k0) as usize;
+            debug_assert!(k + 2 < self.n_row, "ln(D_b) = {ln_d} is outside the table");
+            let r = &self.v[spec * self.n_row + k..][..3];
+            let (t, one) = (F8::splat(s - fl), F8::splat(1.0));
+            let mut o = [0f32; NB];
+            for c in 0..NB / 8 {
+                // u in [0, 2): between rows 0 and 1, or between 1 and 2.
+                let u = lane(&self.frac, c).add(t);
+                let (r0, r1, r2) = (lane(&r[0], c), lane(&r[1], c), lane(&r[2], c));
+                let low = u.lt(one);
+                let (a, b, f) = (low.select(r0, r1), low.select(r1, r2), low.select(u, u.sub(one)));
+                put(&mut o, c, b.mul_add(f, a.mul(one.sub(f))));
+            }
+            return o;
+        }
+        let u = (d_b - self.d0) * self.inv_dd;
+        debug_assert!(u > -0.01 && u < self.n_row as f32 - 0.99, "D_b = {d_b} is outside the table");
+        let i = ((u as i32) - 1).clamp(0, self.n_row as i32 - 4);
         let t = u - i as f32;
         let (a, b, c, d) = (t, t - 1.0, t - 2.0, t - 3.0);
         let (w0, w2, w3) = (b * c * d * (-1.0 / 6.0), a * b * d * -0.5, a * b * c * (1.0 / 6.0));
         let w1 = 1.0 - (w0 + w2 + w3);
-        let r = &self.v[spec * self.n_d + i as usize..][..4];
+        let r = &self.v[spec * self.n_row + i as usize..][..4];
         blend([&r[0], &r[1], &r[2], &r[3]], [w0, w1, w2, w3])
     }
 }

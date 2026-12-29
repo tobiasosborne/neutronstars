@@ -19,7 +19,7 @@ flyby timeline SHOT.toml                                      proper time, radiu
 flyby ensemble LIST.toml --out DIR [--tau S] [--white CD_M2]  one still per labelled parameter set
 flyby trace    SHOT.toml --x X --y Y [--tau S]                every number behind one line of sight
 flyby verify   FRAME.fits                                     render again from the manifest, compare bit by bit
-flyby bench    SHOT.toml [--frames N,N,..] [--threads N,N,..] [--repeat N] [--mock-stars N]
+flyby bench    SHOT.toml [--frames N,N,..] [--threads N,N,..] [--repeat N] [--mock-stars N] [--hash 0|1]
 Every command accepts --jobs N (threads).";
 
 struct Args {
@@ -206,38 +206,56 @@ fn verify(p: &Path) -> Result<(), String> {
     }
 }
 
+/// Per frame and thread count: the fastest of `--repeat` renders, with the
+/// cycles that run took on each kind of core. `--hash 1` adds frame hashing.
 fn bench(s: &Session, a: &Args) -> Result<(), String> {
     let mid = s.clock.n_frames / 2;
     let frames = a.list("frames", &format!("0,{},{},{mid}", mid / 2, mid * 9 / 10))?;
     let threads = a.list("threads", "1,12")?;
     let rep = a.get("repeat")?.unwrap_or(3);
-    println!("{}x{}, {} bands, {} stars, diffuse {}", s.camera.width, s.camera.height, s.nu.len(), s.sky.as_ref().map_or(0, |s| s.points.len()), s.sky.as_ref().is_some_and(|s| s.diffuse.is_some()));
-    println!("{:>6} {:>11} {:>8} {:>8} {:>10} {:>10} {:>9} {:>9} {:>9}  load", "frame", "r [km]", "R [px]", "threads", "wall [ms]", "cpu [ms]", "+hash", "images", "merged");
+    let hashed = a.get::<u8>("hash")?.unwrap_or(0) == 1;
+    // `perf ... -D -1 --control fifo:F` counts from here on, without the loading.
+    if let Ok(f) = std::env::var("FLYBY_PERF_CTL") {
+        std::fs::write(&f, "enable\n").map_err(|e| format!("{f}: {e}"))?;
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    println!("{}x{}, {} bands, {} stars, diffuse {}, frame hash {hashed}", s.camera.width, s.camera.height, s.nu.len(), s.sky.as_ref().map_or(0, |s| s.points.len()), s.sky.as_ref().is_some_and(|s| s.diffuse.is_some()));
+    println!("{:>6} {:>11} {:>8} {:>8} {:>10} {:>10} {:>9} {:>9}  {:<38} load", "frame", "r [km]", "R [px]", "threads", "wall [ms]", "cpu [ms]", "images", "merged", "1e6 cycles (instructions per cycle)");
     for n in frames {
         let t = s.clock.frame(n);
         for th in &threads {
+            let counters = flyby::counters::Counters::open();
             let pool = rayon::ThreadPoolBuilder::new().num_threads(*th).build().map_err(|e| e.to_string())?;
-            let (mut w, mut c, mut wh) = (f64::MAX, f64::MAX, f64::MAX);
-            let mut r = FrameReport::default();
+            let mut best = (f64::MAX, 0.0, String::new(), FrameReport::default());
             for _ in 0..rep {
-                let (t0, c0) = (Instant::now(), cpu());
-                r = pool.install(|| render_tiles(&s.scene(t.tau_s), &s.camera, t.tau_s, &s.nu, &|t| { std::hint::black_box(t.i[0]); }));
-                w = w.min(t0.elapsed().as_secs_f64());
-                c = c.min(cpu() - c0);
-                let t0 = Instant::now();
-                let h = FrameHash::default();
-                pool.install(|| render_tiles(&s.scene(t.tau_s), &s.camera, t.tau_s, &s.nu, &|t| h.tile(t)));
-                std::hint::black_box(h.finish());
-                wh = wh.min(t0.elapsed().as_secs_f64());
+                let (t0, c0, n0) = (Instant::now(), cpu(), counters.as_ref().map(|c| c.read()));
+                let r = pool.install(|| {
+                    if hashed {
+                        let h = FrameHash::default();
+                        let r = render_tiles(&s.scene(t.tau_s), &s.camera, t.tau_s, &s.nu, &|t| h.tile(t));
+                        std::hint::black_box(h.finish());
+                        return r;
+                    }
+                    render_tiles(&s.scene(t.tau_s), &s.camera, t.tau_s, &s.nu, &|t| { std::hint::black_box(t.i[0]); })
+                });
+                let (w, c) = (t0.elapsed().as_secs_f64(), cpu() - c0);
+                if w < best.0 {
+                    let d = counters.as_ref().zip(n0).map_or("no counters".into(), |(c, n0)| {
+                        let f = |(a, b): (&(String, u64, u64), &(String, u64, u64))| format!("{} {:.0} ({:.2})", a.0, (a.1 - b.1) as f64 / 1e6, (a.2 - b.2) as f64 / (a.1 - b.1).max(1) as f64);
+                        c.read().iter().zip(&n0).map(f).collect::<Vec<_>>().join(", ")
+                    });
+                    best = (w, c, d, r);
+                }
             }
-            println!("{n:>6} {:>11.1} {:>8.2} {th:>8} {:>10.1} {:>10.1} {:>9.1} {:>9} {:>9}  {}", s.optics.event(t.tau_s).r_cm / 1e5, r.star_radius_px, w * 1e3, c * 1e3, wh * 1e3, r.sources_drawn, r.sources_merged, load());
+            let (w, c, d, r) = best;
+            println!("{n:>6} {:>11.1} {:>8.2} {th:>8} {:>10.1} {:>10.1} {:>9} {:>9}  {d:<38} {}", s.optics.event(t.tau_s).r_cm / 1e5, r.star_radius_px, w * 1e3, c * 1e3, r.sources_drawn, r.sources_merged, load());
         }
     }
     Ok(())
 }
 
 fn run() -> Result<(), String> {
-    let (cmd, a) = Args::parse(&["out", "tau", "frame", "white", "from", "to", "fits-every", "png-every", "x", "y", "frames", "threads", "repeat", "mock-stars", "jobs"])?;
+    let (cmd, a) = Args::parse(&["out", "tau", "frame", "white", "from", "to", "fits-every", "png-every", "x", "y", "frames", "threads", "repeat", "mock-stars", "hash", "jobs"])?;
     if let Some(n) = a.get("jobs")? {
         rayon::ThreadPoolBuilder::new().num_threads(n).build_global().map_err(|e| e.to_string())?;
     }
@@ -278,8 +296,7 @@ fn run() -> Result<(), String> {
             let mut s = open()?;
             if let Some(n) = a.get::<usize>("mock-stars")? {
                 let m = Arc::get_mut(s.sky.as_mut().ok_or("--mock-stars needs a [sky]")?).unwrap();
-                let lib = &m.points.library;
-                m.points = mock::catalogue(n, 5, unit([-0.8676, -0.1981, 0.4560]), (lib.nu(0), lib.nu(lib.n_nu - 1)));
+                m.points = mock::catalogue(n, 5, unit([-0.8676, -0.1981, 0.4560]), m.points.library.clone(), &m.points.spec);
                 println!("{}", m.points.source.label);
             }
             bench(&s, &a)

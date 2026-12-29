@@ -161,6 +161,7 @@ struct Buf<const NB: usize> {
     quv: Vec<f32>,
     pack: Vec<f32>,
     batch: Batch,
+    prints: psf::Footprints<CHUNK>,
     geom: Box<RowGeom>,
 }
 
@@ -168,7 +169,7 @@ impl<const NB: usize> Buf<NB> {
     fn new() -> Self {
         Buf {
             pts: vec![], out: vec![], star: vec![], raster: vec![], rows: vec![], r2: vec![], cells: vec![], stamp: vec![], epoch: 0, nodes: vec![],
-            hidden: vec![], weights: vec![], quv: vec![], pack: vec![], batch: Batch::default(),
+            hidden: vec![], weights: vec![], quv: vec![], pack: vec![], batch: Batch::default(), prints: Default::default(),
             geom: Box::new(RowGeom { r2: [0.0; ROW], q: [0.0; ROW], az: [0.0; ROW] }),
         }
     }
@@ -256,7 +257,6 @@ fn run<const NB: usize>(scene: &Scene, cam: &Camera, tau_s: f64, nu_in: &[f64], 
         (c.dirs.iter().map(|n| cam.project(*n).unwrap_or((-1e6, -1e6))).collect::<Vec<_>>(), c.flux)
     });
     let doppler = doppler_range(cam, &view);
-    let shift = |lib: &crate::spectra::SpectralLibrary| ShiftTable::<NB>::new(lib, &nu, view.lapse, doppler);
     let ctx = Ctx::<NB> {
         cam,
         view,
@@ -264,8 +264,8 @@ fn run<const NB: usize>(scene: &Scene, cam: &Camera, tau_s: f64, nu_in: &[f64], 
         forms: RowForms::new(&disc.geom, &view),
         disc_box: disc_box(cam, &disc.geom),
         cloud,
-        diffuse: scene.diffuse.map(|d| (d, shift(d.components()), sky_table(&lens))),
-        stars: scene.stars.map(|s| (s, shift(&s.library), ImageTables::new(&lens))),
+        diffuse: scene.diffuse.map(|d| (d, ShiftTable::new(d.components(), &nu, view.lapse, doppler), sky_table(&lens))),
+        stars: scene.stars.map(|s| (s, ShiftTable::new(&s.library, &nu, view.lapse, doppler), ImageTables::new(&lens))),
         merged: vec![],
         disc,
         lens,
@@ -389,31 +389,23 @@ fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, tw: usize, th: usize) -> (Vec<Vis>,
                     let Some((path, rad)) = sx.classify(ch, which) else { continue };
                     let id = (j * JOB + k) as u32;
                     sx.transform(ch, which, &path, batch);
-                    let (mut x0, mut x1, mut y0, mut y1, mut n) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN, 0u64);
-                    for i in 0..ch.len as usize {
-                        let (x, y) = (batch.px[i], batch.py[i]);
-                        if batch.ok[i] && x > -REACH && y > -REACH && x < w + REACH && y < h + REACH {
-                            (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
-                            n += 1;
-                        }
-                    }
+                    let (hit, (x0, x1, y0, y1)) = batch.inside((-REACH, w + REACH, -REACH, h + REACH));
+                    let n = hit.count_ones() as u64;
                     if n > 1 && rad < MERGE_PX {
-                        // f64: the flux of every image is carried exactly.
-                        let (mut m, mut f) = ([0f64; 3], [0f64; NB]);
-                        for i in (0..ch.len as usize).filter(|i| batch.ok[*i]) {
-                            let wt = batch.w[i] as f64;
-                            m = [m[0] + wt, m[1] + wt * batch.px[i] as f64, m[2] + wt * batch.py[i] as f64];
-                            let s = shift.at(cat.spec[ch.start as usize + i] as usize, batch.d[i]);
-                            for b in 0..NB {
-                                f[b] += wt * s[b] as f64;
-                            }
+                        // Every image of the chunk lies within 2 rad pixels.
+                        let (mut m, mut f) = ([0f64; 3], [0f32; NB]);
+                        let spec = &cat.spec[ch.start as usize..][..ch.len as usize];
+                        for i in bits(batch.ok) {
+                            let wt = batch.w[i];
+                            m = [m[0] + wt as f64, m[1] + wt as f64 * batch.px[i] as f64, m[2] + wt as f64 * batch.py[i] as f64];
+                            axpy(&mut f, &shift.at(spec[i] as usize, batch.d[i], batch.ln_d[i]), wt * FLUX_SCALE);
                         }
                         if m[0] > 0.0 {
                             let (x, y) = ((m[1] / m[0]) as f32, (m[2] / m[0]) as f32);
                             if x > -REACH && y > -REACH && x < w + REACH && y < h + REACH {
                                 push(&mut o.tiles, o.vis.len(), (x, x, y, y));
                                 o.vis.push(Vis { chunk: o.spec.len() as u32, which, kind: Kind::Merged(x, y) });
-                                o.spec.push(f.map(|v| (v * FLUX_SCALE as f64) as f32));
+                                o.spec.push(f);
                             }
                         }
                         o.drawn += n;
@@ -460,20 +452,32 @@ fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, tw: usize, th: usize) -> (Vec<Vis>,
     (vis, Lists { start, items }, drawn, merged, spec)
 }
 
-/// Add `v` through the PSF at tile coordinates (x, y) of the padded buffer.
+/// Positions of the set bits, lowest first.
 #[inline(always)]
-fn deposit<const NB: usize>(pts: &mut [[f32; NB]], stride: usize, x: f32, y: f32, v: &[f32; NB]) {
-    let ((ix, wx), (iy, wy)) = (psf::weights(x), psf::weights(y));
+fn bits(mut m: u64) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        let i = m.trailing_zeros() as usize;
+        m &= m.wrapping_sub(1);
+        (i < 64).then_some(i)
+    })
+}
+
+/// Add `v` to the padded tile buffer through the PSF: first pixel of the
+/// footprint in tile coordinates, column `i` of the weights.
+#[inline(always)]
+fn add_footprint<const NB: usize, const N: usize>(
+    pts: &mut [[f32; NB]], stride: usize, (ix, iy): (i32, i32), wx: &[[f32; N]; TAPS], wy: &[[f32; N]; TAPS], i: usize, v: &[f32; NB],
+) {
     // The caller has checked -2 < x < w + 2, so the footprint fits the apron.
     let base = (iy + PAD as i32) as usize * stride + (ix + PAD as i32) as usize;
     let block = &mut pts[base..base + (TAPS - 1) * stride + TAPS];
     for c in 0..NB / 8 {
         let v = lane(v, c);
         for r in 0..TAPS {
-            let vr = v.mul(F8::splat(wy[r]));
+            let vr = v.mul(F8::splat(wy[r][i]));
             let row = &mut block[r * stride..r * stride + TAPS];
             for t in 0..TAPS {
-                let p = vr.mul_add(F8::splat(wx[t]), lane(&row[t], c));
+                let p = vr.mul_add(F8::splat(wx[t][i]), lane(&row[t], c));
                 put(&mut row[t], c, p);
             }
         }
@@ -554,6 +558,7 @@ fn tile<const NB: usize>(ctx: &Ctx<NB>, vis: &[Vis], list: &[u32], tx: usize, ty
 }
 
 #[allow(clippy::too_many_arguments)]
+#[inline(never)]
 fn points_tile<const NB: usize>(ctx: &Ctx<NB>, vis: &[Vis], list: &[u32], x0: usize, y0: usize, w: usize, h: usize, buf: &mut Buf<NB>) {
     let (cat, shift, tables) = ctx.stars.as_ref().unwrap();
     let sx = StarXform::new(cat, &ctx.lens, tables, &ctx.view, ctx.cam);
@@ -566,33 +571,37 @@ fn points_tile<const NB: usize>(ctx: &Ctx<NB>, vis: &[Vis], list: &[u32], x0: us
         let v = &vis[vi as usize];
         let path = match &v.kind {
             Kind::Merged(px, py) => {
-                deposit(pts, stride, px - ox, py - oy, &ctx.merged[v.chunk as usize]);
+                let ((ix, wx), (iy, wy)) = (psf::weights(px - ox), psf::weights(py - oy));
+                add_footprint(pts, stride, (ix, iy), &wx.map(|w| [w]), &wy.map(|w| [w]), 0, &ctx.merged[v.chunk as usize]);
                 continue;
             }
             Kind::Stars(path) => path,
         };
         let ch = &cat.chunks[v.chunk as usize];
-        sx.transform(ch, v.which, path, &mut buf.batch);
-        for i in 0..ch.len as usize {
-            let (x, y) = (buf.batch.px[i] - ox, buf.batch.py[i] - oy);
-            if x > -REACH && y > -REACH && x < xm && y < ym && buf.batch.ok[i] {
-                let wt = buf.batch.w[i] * FLUX_SCALE;
-                let s = shift.at(cat.spec[ch.start as usize + i] as usize, buf.batch.d[i]);
-                let s = scaled(&s, wt);
-                deposit(pts, stride, x, y, &s);
-            }
+        let batch = &mut buf.batch;
+        sx.transform(ch, v.which, path, batch);
+        let (hit, _) = batch.inside((ox - REACH, ox + xm, oy - REACH, oy + ym));
+        let spec = &cat.spec[ch.start as usize..][..ch.len as usize];
+        buf.prints.fill(&batch.px, &batch.py, (ox, oy), ch.len as usize);
+        let p = &buf.prints;
+        for i in bits(hit) {
+            let s = shift.at(spec[i] as usize, batch.d[i], batch.ln_d[i]);
+            let s = scaled(&s, batch.w[i] * FLUX_SCALE);
+            add_footprint(pts, stride, (p.ix[i], p.iy[i]), &p.wx, &p.wy, i, &s);
         }
     }
-    let out = size(&mut buf.out, w * h);
+    // Divide by the solid angle and close up the rows in place: every pixel
+    // moves towards the start of the buffer.
     let mut inv = [0f32; TILE_W];
-    for (y, row) in out.chunks_exact_mut(w).enumerate() {
+    for y in 0..h {
         ctx.cam.inv_omega_row(x0, y0 + y, &mut inv[..w]);
-        inv[..w].iter_mut().for_each(|v| *v *= 1.0 / FLUX_SCALE);
-        let src = &pts[(y + PAD) * stride + PAD..][..w];
-        for x in 0..w {
-            row[x] = scaled(&src[x], inv[x]);
+        let (from, to) = ((y + PAD) * stride + PAD, y * w);
+        let (done, rest) = pts.split_at_mut(from);
+        for ((o, v), k) in done[to..to + w].iter_mut().zip(&rest[..w]).zip(&inv[..w]) {
+            *o = scaled(v, k * (1.0 / FLUX_SCALE));
         }
     }
+    std::mem::swap(&mut buf.pts, &mut buf.out);
 }
 
 /// Coefficients (a, b) of the asymptotic direction a m + b s_hat of a ray seen
@@ -613,6 +622,7 @@ fn sky_coef(lens: &LensTable, th: f64) -> [f64; 3] {
 
 /// Diffuse radiance: exact rays at block corners, bilinear inside. Blocks that
 /// touch the limb are done pixel by pixel.
+#[inline(never)]
 fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, h: usize, buf: &mut Buf<NB>) -> (u64, f32) {
     let (sky, shift, table) = ctx.diffuse.as_ref().unwrap();
     let nc = shift.n_spec;
@@ -644,10 +654,10 @@ fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, 
         sky.weights(comb(m, a, s, b), px * pix * d * a.abs().max(dr), wt);
         // I_cam(nu) = D_tot^3 I_inf(nu/D_tot).
         let dt = (d / ctx.view.lapse) as f32;
-        let d3 = dt * dt * dt;
+        let (d3, ln_d) = (dt * dt * dt, d.ln() as f32);
         let (mut o, mut size) = ([0f32; NB], [0f32; NB]);
         for (c, w) in wt.iter().enumerate() {
-            let t = scaled(&shift.at(c, d as f32), w * d3);
+            let t = scaled(&shift.at(c, d as f32, ln_d), w * d3);
             axpy(&mut o, &t, 1.0);
             axpy(&mut size, &t.map(f32::abs), 1.0);
         }
@@ -752,6 +762,7 @@ fn disc_box(cam: &Camera, g: &DiscGeom) -> Option<(f64, f64, f64, f64)> {
     Some((b.0 - 1.0, b.1 + 1.0, b.2 - 1.0, b.3 + 1.0))
 }
 
+#[inline(never)]
 fn cloud_tile<const NB: usize>(ctx: &Ctx<NB>, (pos, flux): &(Vec<(f64, f64)>, Vec<f64>), x0: usize, y0: usize, w: usize, h: usize, star: &mut Vec<[f32; NB]>) -> bool {
     if let Some((a, b, c, d)) = ctx.disc_box {
         let r = TAPS as f64;
@@ -800,6 +811,7 @@ fn cloud_tile<const NB: usize>(ctx: &Ctx<NB>, (pos, flux): &(Vec<(f64, f64)>, Ve
 /// The resolved disc through the PSF. Well inside the limb the surface is
 /// smooth and samples at pixel centres suffice; at the limb the PSF is
 /// integrated over half-pixel cells, each cut by the limb in closed form.
+#[inline(never)]
 fn raster_tile<const NB: usize, const NS: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, h: usize, buf: &mut Buf<NB>) -> bool {
     if let Some((a, b, c, d)) = ctx.disc_box {
         let k = 3.0;

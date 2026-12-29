@@ -15,16 +15,20 @@ use crate::camera::{Camera, Projection, View};
 use crate::lens::{BitTable, LensTable, cubic};
 use crate::math::*;
 use crate::optics::Provenance;
+use crate::simd::F8;
 use crate::spectra::SpectralLibrary;
 use rayon::prelude::*;
 use std::f64::consts::PI;
 
 pub const CHUNK: usize = 64;
+const LANES: usize = 8;
 /// Chunks per group for the first culling step.
 pub const GROUP: usize = 32;
 /// Smallest 1 - cos(Phi) in the image tables (Phi = 1.4e-4 rad); closer to the
 /// lens axis every star takes the exact map.
 const X_LO: f64 = 1e-8;
+/// Smallest angle from the lens axis at which a chunk takes the cubics, rad.
+const PHI_POLY: f64 = 0.03;
 
 pub struct Chunk {
     pub start: u32,
@@ -35,6 +39,8 @@ pub struct Chunk {
 }
 
 pub struct PointCatalogue {
+    /// Columns; x, y, z, amp carry `LANES` zeros past the last star, so that
+    /// eight-lane loads at the end of the last chunk stay inside.
     pub x: Vec<f32>,
     pub y: Vec<f32>,
     pub z: Vec<f32>,
@@ -63,12 +69,28 @@ fn morton(d: V3) -> u64 {
     face << 26 | spread(u) | spread(v) << 1
 }
 
+/// The library with its most used spectra first and unused ones dropped, and
+/// the new index of each old one. A few hundred spectra serve most stars;
+/// together they stay in cache.
+fn by_popularity(lib: SpectralLibrary, used: &[u16]) -> (SpectralLibrary, Vec<u16>) {
+    let mut count = vec![0u32; lib.len()];
+    used.iter().for_each(|s| count[*s as usize] += 1);
+    let mut order: Vec<usize> = (0..lib.len()).filter(|s| count[*s] > 0).collect();
+    order.sort_by_key(|s| (std::cmp::Reverse(count[*s]), *s));
+    let mut rank = vec![0u16; lib.len()];
+    order.iter().enumerate().for_each(|(new, old)| rank[*old] = new as u16);
+    let spectra = order.iter().flat_map(|s| lib.spectra[s * lib.n_nu..][..lib.n_nu].iter().copied()).collect();
+    (SpectralLibrary { spectra, ..lib }, rank)
+}
+
 impl PointCatalogue {
     /// `dirs`: unit vectors at infinity, ICRS. F_nu(nu) of source i at infinity
-    /// = amplitude[i] * library[spectrum[i]](nu), erg s^-1 cm^-2 Hz^-1.
+    /// = amplitude[i] * library[spectrum[i]](nu), erg s^-1 cm^-2 Hz^-1. Stars
+    /// and library are reordered.
     #[track_caller]
     pub fn build(dirs: &[V3], amplitude: &[f32], spectrum: &[u16], library: SpectralLibrary, source: Provenance) -> Self {
         let n = dirs.len();
+        assert!(library.len() <= 1 << 16, "{} spectra do not fit a 16-bit index", library.len());
         assert!(n < u32::MAX as usize && amplitude.len() == n && spectrum.len() == n, "column lengths differ: {n}, {}, {}", amplitude.len(), spectrum.len());
         let mut key: Vec<(u64, u32)> = dirs
             .par_iter()
@@ -81,10 +103,11 @@ impl PointCatalogue {
             })
             .collect();
         key.par_sort_unstable();
+        let (library, rank) = by_popularity(library, spectrum);
         let col = |k: usize| key.par_iter().map(|&(_, i)| dirs[i as usize][k] as f32).collect::<Vec<f32>>();
         let (x, y, z) = (col(0), col(1), col(2));
         let amp: Vec<f32> = key.par_iter().map(|&(_, i)| amplitude[i as usize]).collect();
-        let spec: Vec<u16> = key.par_iter().map(|&(_, i)| spectrum[i as usize]).collect();
+        let spec: Vec<u16> = key.par_iter().map(|&(_, i)| rank[spectrum[i as usize] as usize]).collect();
         // A chunk never spans two coarse cells (6 x 4^4), which bounds its radius.
         let mut bounds: Vec<(u32, u32)> = Vec::with_capacity(n / CHUNK * 5 / 4 + 1);
         let mut s = 0;
@@ -115,13 +138,17 @@ impl PointCatalogue {
                 (c, r.fold(0.0, f64::max) + 1e-6)
             })
             .collect();
-        PointCatalogue { x, y, z, amp, spec, chunks, groups, library, source }
+        let pad = |mut v: Vec<f32>| {
+            v.extend([0.0; LANES]);
+            v
+        };
+        PointCatalogue { x: pad(x), y: pad(y), z: pad(z), amp: pad(amp), spec, chunks, groups, library, source }
     }
     pub fn len(&self) -> usize {
-        self.x.len()
+        self.spec.len()
     }
     pub fn is_empty(&self) -> bool {
-        self.x.is_empty()
+        self.spec.is_empty()
     }
 }
 
@@ -208,42 +235,96 @@ pub struct StarXform<'a> {
 
 /// How a chunk's stars are transformed.
 pub enum Path {
-    Poly { c0: f32, a: [f32; 4], b: [f32; 4], m: [f32; 4] },
+    /// Cubics for a, b and the magnification in x - x0, x = 1 - cos(Phi);
+    /// Doppler factor at the chunk's centre and its logarithm.
+    /// stars beyond `x_max` have no image.
+    Poly { x0: f32, x_max: f32, a: [f32; 4], b: [f32; 4], m: [f32; 4], d: f32, ln_d: f32 },
     Exact,
 }
 
 /// Structure of arrays for up to 64 transformed stars. `w` multiplies
-/// S(nu/D_tot) to give F_nu in the camera frame; `z` <= 0 marks no image.
+/// S(nu/D_tot) to give F_nu in the camera frame.
 pub struct Batch {
     pub px: [f32; CHUNK],
     pub py: [f32; CHUNK],
     pub d: [f32; CHUNK],
+    pub ln_d: [f32; CHUNK],
     pub w: [f32; CHUNK],
-    pub ok: [bool; CHUNK],
+    /// Bit i is set when star i has an image.
+    pub ok: u64,
 }
 
 impl Default for Batch {
     fn default() -> Self {
-        Batch { px: [0.0; CHUNK], py: [0.0; CHUNK], d: [1.0; CHUNK], w: [0.0; CHUNK], ok: [false; CHUNK] }
+        let z = [0.0; CHUNK];
+        Batch { px: z, py: z, d: z, ln_d: z, w: z, ok: 0 }
     }
 }
 
-/// atan(x) for x in [0, inf) times 1/x, f32, by reduction to [0, tan(pi/8)].
+impl Batch {
+    /// Bits of the stars with x0 < px < x1 and y0 < py < y1, and the bounding
+    /// box (x0, x1, y0, y1) of their positions.
+    #[inline(always)]
+    pub fn inside(&self, (x0, x1, y0, y1): (f32, f32, f32, f32)) -> (u64, (f32, f32, f32, f32)) {
+        let s = F8::splat;
+        let (big, mut lo, mut hi) = (s(f32::MAX), [s(f32::MAX); 2], [s(f32::MIN); 2]);
+        let mut m = 0u64;
+        let (px, py) = (self.px.as_chunks::<LANES>().0, self.py.as_chunks::<LANES>().0);
+        for k in 0..CHUNK / LANES {
+            let ok = (self.ok >> (k * LANES)) as u8;
+            if ok == 0 {
+                continue;
+            }
+            let (x, y) = (F8::load(&px[k]), F8::load(&py[k]));
+            let t = s(x0).lt(x).and(x.lt(s(x1))).and(s(y0).lt(y)).and(y.lt(s(y1)));
+            m |= ((t.bits() & ok) as u64) << (k * LANES);
+            // Lanes without an image hold positions of earlier stars or of
+            // none; they can only widen the box, never shrink it.
+            for (i, v) in [x, y].into_iter().enumerate() {
+                lo[i] = t.select(v, big).min(lo[i]);
+                hi[i] = t.select(v, s(f32::MIN)).max(hi[i]);
+            }
+        }
+        let red = |v: F8, f: fn(f32, f32) -> f32| {
+            let mut o = [0f32; LANES];
+            v.store(&mut o);
+            o.into_iter().reduce(f).unwrap()
+        };
+        (m, (red(lo[0], f32::min), red(hi[0], f32::max), red(lo[1], f32::min), red(hi[1], f32::max)))
+    }
+}
+
+/// Angle in [0, pi] of the point (z, s), s >= 0.
 #[inline(always)]
-fn atan2_pos(s: f32, z: f32) -> f32 {
-    // Angle in [0, pi] of the point (z, s), s >= 0.
-    let (a, off) = if z >= s {
-        (s / z, 0.0)
-    } else if z <= -s {
-        (s / z, std::f32::consts::PI)
-    } else {
-        (-z / s, std::f32::consts::FRAC_PI_2)
-    };
+fn atan2_pos(s: F8, z: F8) -> F8 {
+    let (c, zero) = (F8::splat, F8::splat(0.0));
+    let neg_z = zero.sub(z);
+    // |z| < s: atan(-z/s) + pi/2. Otherwise atan(s/z), plus pi for z < 0.
+    let mid = neg_z.lt(s).and(z.lt(s));
+    let a = mid.select(neg_z, s).div(mid.select(s, z));
+    let off = mid.select(c(std::f32::consts::FRAC_PI_2), z.lt(zero).select(c(std::f32::consts::PI), zero));
     // One more halving: atan a = 2 atan(a/(1 + sqrt(1 + a^2))).
-    let h = a / (1.0 + a.mul_add(a, 1.0).sqrt());
-    let q = h * h;
-    let p = q.mul_add(q.mul_add(q.mul_add(q.mul_add(q.mul_add(-1.0 / 11.0, 1.0 / 9.0), -1.0 / 7.0), 1.0 / 5.0), -1.0 / 3.0), 1.0);
-    (2.0 * h).mul_add(p, off)
+    let h = a.div(a.mul_add(a, c(1.0)).sqrt().add(c(1.0)));
+    let q = h.mul(h);
+    let mut p = c(-1.0 / 11.0);
+    for k in [1.0 / 9.0, -1.0 / 7.0, 1.0 / 5.0, -1.0 / 3.0, 1.0] {
+        p = q.mul_add(p, c(k));
+    }
+    h.add(h).mul_add(p, off)
+}
+
+/// ln(d) near `r`: twice the Taylor series of artanh(z), z = (d - r)/(d + r),
+/// to z^9. |z| < 0.2 gives an error below 4e-9.
+#[inline(always)]
+fn ln_near(d: F8, r: f32, ln_r: f32) -> F8 {
+    let c = F8::splat;
+    let z = d.sub(c(r)).div(d.add(c(r)));
+    let q = z.mul(z);
+    let mut p = c(1.0 / 9.0);
+    for k in [1.0 / 7.0, 1.0 / 5.0, 1.0 / 3.0, 1.0] {
+        p = q.mul_add(p, c(k));
+    }
+    z.add(z).mul_add(p, c(ln_r))
 }
 
 impl<'a> StarXform<'a> {
@@ -329,12 +410,20 @@ impl<'a> StarXform<'a> {
         if which == Image::Secondary && phi - rho > reach {
             return None;
         }
-        let near_limit = if which == Image::Secondary { phi + rho >= reach } else { phi - rho <= -reach };
-        // cos(Phi) in f32 carries 6e-8, a relative 6e-8/Phi^2 in the stretch.
-        if phi < (6.0 * rho).max(0.08) || near_limit {
+        // The secondary image ends where its ray grazes the star, at Phi =
+        // reach; so does the primary one behind a star too weak to focus.
+        let ends = which == Image::Secondary && phi + rho >= reach;
+        // Closer to the axis the cubic does not follow the map, and rounding of
+        // the catalogue positions (6e-8) is stretched by more than 1/0.03.
+        if phi < (6.0 * rho).max(PHI_POLY) || which == Image::Primary && phi - rho <= -reach || ends && reach < 2.0 * PHI_POLY {
             return Some((Path::Exact, f64::INFINITY));
         }
-        let [a, b, mag] = self.coef(n, which)?;
+        let [a, b, mag] = if ends {
+            let k = image_coef(self.lens, phi.min(reach), which).expect("inside the branch");
+            [k.a, k.b, k.mag]
+        } else {
+            self.coef(n, which)?
+        };
         let (d, v) = self.view.to_camera(comb(n, a, self.view.s_hat, b));
         // Local stretch of the image: tangential |a|, radial mag/|a|, then the
         // conformal aberration factor 1/D_b. Phi changes by at most a sixth
@@ -346,11 +435,18 @@ impl<'a> StarXform<'a> {
         if off > self.half_diag + rad + margin {
             return None;
         }
-        let (lo, hi) = ((phi + rho).min(PI).cos(), (phi - rho).cos());
-        let (c0, h) = (0.5 * (lo + hi), 0.5 * (hi - lo));
+        let x_of = |phi: f64| 2.0 * (0.5 * phi).sin().powi(2);
+        let (lo, hi) = if ends { (x_of((phi - rho).min(reach - 2e-3)), x_of(reach)) } else { (x_of(phi - rho), x_of((phi + rho).min(PI))) };
+        let (x0, h) = (0.5 * (lo + hi), 0.5 * (hi - lo));
         let mut y = [[0f64; 4]; 3];
         for (j, u) in [-1.0, -1.0 / 3.0, 1.0 / 3.0, 1.0].into_iter().enumerate() {
-            let k = self.tables.at((1.0 - c0 - h * u).clamp(X_LO, 2.0), which);
+            let x = (x0 + h * u).clamp(X_LO, 2.0);
+            let k = if ends {
+                let k = image_coef(self.lens, (2.0 * (0.5 * x).sqrt().asin()).min(reach), which).expect("inside the branch");
+                [k.a, k.b, k.mag]
+            } else {
+                self.tables.at(x, which)
+            };
             if !k[0].is_finite() {
                 return Some((Path::Exact, f64::INFINITY));
             }
@@ -361,65 +457,74 @@ impl<'a> StarXform<'a> {
             let p = cubic(y);
             [p[0] as f32, (p[1] * i) as f32, (p[2] * i * i) as f32, (p[3] * i * i * i) as f32]
         };
-        Some((Path::Poly { c0: c0 as f32, a: fit(y[0]), b: fit(y[1]), m: fit(y[2]) }, rad * self.cam.f_px))
+        let x_max = if ends { hi as f32 } else { f32::MAX };
+        let path = Path::Poly { x0: x0 as f32, x_max, a: fit(y[0]), b: fit(y[1]), m: fit(y[2]), d: d as f32, ln_d: d.ln() as f32 };
+        Some((path, rad * self.cam.f_px))
     }
 
+    /// Transform every star of a chunk.
     #[inline(always)]
     pub fn transform(&self, ch: &Chunk, which: Image, path: &Path, out: &mut Batch) {
         let (s, l) = (ch.start as usize, ch.len as usize);
-        let r = s..s + l;
-        let (x, y, z, amp) = (&self.cat.x[r.clone()], &self.cat.y[r.clone()], &self.cat.z[r.clone()], &self.cat.amp[r]);
+        assert!(l > 0 && l <= CHUNK, "chunk of {l} stars");
+        out.ok = 0;
         match path {
-            Path::Poly { c0, a, b, m } => {
-                let g = (self.inv_lapse2 / self.view.lapse) as f32;
+            Path::Poly { x0, x_max, a, b, m, d: dc, ln_d } => {
+                let c = F8::splat;
+                // l <= CHUNK, and the columns extend LANES beyond the last star.
+                let n = l.div_ceil(LANES);
+                let col = |v: &'a [f32]| &v[s..s + n * LANES].as_chunks::<LANES>().0[..n];
+                let (xs, ys, zs, amps) = (col(&self.cat.x), col(&self.cat.y), col(&self.cat.z), col(&self.cat.amp));
+                let g = c((self.inv_lapse2 / self.view.lapse) as f32);
+                let (cx, cy, f) = (c(self.cx), c(self.cy), c(self.f));
+                let zero = c(0.0);
                 let pinhole = self.cam.projection == Projection::Pinhole;
-                let mut zc = [0f32; CHUNK];
-                for i in 0..l {
-                    let c = x[i].mul_add(self.s[0], y[i].mul_add(self.s[1], z[i] * self.s[2])) - c0;
-                    let pa = c.mul_add(c.mul_add(c.mul_add(a[3], a[2]), a[1]), a[0]);
-                    let pb = c.mul_add(c.mul_add(c.mul_add(b[3], b[2]), b[1]), b[0]);
-                    let pm = c.mul_add(c.mul_add(c.mul_add(m[3], m[2]), m[1]), m[0]);
+                for k in 0..n {
+                    let (x, y, z) = (F8::load(&xs[k]), F8::load(&ys[k]), F8::load(&zs[k]));
+                    // 1 - cos(Phi) = |n - s|^2/2, without cancellation.
+                    let e = (x.sub(c(self.s[0])), y.sub(c(self.s[1])), z.sub(c(self.s[2])));
+                    let t = e.0.mul_add(e.0, e.1.mul_add(e.1, e.2.mul(e.2))).mul(c(0.5));
+                    let seen = t.lt(c(*x_max)).bits();
+                    let t = t.sub(c(*x0));
+                    let poly = |p: &[f32; 4]| t.mul_add(t.mul_add(t.mul_add(c(p[3]), c(p[2])), c(p[1])), c(p[0]));
+                    let (pa, pb, pm) = (poly(a), poly(b), poly(m));
                     let lin = |k: usize| {
                         let q = &self.rows[k];
-                        let t = x[i].mul_add(q[1], y[i].mul_add(q[2], z[i] * q[3]));
-                        pa.mul_add(t, pb.mul_add(self.rs[k], q[0]))
+                        let t = x.mul_add(c(q[1]), y.mul_add(c(q[2]), z.mul(c(q[3]))));
+                        pa.mul_add(t, pb.mul_add(c(self.rs[k]), c(q[0])))
                     };
                     let (d, u, v, w) = (lin(0), lin(1), lin(2), lin(3));
-                    out.d[i] = d;
-                    out.w[i] = amp[i] * pm * d * g;
-                    out.px[i] = u;
-                    out.py[i] = v;
-                    zc[i] = w;
+                    let (q, ok) = if pinhole {
+                        (f.div(w), zero.lt(w).bits())
+                    } else {
+                        let r = u.mul_add(u, v.mul(v)).sqrt();
+                        // On the optical axis the angle over its sine is one.
+                        let on = zero.lt(r);
+                        (on.select(f.mul(atan2_pos(r, w)).div(on.select(r, c(1.0))), f), u8::MAX)
+                    };
+                    let o = k * LANES;
+                    let at = |v: &'_ mut [f32; CHUNK], x: F8| x.store((&mut v[o..o + LANES]).try_into().unwrap());
+                    at(&mut out.px, u.mul_add(q, cx));
+                    at(&mut out.py, zero.sub(v).mul_add(q, cy));
+                    at(&mut out.d, d);
+                    at(&mut out.ln_d, ln_near(d, *dc, *ln_d));
+                    at(&mut out.w, F8::load(&amps[k]).mul(pm).mul(d).mul(g));
+                    out.ok |= ((ok & seen) as u64) << o;
                 }
-                if pinhole {
-                    for i in 0..l {
-                        let k = self.f / zc[i];
-                        out.px[i] = out.px[i].mul_add(k, self.cx);
-                        out.py[i] = out.py[i].mul_add(-k, self.cy);
-                        out.ok[i] = zc[i] > 0.0;
-                    }
-                } else {
-                    for i in 0..l {
-                        let (u, v) = (out.px[i], out.py[i]);
-                        let s = u.mul_add(u, v * v).sqrt();
-                        let k = if s > 0.0 { self.f * atan2_pos(s, zc[i]) / s } else { self.f / zc[i].abs() };
-                        out.px[i] = u.mul_add(k, self.cx);
-                        out.py[i] = v.mul_add(-k, self.cy);
-                        out.ok[i] = true;
-                    }
+                if l < CHUNK {
+                    out.ok &= (1 << l) - 1;
                 }
             }
             Path::Exact => {
                 for i in 0..l {
-                    match self.exact(unit([x[i] as f64, y[i] as f64, z[i] as f64]), which) {
-                        Some((px, py, d, w)) => {
-                            out.px[i] = px as f32;
-                            out.py[i] = py as f32;
-                            out.d[i] = d as f32;
-                            out.w[i] = amp[i] * w as f32;
-                            out.ok[i] = true;
-                        }
-                        None => out.ok[i] = false,
+                    let n = [self.cat.x[s + i], self.cat.y[s + i], self.cat.z[s + i]];
+                    if let Some((px, py, d, w)) = self.exact(unit(n.map(|v| v as f64)), which) {
+                        out.px[i] = px as f32;
+                        out.py[i] = py as f32;
+                        out.d[i] = d as f32;
+                        out.ln_d[i] = d.ln() as f32;
+                        out.w[i] = self.cat.amp[s + i] * w as f32;
+                        out.ok |= 1 << i;
                     }
                 }
             }

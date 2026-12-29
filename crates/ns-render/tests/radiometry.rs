@@ -218,7 +218,7 @@ impl SurfaceRadiance for Dark {
 /// The chunk polynomials against one-by-one exact transforms of every star, on a whole frame.
 #[test]
 fn chunked_catalogue_equals_the_exact_transform() {
-    let cat = catalogue(60_000, 5, unit([0.1, 0.4, 1.0]), LIB_RANGE);
+    let cat = catalogue(60_000, 5, unit([0.1, 0.4, 1.0]), mock::star_library(LIB_RANGE), &mock::cool_pool(256));
     let o = ToyOptics { flat: flat(1e7, 0.4), rg_over_r: 0.04, r_g: 4e5 };
     let c = cam(480, 270, 60.0);
     let ev = o.event(0.0);
@@ -255,7 +255,7 @@ fn chunked_catalogue_equals_the_exact_transform() {
 #[test]
 fn frames_are_bit_identical_for_any_thread_count() {
     let pole = unit([0.1, 0.4, 1.0]);
-    let cat = catalogue(50_000, 5, pole, LIB_RANGE);
+    let cat = catalogue(50_000, 5, pole, mock::star_library(LIB_RANGE), &mock::cool_pool(256));
     let sky = BandSky::new(pole, LIB_RANGE);
     let o = ToyOptics { flat: flat(1e7, 0.4), rg_over_r: 0.04, r_g: 4e5 };
     let c = cam(640, 360, 60.0);
@@ -284,13 +284,13 @@ fn linear_spectra_stay_between_their_samples() {
     let (mut lo, mut hi, mut worst) = (f32::MAX, f32::MIN, 0f64);
     for i in 0..=20_000 {
         let d = 0.7 + 0.7 * i as f64 / 20_000.0;
-        for (b, s) in t.at(0, d as f32).into_iter().enumerate() {
+        for (b, s) in t.at(0, d as f32, d.ln() as f32).into_iter().enumerate() {
             (lo, hi) = (lo.min(s), hi.max(s));
             worst = worst.max((s as f64 - lib.eval(0, NU8[b] * 0.98 / d)).abs());
         }
     }
-    println!("samples in [0, 7]; interpolated range [{lo}, {hi}]; largest distance to the direct interpolant {worst:.2} (step between samples up to 7)");
+    println!("samples in [0, 7]; interpolated range [{lo}, {hi}]; largest distance to the direct interpolant {worst:.1e} (step between samples up to 7)");
     assert!(lo >= 0.0 && hi <= 7.0);
-    // Half a sample step apart in ln(nu): at most 1/4 of the largest kink 6 + 7.
-    assert!(worst < 3.25);
+    // f32 places a point within 2e-5 of a sample step: 1.5e-4 of the largest step 7.
+    assert!(worst < 5e-4);
 }

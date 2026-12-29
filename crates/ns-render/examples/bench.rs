@@ -36,7 +36,7 @@ fn main() {
     let pole = unit([0.1, 0.4, 1.0]);
     let r = (1.0e14, 3.0e15);
     let t = Instant::now();
-    let cat = catalogue(n, 5, pole, r);
+    let cat = catalogue(n, 5, pole, star_library(r), &cool_pool(256));
     println!("catalogue {n} in {:.1} s, {} chunks", t.elapsed().as_secs_f64(), cat.chunks.len());
     let sky = BandSky::new(pole, r);
     let nu: Vec<f64> = (0..8).map(|k| 3.7e14 + 0.6e14 * k as f64).collect();

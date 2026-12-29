@@ -75,7 +75,7 @@ fn star_images_trace_back_to_their_stars() {
         let radial = s.optics.lens(ev.r_cm);
         let lt = lens::LensTable::new(&*radial);
         let tb = stars::ImageTables::new(&lt);
-        let cat = mock::catalogue(1, 1, [0.0, 0.0, 1.0], (1e14, 3e15));
+        let cat = mock::catalogue(1, 1, [0.0, 0.0, 1.0], mock::star_library((1e14, 3e15)), &[0]);
         let sx = stars::StarXform::new(&cat, &lt, &tb, &v, &s.camera);
         let (mut worst, mut n) = ([0f64; 2], [0; 2]);
         for i in 0..200_000u64 {

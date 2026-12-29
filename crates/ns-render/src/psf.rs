@@ -9,6 +9,8 @@
 //! negative or cut off. The optics (diffraction, glare) are applied by
 //! `ns-display` to the HDR frame.
 
+use crate::simd::F8;
+
 /// Number of pixels per axis.
 pub const TAPS: usize = 4;
 /// Standard deviation per axis in pixels, 1/sqrt(3).
@@ -45,4 +47,44 @@ pub fn weights_f64(x: f64) -> (i32, [f64; 4]) {
     let (a, d) = (s.powi(3) / 6.0, t.powi(3) / 6.0);
     let b = 0.5 * t.powi(3) + 2.0 / 3.0 - t * t;
     (fl as i32, [a, b, 1.0 - (a + b + d), d])
+}
+
+/// Footprints of up to 64 sources: first pixel and four weights per axis.
+pub struct Footprints<const N: usize> {
+    pub ix: [i32; N],
+    pub iy: [i32; N],
+    pub wx: [[f32; N]; TAPS],
+    pub wy: [[f32; N]; TAPS],
+}
+
+impl<const N: usize> Default for Footprints<N> {
+    fn default() -> Self {
+        Footprints { ix: [0; N], iy: [0; N], wx: [[0.0; N]; TAPS], wy: [[0.0; N]; TAPS] }
+    }
+}
+
+impl<const N: usize> Footprints<N> {
+    /// `weights` of the first `n` entries of x - x0 and y - y0, eight at a time.
+    #[inline(always)]
+    pub fn fill(&mut self, x: &[f32; N], y: &[f32; N], (x0, y0): (f32, f32), n: usize) {
+        assert!(n <= N && N % 8 == 0);
+        let c = F8::splat;
+        for (v, v0, ix, w) in [(x, x0, &mut self.ix, &mut self.wx), (y, y0, &mut self.iy, &mut self.wy)] {
+            for k in 0..n.div_ceil(8) {
+                let r = 8 * k..8 * k + 8;
+                let u = F8::load(v[r.clone()].try_into().unwrap()).sub(c(v0)).sub(c(1.5));
+                let fl = u.floor();
+                fl.store_int((&mut ix[r.clone()]).try_into().unwrap());
+                let t = u.sub(fl);
+                let s = c(1.0).sub(t);
+                // t^3/6 and 2/3 - t^2 (1 - t/2): sums of rounded terms that
+                // stay positive.
+                let cube = |t: F8| t.mul(t).mul(t).mul(c(1.0 / 6.0));
+                let mid = |t: F8| t.mul(t).mul_add(t.mul_add(c(0.5), c(-1.0)), c(2.0 / 3.0));
+                for (w, p) in w.iter_mut().zip([cube(s), mid(t), mid(s), cube(t)]) {
+                    p.store((&mut w[r.clone()]).try_into().unwrap());
+                }
+            }
+        }
+    }
 }
