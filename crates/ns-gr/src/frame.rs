@@ -2,17 +2,21 @@
 //! precision, built on first use.
 use crate::bound::{self, N32, N64};
 use crate::camera::{Camera, Projection};
-use crate::exact::{self, C_CGS, Ends};
+use crate::exact::{self, Ends};
 use crate::maps::{Fitter, LogMap};
-use crate::pixel::{Consts, LITERALS, Maps, Mode, POL_SCALE, ROW32_MAX, Row, Row32, Sights, Source, kernel, project};
+use crate::pixel::{Consts, Maps, Mode, ROW32_MAX, SPAN_MAX, Row, Row32, Sights, Source, kernel, project};
+pub use crate::audit::Certificate;
 pub use crate::pixel::{RUN, Run, Run32, Spin};
+use crate::setup::{Starts, constants};
 use crate::simd::{Portable, Scalar};
+#[cfg(test)]
+use crate::simd::Vector;
 use crate::star::Star;
 use crate::vec3::*;
 use std::sync::{LazyLock, OnceLock};
 
-static FITTER64: LazyLock<Fitter<N64>> = LazyLock::new(Fitter::new);
-static FITTER32: LazyLock<Fitter<N32>> = LazyLock::new(Fitter::new);
+pub(crate) static FITTER64: LazyLock<Fitter<N64>> = LazyLock::new(Fitter::new);
+pub(crate) static FITTER32: LazyLock<Fitter<N32>> = LazyLock::new(Fitter::new);
 
 type Lanes64 = Portable<f64, 8>;
 type Lanes32 = Portable<f32, 32>;
@@ -23,15 +27,14 @@ pub struct Frame {
     pub(crate) ends: Ends<f64>,
     /// `1 - kappa^2`, without cancellation
     pub(crate) delta2: f64,
-    x_r: f64,
+    pub(crate) x_r: f64,
     pub(crate) kappa: f64,
     pub(crate) c: Consts<f64>,
     /// phase the star turns during the light-time spread of its disc
     span: f64,
     /// where the maps start, see `Frame::new`
-    u0: f64,
+    pub(crate) u0: f64,
     g0: f64,
-    t0: f64,
     maps64: OnceLock<Maps<f64, N64>>,
     maps32: OnceLock<Maps<f32, N32>>,
     /// azimuth swept by the sight line along the limb
@@ -42,22 +45,45 @@ pub struct Frame {
     pub(crate) a_limb: f64,
     avx: bool,
     vectors: bool,
-    equidistant: bool,
-    near: bool,
+    pub(crate) equidistant: bool,
+    pub(crate) near: bool,
     /// the `f32` rows converge for this focal length
-    narrow: bool,
+    pub(crate) narrow: bool,
 }
 
-/// `(cos psi, sin psi/sin alpha, delay)` at `w = cos alpha`; delay in `r_g/c`
-/// relative to the radial ray.
-fn star_functions(e: &Ends<f64>, t0: f64, w: f64) -> [f64; 3] {
+/// `psi/sin alpha` at `w = cos alpha`, and `sin alpha`.
+fn arc_ratio(e: &Ends<f64>, w: f64) -> [f64; 2] {
     let sa = ((1.0 - w) * (1.0 + w)).sqrt();
-    if sa < 1e-9 {
-        // radial limit: psi = beta dv, beta = sin(alpha)/x_R
-        return [1.0, e.dv / Ends::rtq(e.vr), 0.0];
-    }
-    let (s, c) = exact::psi(e, sa, w).sin_cos();
-    [c, s / sa, exact::light_time_rg(e, sa, w) - t0]
+    // radial limit: psi = beta dv, beta = sin(alpha)/x_R
+    [if sa < 1e-9 { e.dv / Ends::rtq(e.vr) } else { exact::psi(e, sa, w) / sa }, sa]
+}
+
+/// `(cos psi, sin psi/sin alpha, delay)` as functions of `u = u0 + cos alpha`;
+/// delay in `r_g/c` after the radial ray.
+///
+/// At fixed ends `dT = beta dpsi` (theorem 3), `beta = sin(alpha)/x_R`. So
+/// `T = beta psi - (1/x_R) int_w^1 w' (psi/sin alpha)(w') dw'`,
+/// and the arc is the only function that is needed.
+fn star_map<S: Scalar, const N: usize>(e: &Ends<f64>, u0: f64, m: u32, fit: &Fitter<N>) -> LogMap<S, 3, N> {
+    let ix = 1.0 / Ends::rtq(e.vr);
+    let mut above = 0.0; // the integral from the upper end of the piece to w = 1
+    LogMap::compile(u0, 1.0 + u0, m, fit, |p| {
+        let w = p.u.map(|u| u - u0);
+        let r = w.map(|w| arc_ratio(e, w));
+        let (tail, all, low, high) = fit.integrals(&std::array::from_fn(|j| w[j] * r[j][0]));
+        // the ends of a piece in units of its rounded half length
+        let top = (p.ends[1] - 1.0) * high;
+        let mut y = [[0.0; N]; 3];
+        for j in 0..N {
+            let [q, sa] = r[j];
+            let (s, c) = (q * sa).sin_cos();
+            y[0][j] = c;
+            y[1][j] = if sa < 1e-9 { q } else { s / sa };
+            y[2][j] = (sa * sa * q - (above + p.half * (tail[j] + top))) * ix;
+        }
+        above += p.half * (all + top - (p.ends[0] + 1.0) * low);
+        y
+    })
 }
 
 /// `(cos Phi, kappa sin Phi / sin xi)` at `Y = 1 - cos xi`.
@@ -74,87 +100,22 @@ fn sky_functions(vc: f64, kappa: f64, y: f64) -> [f64; 2] {
 impl Frame {
     pub fn new(star: &Star, cam: &Camera) -> Frame {
         let ev = &cam.ev;
-        let rg = star.rg;
-        let ends_dd = Ends::new(rg, star.radius, ev.r);
+        let ends_dd = Ends::new(star.rg, star.radius, ev.r);
         let ends = ends_dd.map(|x| x.hi);
-        let (vr, vc) = (ends.vr, ends.vc);
-        let (x_r, delta2) = (Ends::rtq(vr), ends_dd.one_minus_kappa2().hi);
+        let (x_r, delta2) = (Ends::rtq(ends_dd.vr).hi, ends_dd.one_minus_kappa2().hi);
+        let kappa = (Ends::rtq(ends_dd.vc) / Ends::rtq(ends_dd.vr)).hi;
         let cos_limb = delta2.sqrt();
-        let kappa = Ends::rtq(vc) / x_r;
-        let kappa2 = kappa * kappa;
 
         let u0 = bound::star_start(x_r, cos_limb / kappa);
         let (y0, g0) = bound::sky_start(x_r, kappa, cos_limb);
-        let t0 = exact::light_time_rg(&ends, 0.0, 1.0);
-
-        let r_hat = ev.position;
-        // e2 = axis x r_hat has no spin component; any normal will do on the pole
-        let side = cross(star.axis, r_hat);
-        let e2 = if norm(side) > 1e-9 { unit(side, "e2") } else { cross(star.axis, star.meridian) };
-        let e2 = unit_orthogonal(e2, r_hat, "e2");
-        let e1 = cross(e2, r_hat);
-        // the spin axis in this frame; its component on e2 is rounding
-        let (ct, st) = (dot(star.axis, r_hat), -dot(star.axis, e1));
-        let m = cam.static_matrix();
-        let form = |a: V3, s: f64| -> [f64; 4] { std::array::from_fn(|j| s * (a[0] * m[0][j] + a[1] * m[1][j] + a[2] * m[2][j])) };
-        let unit_t = rg / C_CGS;
-        let delay0 = t0 * unit_t;
-        // longitude of x' = r_hat sin Theta + e1 cos Theta at the emission time
-        // of the radial ray
-        let xp = combine(st, r_hat, ct, e1, 0.0, e1);
-        let q = cross(star.axis, star.meridian);
-        let two_pi = std::f64::consts::TAU;
-        let lon0 = dot(xp, q).atan2(dot(xp, star.meridian)) - (star.omega * (ev.t - delay0)).rem_euclid(two_pi);
-        let lon0 = lon0 - two_pi * (lon0 / two_pi).round();
-        let s = star.omega * star.radius / C_CGS / (1.0 - vr).sqrt();
+        let c = constants(star, cam, &ends_dd, &Starts { u0, y0, g0 }).map(|x| x.hi);
         let (f_px, equidistant) = match cam.projection {
             Projection::Pinhole { f_px } => (f_px, false),
             Projection::Equidistant { f_px } => (f_px, true),
         };
         // the delay grows with alpha (dT = beta dpsi), so the grazing ray has the most
-        let span = (star.omega * unit_t).abs() * (exact::light_time_rg(&ends, 1.0, 0.0) - t0);
-        assert!(span < 0.8, "the star turns by {span} rad during the light-time spread of its disc");
-        let lk = ev.r / star.radius * kappa;
-        let er = ((1.0 - vc) / (1.0 - vr)).sqrt();
-        let c = Consts {
-            form: [form(r_hat, -1.0), form(e1, 1.0 / kappa), form(e2, 1.0 / kappa), m[3]],
-            // cos^2 alpha = 1 - sin^2 xi/kappa^2 = (cos^2 xi - delta^2)/kappa^2:
-            // the form that does not cancel for this camera
-            near: [1.0 / kappa2, delta2 / kappa2],
-            kappa2,
-            irt_fc: 1.0 / (1.0 - vc).sqrt(),
-            axes: [r_hat, e1, e2],
-            st,
-            ct,
-            lon0,
-            lon0_sc: [lon0.sin(), lon0.cos()],
-            lk,
-            lk_st: lk * st,
-            lk_ct: lk * ct,
-            er,
-            er_s: er * s,
-            er_s_st: er * s * st,
-            s,
-            s_lk_st: s * lk * st,
-            sq: s * s,
-            half_sq: 0.5 * s * s,
-            phase: star.omega * unit_t,
-            delay0,
-            delay1: unit_t,
-            legs: cam.legs.map(|l| {
-                // spatial static components of the leg b(l) on e1, e2
-                let u = scale(ev.velocity, ev.gamma);
-                let b = add(l, scale(u, dot(l, u) / (1.0 + ev.gamma)));
-                [POL_SCALE * dot(b, e1), POL_SCALE * dot(b, e2)]
-            }),
-            u_star0: u0,
-            u_star_max: 1.0 + u0,
-            y_sky0: y0,
-            u_sky_min: g0,
-            u_sky_max: 2.0 - y0,
-            invf: 1.0 / f_px,
-            lit: LITERALS,
-        };
+        let span = c.phase.abs() * exact::late_rg(&ends, 1.0, 0.0);
+        assert!(span <= SPAN_MAX, "the star turns by {span} rad during the light-time spread of its disc");
         #[cfg(target_arch = "x86_64")]
         let avx = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
         #[cfg(not(target_arch = "x86_64"))]
@@ -171,16 +132,15 @@ impl Frame {
             span,
             u0,
             g0,
-            t0,
             maps64: OnceLock::new(),
             maps32: OnceLock::new(),
-            phi_limb: exact::sweep(vc, kappa, cos_limb),
+            phi_limb: exact::sweep(ends.vc, kappa, cos_limb),
             y_span: 1.0 + cos_limb,
             a_limb: kappa.atan2(-cos_limb),
             avx,
             vectors: true,
             equidistant,
-            near: kappa2 > 0.5,
+            near: c.kappa2 > 0.5,
             narrow: half_run <= ROW32_MAX,
         }
     }
@@ -189,8 +149,11 @@ impl Frame {
         let (u0, y0) = (self.u0, self.c.y_sky0);
         Maps {
             c: self.c.cast(),
-            star: LogMap::compile(u0, 1.0 + u0, ms, fit, |u| star_functions(&self.ends, self.t0, u - u0)),
-            sky: LogMap::compile(self.g0, 2.0 - y0, mk, fit, |u| sky_functions(self.ends.vc, self.kappa, (u + y0).min(2.0))),
+            star: star_map(&self.ends, u0, ms, fit),
+            sky: LogMap::compile(self.g0, 2.0 - y0, mk, fit, |p| {
+                let y = p.u.map(|u| sky_functions(self.ends.vc, self.kappa, (u + y0).min(2.0)));
+                [y.map(|y| y[0]), y.map(|y| y[1])]
+            }),
             spin: Spin::of::<S>(self.c.s, self.span),
         }
     }
@@ -287,11 +250,11 @@ impl Frame {
                 match (mode.spin, mode.near, mode.vectors) {
                     (Spin::Slow, false, false) => x86::row32::<false>(m, &self.c, x0, y, len, out),
                     (Spin::Slow, false, true) => x86::row32::<true>(m, &self.c, x0, y, len, out),
-                    _ => x86::any32(m, mode, &Row32::new(&self.c, x0, y), len, out),
+                    _ => x86::any32(m, mode, &Row32::<f32>::new(&self.c, x0, y), len, out),
                 }
             };
         }
-        kernel::<Lanes32, _, N32>(m, mode, &Row32::new(&self.c, x0, y), len, out);
+        kernel::<Lanes32, _, N32>(m, mode, &Row32::<f32>::new(&self.c, x0, y), len, out);
     }
 
     /// Trace arbitrary continuous pixel positions (at most RUN).
@@ -338,7 +301,7 @@ impl Frame {
         self.trace_vectors(&src, n.len(), out);
     }
 
-    fn trace_vectors(&self, n: &Sights, len: usize, out: &mut Run) {
+    fn trace_vectors(&self, n: &Sights<f64>, len: usize, out: &mut Run) {
         let m = self.maps();
         let mode = Mode { spin: m.spin, vectors: self.vectors, near: self.near };
         #[cfg(target_arch = "x86_64")]
@@ -359,12 +322,12 @@ mod x86 {
     type F32x8 = Twin<Twin<avx::F32x8>>;
 
     #[target_feature(enable = "avx2,fma")]
-    pub unsafe fn row<const VECTORS: bool>(m: &Maps<f64, N64>, src: &Row, len: usize, out: &mut Run) {
+    pub unsafe fn row<const VECTORS: bool>(m: &Maps<f64, N64>, src: &Row<f64>, len: usize, out: &mut Run) {
         kernel::<F64x4, _, N64>(m, Mode { spin: Spin::Slow, vectors: VECTORS, near: false }, src, len, out);
     }
     #[target_feature(enable = "avx2,fma")]
     pub unsafe fn row32<const VECTORS: bool>(m: &Maps<f32, N32>, c: &Consts<f64>, x0: f64, y: f64, len: usize, out: &mut Run32) {
-        kernel::<F32x8, _, N32>(m, Mode { spin: Spin::Slow, vectors: VECTORS, near: false }, &Row32::new(c, x0, y), len, out);
+        kernel::<F32x8, _, N32>(m, Mode { spin: Spin::Slow, vectors: VECTORS, near: false }, &Row32::<f32>::new(c, x0, y), len, out);
     }
     #[target_feature(enable = "avx2,fma")]
     pub unsafe fn any<S: Source<F64x4>>(m: &Maps<f64, N64>, mode: Mode, src: &S, len: usize, out: &mut Run) {
@@ -375,7 +338,46 @@ mod x86 {
         kernel::<F32x8, S, N32>(m, mode, src, len, out);
     }
     #[target_feature(enable = "avx2,fma")]
-    pub unsafe fn project(x: &[f64; RUN], y: &[f64; RUN], equidistant: bool, out: &mut Sights) {
+    pub unsafe fn project(x: &[f64; RUN], y: &[f64; RUN], equidistant: bool, out: &mut Sights<f64>) {
         super::project::<F64x4>(x, y, equidistant, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exact::C_CGS;
+    use crate::orbit::CameraEvent;
+    use crate::real::{Dd, Real};
+
+    #[test]
+    fn star_maps_match_double_double() {
+        for (r, h) in [(1.6, 1e-6), (1.6, 0.3), (1.6, 1e5), (1.8, 2.0), (2.9, 1e-3), (2.9, 20.0), (2.9, 1e8), (30.0, 1.0)] {
+            let star = Star::new(0.5 * C_CGS * C_CGS, r);
+            let ev = CameraEvent::static_at(&star, r * (1.0 + h), [0.0, 0.0, 1.0]);
+            let cam = Camera::from_event(&star, ev, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], Projection::Pinhole { f_px: 100.0 }, 8, 8);
+            let f = Frame::new(&star, &cam);
+            let e = Ends::new(star.rg, star.radius, ev.r);
+            let mut worst = [0f64; 3];
+            for i in 0..=400 {
+                let u = f.u0 + (i as f64 / 400.0).powi(2);
+                let w = Dd::diff(u, f.u0);
+                let sa = ((Dd::new(1.0) - w) * (Dd::new(1.0) + w)).sqrt();
+                let (s, c) = exact::psi(&e, sa, w).sin_cos();
+                let mut y = [[0.0; 8]; 3];
+                for (y, v) in y.iter_mut().zip(f.maps().star.eval(Lanes64::splat(u))) {
+                    v.store(y);
+                }
+                worst[0] = worst[0].max((y[0][0] - c.hi).abs());
+                if sa.hi > 0.0 {
+                    worst[1] = worst[1].max((y[1][0] * sa.hi - s.hi).abs());
+                }
+                worst[2] = worst[2].max((y[2][0] - exact::late_rg(&e, sa, w).hi).abs() * f.x_r);
+            }
+            // near the photon sphere the arc amplifies the rounding of 1/beta
+            let tol = if r < 1.7 { 1e-14 } else { 3e-15 };
+            println!("star maps, R = {r} r_g, r = {:.3e} r_g, against double-double: cos psi {:.1e}, sin psi {:.1e}, delay {:.1e} b_max/c; tol {tol:e}", ev.r, worst[0], worst[1], worst[2]);
+            assert!(worst.iter().all(|w| *w < tol));
+        }
     }
 }

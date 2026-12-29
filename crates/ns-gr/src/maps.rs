@@ -1,51 +1,97 @@
 //! Certified piecewise polynomials of one variable `u > 0`, with pieces cut at
 //! the leading bits of the floating-point number `u` (2^m pieces per octave).
-use crate::real::Dd;
 use crate::simd::{Op, Scalar, Vector, Wide};
+use std::f64::consts::PI;
 
-/// `N` Chebyshev points of the first kind and the matrix from values there to
-/// the coefficients of the degree `N - 1` interpolant.
+/// Interpolation at `N` Chebyshev points of the first kind, `t_j` in `(-1, 1)`.
 pub struct Fitter<const N: usize> {
     pub nodes: [f64; N],
-    /// coefficient k = sum_j m[k][j] f(node_j)
-    m: [[f64; N]; N],
+    /// Chebyshev coefficient `k` = `sum_j cheb[k][j] f(t_j)`
+    cheb: [[f64; N]; N],
+    /// power `i` of the Chebyshev polynomial `k`, an integer
+    power: [[f64; N]; N],
+    /// `int_{t_j}^1 T_k dt`, and for `j = N` over the whole of `[-1, 1]`
+    tail: Vec<[f64; N]>,
 }
 
 impl<const N: usize> Fitter<N> {
     pub fn new() -> Self {
-        // nodes rounded to f64 are used exactly as rounded: Lagrange basis
-        // polynomials are expanded for those very points, in double-double
-        let nodes: [f64; N] = std::array::from_fn(|j| (std::f64::consts::PI * (j as f64 + 0.5) / N as f64).cos());
-        let mut m = [[0.0; N]; N];
-        for j in 0..N {
-            let mut p = [Dd::new(0.0); N];
-            p[0] = Dd::new(1.0);
-            let mut deg = 0;
-            for (i, &x) in nodes.iter().enumerate() {
-                if i == j {
-                    continue;
-                }
-                let d = Dd::new(1.0) / Dd::diff(nodes[j], x);
-                deg += 1;
-                for k in (0..=deg).rev() {
-                    let lower = if k > 0 { p[k - 1] } else { Dd::new(0.0) };
-                    p[k] = (lower - p[k] * Dd::new(x)) * d;
-                }
-            }
-            for k in 0..N {
-                m[k][j] = p[k].hi;
+        let angle = |j: usize| PI * (j as f64 + 0.5) / N as f64;
+        let cheb = |k: usize, j: usize| if k == 0 { 1.0 } else { 2.0 * (k as f64 * angle(j)).cos() } / N as f64;
+        let mut power = [[0.0; N]; N];
+        power[0][0] = 1.0;
+        power[1][1] = 1.0;
+        for k in 2..N {
+            for i in 0..N {
+                power[k][i] = if i > 0 { 2.0 * power[k - 1][i - 1] } else { 0.0 } - power[k - 2][i];
             }
         }
-        Fitter { nodes, m }
+        // int T_k = (cos((k + 1) a)/(k + 1) - cos((k - 1) a)/(k - 1))/2, t = cos a
+        let primitive = |k: usize, a: f64| match k {
+            0 => a.cos(),
+            1 => 0.25 * (2.0 * a).cos(),
+            _ => 0.5 * (((k + 1) as f64 * a).cos() / (k + 1) as f64 - ((k - 1) as f64 * a).cos() / (k - 1) as f64),
+        };
+        let tail = (0..=N)
+            .map(|j| std::array::from_fn(|k| primitive(k, 0.0) - primitive(k, if j < N { angle(j) } else { PI })))
+            .collect();
+        Fitter {
+            nodes: std::array::from_fn(|j| angle(j).cos()),
+            cheb: std::array::from_fn(|k| std::array::from_fn(|j| cheb(k, j))),
+            power,
+            tail,
+        }
     }
-    /// Monomial coefficients of the interpolant. Differences to the middle
-    /// value keep the rounding proportional to the variation of `f`.
-    pub fn fit(&self, f: &[f64; N]) -> [f64; N] {
+    /// `(f0, a)`: the interpolant is `f0 + sum a_k T_k`. Differences to the
+    /// middle value keep the rounding proportional to the variation of `f`.
+    fn chebyshev(&self, f: &[f64; N]) -> (f64, [f64; N]) {
         let f0 = f[N / 2];
-        let mut c: [f64; N] = std::array::from_fn(|k| (0..N).map(|j| self.m[k][j] * (f[j] - f0)).sum());
+        let d = f.map(|y| y - f0);
+        (f0, std::array::from_fn(|k| (0..N).map(|j| self.cheb[k][j] * d[j]).sum()))
+    }
+    /// Monomial coefficients of the interpolant. The Chebyshev coefficients come
+    /// first: they fall geometrically, so the large integers of the high
+    /// polynomials meet small numbers.
+    pub fn fit(&self, f: &[f64; N]) -> [f64; N] {
+        let (f0, a) = self.chebyshev(f);
+        let mut c: [f64; N] = std::array::from_fn(|i| (i..N).rev().map(|k| self.power[k][i] * a[k]).sum());
         c[0] += f0;
         c
     }
+    /// Bound of `max |p| / max_j |p(t_j)|` on `[-1, 1]`. In `t = cos a` the sum
+    /// of the `|l_j|` changes by at most `N - 1` times its maximum per radian
+    /// (Bernstein), so a fine grid is enough.
+    pub fn lebesgue(&self) -> f64 {
+        const GRID: usize = 2000;
+        let step = PI / GRID as f64;
+        let at = |i: usize| -> f64 {
+            let a = i as f64 * step;
+            (0..N).map(|j| (0..N).map(|k| self.cheb[k][j] * (k as f64 * a).cos()).sum::<f64>().abs()).sum()
+        };
+        // the last factor allows arguments a few ulp of f32 outside
+        (0..=GRID).map(at).fold(0.0, f64::max) / (1.0 - 0.5 * (N - 1) as f64 * step) * (1.0 + 1e-4)
+    }
+    /// `(int_{t_j}^1 p dt, int_{-1}^1 p dt, p(-1), p(1))` of the interpolant `p`.
+    pub fn integrals(&self, f: &[f64; N]) -> ([f64; N], f64, f64, f64) {
+        let (f0, a) = self.chebyshev(f);
+        let int = |j: usize, len: f64| f0 * len + (0..N).rev().map(|k| self.tail[j][k] * a[k]).sum::<f64>();
+        let low = (0..N).rev().map(|k| if k % 2 == 0 { a[k] } else { -a[k] }).sum::<f64>();
+        (
+            std::array::from_fn(|j| int(j, 1.0 - self.nodes[j])),
+            int(N, 2.0),
+            f0 + low,
+            f0 + a.iter().rev().sum::<f64>(),
+        )
+    }
+}
+/// Where a map wants its functions.
+pub struct Piece<const N: usize> {
+    /// arguments of the nodes
+    pub u: [f64; N],
+    /// half length, and the ends of the piece in units of it from the middle:
+    /// `-1` and `1` up to rounding
+    pub half: f64,
+    pub ends: [f64; 2],
 }
 impl<const N: usize> Default for Fitter<N> {
     fn default() -> Self {
@@ -80,34 +126,36 @@ impl<S: Scalar, const F: usize, const N: usize> LogMap<S, F, N> {
             .collect()
     }
 
-    pub fn compile(lo: f64, hi: f64, m: u32, fit: &Fitter<N>, mut f: impl FnMut(f64) -> [f64; F]) -> Self {
+    /// `f` returns its `F` functions at the nodes of a piece. It is called once
+    /// per piece, from the highest to the lowest.
+    pub fn compile(lo: f64, hi: f64, m: u32, fit: &Fitter<N>, mut f: impl FnMut(&Piece<N>) -> [[f64; N]; F]) -> Self {
         let shift = S::FRACTION - m;
         let cuts = Self::cuts(lo, hi, m);
-        let mut data = Vec::with_capacity((cuts.len() + 2) * Self::STRIDE);
-        for (a, b) in cuts {
+        // a guard, the pieces, a guard
+        let mut data = vec![Wide([S::of(0.0); 8]); (cuts.len() + 2) * Self::STRIDE];
+        for (i, (a, b)) in cuts.iter().enumerate().rev() {
             // the coefficients belong to the stored midpoint and scale
             let mid = S::of(0.5 * (a + b));
             let inv = S::of(2.0 / (b - a));
             let (m0, half) = (mid.val(), 1.0 / inv.val());
-            let mut v = [[0.0; N]; F];
-            for (j, t) in fit.nodes.iter().enumerate() {
-                let y = f((m0 + half * t).clamp(lo, hi));
-                for i in 0..F {
-                    v[i][j] = y[i];
-                }
-            }
-            let c = v.map(|x| fit.fit(&x));
-            data.push(Wide([mid; 8]));
-            data.push(Wide([inv; 8]));
-            for k in (0..N).rev() {
-                for ci in &c {
-                    data.push(Wide::of(ci[k]));
+            let c = f(&Piece {
+                u: fit.nodes.map(|t| (m0 + half * t).clamp(lo, hi)),
+                half,
+                ends: [(a - m0) * inv.val(), (b - m0) * inv.val()],
+            })
+            .map(|y| fit.fit(&y));
+            let d = &mut data[(i + 1) * Self::STRIDE..][..Self::STRIDE];
+            d[0] = Wide([mid; 8]);
+            d[1] = Wide([inv; 8]);
+            for k in 0..N {
+                for (j, ci) in c.iter().enumerate() {
+                    d[HEAD + F * (N - 1 - k) + j] = Wide::of(ci[k]);
                 }
             }
         }
-        let last = data.len() - Self::STRIDE;
-        data.extend_from_within(last..);
-        data.splice(0..0, data[..Self::STRIDE].to_vec());
+        let n = cuts.len() * Self::STRIDE;
+        data.copy_within(Self::STRIDE..2 * Self::STRIDE, 0);
+        data.copy_within(n..n + Self::STRIDE, n + Self::STRIDE);
         LogMap { shift, base: S::of(lo).key(shift) - 1, lo, hi, data }
     }
 
@@ -127,6 +175,17 @@ impl<S: Scalar, const F: usize, const N: usize> LogMap<S, F, N> {
         let d = self.at(i as i64 + 1);
         let c = std::array::from_fn(|f| std::array::from_fn(|k| d[HEAD + F * (N - 1 - k) + f].val()));
         (d[0].val(), d[1].val(), c)
+    }
+
+    /// The interval of `u` of piece `i`.
+    pub fn interval(&self, i: usize) -> (f64, f64) {
+        let k = self.base + 1 + i as i64;
+        (S::from_key(k, self.shift).val().max(self.lo), S::from_key(k + 1, self.shift).val().min(self.hi))
+    }
+    /// The same numbers in another format.
+    pub(crate) fn cast<T: Scalar>(&self) -> LogMap<T, F, N> {
+        let data = self.data.iter().map(|w| Wide([w.0[0].cast(); 8])).collect();
+        LogMap { shift: self.shift, base: self.base, lo: self.lo, hi: self.hi, data }
     }
 
     /// Values and derivatives with respect to `u` at one argument.
@@ -166,8 +225,9 @@ impl<S: Scalar, const F: usize, const N: usize> LogMap<S, F, N> {
         }
     }
 
+    /// Piece `k` (1 for the first) at `u`.
     #[inline(always)]
-    fn horner<V: Vector<S = S>>(&self, k: i64, u: V) -> [V; F] {
+    pub(crate) fn horner<V: Vector<S = S>>(&self, k: i64, u: V) -> [V; F] {
         let d = self.at(k);
         let t = u.sub(V::wide(&d[0])).mul(V::wide(&d[1]));
         let mut y = [t; F];
@@ -236,7 +296,10 @@ mod tests {
         let fit = Fitter::<9>::new();
         let f = |u: f64| [1.0 + u * (2.0 - u * u), u.powi(8) * 1e-2];
         for (lo, hi, m) in [(1.0, 2.0, 3), (0.0123, 2.0, 2), (0.3, 0.31, 4), (0.5, 3.9, 0)] {
-            let map = LogMap::<S, 2, 9>::compile(lo, hi, m, &fit, f);
+            let map = LogMap::<S, 2, 9>::compile(lo, hi, m, &fit, |p| {
+                let y = p.u.map(f);
+                [y.map(|y| y[0]), y.map(|y| y[1])]
+            });
             let mut worst = 0f64;
             for i in 0..=1000 {
                 let u = lo + (hi - lo) * i as f64 / 1000.0;
@@ -257,6 +320,19 @@ mod tests {
             println!("map [{lo}, {hi}] m {m}: {} pieces, max err/(1+|f|) {worst:.2e} tol {tol:.0e}", map.len());
             assert!(worst < tol);
         }
+    }
+    #[test]
+    fn integrals_of_the_interpolant() {
+        let fit = Fitter::<10>::new();
+        let p = |t: f64| 3.0 + t * (1.0 - t * (2.0 + t.powi(7)));
+        let q = |t: f64| t * (3.0 + t * (0.5 - t * (2.0 / 3.0 + 0.1 * t.powi(7))));
+        let (tail, all, low, high) = fit.integrals(&fit.nodes.map(p));
+        let mut e = (all - (q(1.0) - q(-1.0))).abs().max((low - p(-1.0)).abs()).max((high - p(1.0)).abs());
+        for (t, i) in fit.nodes.iter().zip(tail) {
+            e = e.max((i - (q(1.0) - q(*t))).abs());
+        }
+        println!("integrals of a polynomial of degree 9: max error {e:.1e}, tol 5e-15");
+        assert!(e < 5e-15);
     }
     #[test]
     fn interpolant_reproduces_polynomials_and_indexes_every_piece() {

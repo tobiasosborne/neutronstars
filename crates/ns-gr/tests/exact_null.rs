@@ -125,3 +125,22 @@ fn inverse_and_jacobian() {
         }
     }
 }
+
+#[test]
+fn delay_after_the_radial_ray_keeps_its_digits_for_a_distant_camera() {
+    use ns_gr::exact::{ends_v, late_rg, light_time_rg};
+    use ns_gr::real::{Dd, Real};
+    let mut worst = 0f64;
+    for (vr, rc) in [(0.62, 1.7), (0.33, 3.031), (0.33, 40.0), (0.33, 3e4), (0.33, 1e9), (0.05, 1e13)] {
+        let e = ends_v(vr, rc);
+        for i in 0..=50 {
+            let (s, c) = Dd::pi().scale(0.01 * i as f64).sin_cos();
+            // the difference of the two long times, 32 digits
+            let want = (light_time_rg(&e, s, c) - light_time_rg(&e, Dd::new(0.0), Dd::new(1.0))).hi;
+            // in units of b_max/c
+            worst = worst.max((late_rg(&e, s, c).hi - want).abs() * vr * (1.0 - vr).sqrt());
+        }
+    }
+    println!("delay after the radial ray: max error {worst:.1e} b_max/c, tol 1e-16");
+    assert!(worst < 1e-16);
+}

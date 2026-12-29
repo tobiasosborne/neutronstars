@@ -94,24 +94,38 @@ pub fn sweep<T: Real>(vc: T, sx: T, cx: T) -> T {
     q.arc(v, Some(m / yz.sqrt()))
 }
 
-/// `c t / r_g` for the same ray (gr.null-geodesic-components, dt/dphi).
-/// Theorem 3: one third-kind integral with its pole at `v = 1`, outside the arc.
-pub fn light_time_rg<T: Real>(e: &Ends<T>, sa: T, ca: T) -> T {
+/// `c t / r_g` of the radial ray: `r_c - r + ln((r_c - 1)/(r - 1))`.
+pub fn radial_time_rg<T: Real>(e: &Ends<T>) -> T {
     let one = T::of(1.0);
     assert!(e.vc.val() > 0.0, "light travel time to infinity is infinite");
+    e.dv / (e.vr * e.vc) + (e.vr * (one - e.vc) / (e.vc * (one - e.vr))).ln()
+}
+/// `c t / r_g` of a ray after the radial one between the same radii
+/// (gr.null-geodesic-components, dt/dphi). Theorem 3: one third-kind integral
+/// with its pole at `v = 1`, outside the arc. No term grows with the distance
+/// of the camera, which may be at infinity.
+pub fn late_rg<T: Real>(e: &Ends<T>, sa: T, ca: T) -> T {
+    let one = T::of(1.0);
     let beta = sa / Ends::rtq(e.vr);
-    let cx = e.cos_out(sa, ca);
-    let geometric = cx / e.vc - ca / e.vr;
     if beta.val() < 1e-17 {
-        // radial: r_c - r + ln((r_c - 1)/(r - 1)) in units of r_g
-        return e.dv / (e.vr * e.vc) + (e.vr * (one - e.vc) / (e.vc * (one - e.vr))).ln();
+        return T::of(0.0); // of order beta^2
     }
-    let log = (Ends::rtq(e.vr) * (one + cx) / (Ends::rtq(e.vc) * (one + ca))).ln();
+    let cx = e.cos_out(sa, ca);
+    // (1 - cos a)/v_R - (1 - cos x)/v_c, the second with 1 - cos x = sin^2 x/(1 + cos x)
+    // and sin x = beta sqrt(q(v_c)); 1 - cos a likewise unless a is large
+    let short = if ca.val() > 0.5 { sa.sq() / (one + ca) } else { one - ca };
+    let geometric = short / e.vr - beta.sq() * e.vc * (one - e.vc) / (one + cx);
+    let r = (one - e.vr) / (one - e.vc);
+    let log = ((one + cx) / (one + ca) * r * r.sqrt()).ln();
     let q = Cubic::null(one / beta.sq());
     let v = arc_coordinate(e, beta, ca, cx);
     let ib = one / beta;
     let (_, iv, [j]) = q.arc_integrals(e.vr, -(ca * ib), e.vc, v, None, [(Cx::real(one), ib)]);
     geometric + log + (beta * iv).scale(0.5) - (ib * j.re).scale(1.5)
+}
+/// `c t / r_g` of a ray without turning point.
+pub fn light_time_rg<T: Real>(e: &Ends<T>, sa: T, ca: T) -> T {
+    radial_time_rg(e) + late_rg(e, sa, ca)
 }
 
 fn check_alpha(alpha: f64) {

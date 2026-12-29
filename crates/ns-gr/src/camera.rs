@@ -1,6 +1,7 @@
 //! The camera: tetrad, pointing and pixel projection. One Lorentz projection
 //! of the photon momentum on the tetrad is the whole of aberration and Doppler.
 use crate::orbit::{CameraEvent, Orbit};
+use crate::real::Real;
 use crate::star::Star;
 use crate::vec3::*;
 
@@ -100,6 +101,17 @@ impl Camera {
         Camera { ev, legs, projection, width, height, cx, cy }
     }
 
+    /// The same camera with its axis on the sight direction `n` (camera axes);
+    /// `up` stays as close as it can.
+    pub fn turned(mut self, n: V3) -> Camera {
+        let l = self.legs;
+        let fwd = unit(combine(n[0], l[0], n[1], l[1], n[2], l[2]), "new axis");
+        let hint = if n[1].abs() < 0.9 * norm(n) { l[1] } else { l[2] };
+        let up = unit_orthogonal(hint, fwd, "camera up");
+        self.legs = [cross(fwd, up), up, fwd];
+        self
+    }
+
     pub fn event(&self) -> &CameraEvent {
         &self.ev
     }
@@ -181,25 +193,24 @@ impl Camera {
         (self.legs.map(|l| dot(l, n)), self.ev.gamma * (1.0 - dot(self.ev.velocity, p)))
     }
 
-    /// `(K, E)`: static-frame sight vector and photon energy, linear in
-    /// `(n_right, n_up, n_forward, |n|)`: rows of a 4x4 matrix, axes W then energy.
     pub(crate) fn static_matrix(&self) -> [[f64; 4]; 4] {
-        let g = self.ev.gamma;
-        let u = scale(self.ev.velocity, g);
-        let mut m = [[0.0; 4]; 4];
-        for (j, l) in self.legs.iter().enumerate() {
-            let un = dot(*l, u);
-            for i in 0..3 {
-                m[i][j] = l[i] + u[i] * un / (1.0 + g);
-            }
-            m[3][j] = -un;
-        }
-        for i in 0..3 {
-            m[i][3] = -u[i];
-        }
-        m[3][3] = g;
-        m
+        boost_matrix(scale(self.ev.velocity, self.ev.gamma), &self.legs)
     }
+}
+
+/// `(K, E)`: static-frame sight vector and photon energy, linear in
+/// `(n_right, n_up, n_forward, |n|)`: rows of a 4x4 matrix, axes W then energy.
+/// `u = gamma v`; the legs `b(l) = (u_l, l + u_l u/(1 + gamma))`
+/// (gr.tetrad-lorentz-transformation).
+pub(crate) fn boost_matrix<T: Real>(u: [T; 3], legs: &[[T; 3]; 3]) -> [[T; 4]; 4] {
+    let one = T::of(1.0);
+    let g = (one + dot(u, u)).sqrt();
+    let un = legs.map(|l| dot(l, u));
+    let row = |i: usize| {
+        let b = |j: usize| legs[j][i] + u[i] * un[j] / (one + g);
+        [b(0), b(1), b(2), -u[i]]
+    };
+    [row(0), row(1), row(2), [-un[0], -un[1], -un[2], g]]
 }
 
 #[cfg(test)]
@@ -224,7 +235,7 @@ mod tests {
         // legs e_x, e_y = velocity, e_z: right = x, up = y, forward = -z
         let cam = Camera::from_event(&s, ev, x, y, Projection::Pinhole { f_px: 1.0 }, 2, 2);
         let mut worst = 0f64;
-        for (t, p) in [(0.4f64, 0.3f64), (1.2, 2.0), (2.5, 4.4), (1.5707, 1.5707)] {
+        for (t, p) in [(0.4f64, 0.3f64), (1.2, 2.0), (2.5, 4.4), (1.57, 1.57)] {
             let n = [t.sin() * p.cos(), t.sin() * p.sin(), t.cos()];
             let m = cam.static_matrix();
             let v = [n[0], n[1], -n[2], 1.0];

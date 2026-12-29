@@ -10,8 +10,7 @@
 //! `phi` converges geometrically. A camera frame sees `dOmega/D^2`.
 use crate::exact::{self, C_CGS, Ends};
 use crate::frame::{Frame, Run, RUN};
-use crate::kernel::Cubic;
-use crate::real::{Cx, Dd, Real};
+use crate::real::{Dd, Real};
 use crate::reference;
 use crate::star::Star;
 use crate::vec3::*;
@@ -143,23 +142,6 @@ impl Frame {
     }
 }
 
-/// Light time from the surface to a distant observer minus that of the radial
-/// ray, in `r_g/c`: the limit of theorem 3, `v_c -> 0`.
-fn delay_to_infinity(vr: Dd, sa: Dd, ca: Dd) -> Dd {
-    let one = Dd::new(1.0);
-    if sa.hi < 1e-15 {
-        return Dd::new(0.0);
-    }
-    let beta = sa / Ends::rtq(vr);
-    let q = Cubic::null(one / beta.sq());
-    let v = ((ca + one) / (beta * vr)).sq() + one - vr;
-    let ib = one / beta;
-    let (_, iv, [j]) = q.arc_integrals(vr, -(ca * ib), Dd::new(0.0), v, None, [(Cx::real(one), ib)]);
-    let r = one - vr;
-    let log = (r * r.sqrt()).scale(2.0) / (one + ca);
-    (one - ca) / vr + log.ln() + (beta * iv).scale(0.5) - (ib * j.re).scale(1.5)
-}
-
 /// The star for a static observer at infinity in the W direction `obs`.
 ///
 /// `t` is the arrival time minus the travel time of the radial ray, `delay` the
@@ -181,14 +163,15 @@ pub fn disc_at_infinity(star: &Star, obs: V3, t: f64, n_radial: usize, n_azimuth
         let ca = Dd::new(w);
         let sa = ((Dd::new(1.0) - ca) * (Dd::new(1.0) + ca)).sqrt();
         let (sp, cp) = exact::psi(&ends, sa, ca).sin_cos();
-        let delay = (delay_to_infinity(vr, sa, ca) * Dd::new(star.rg) / Dd::new(C_CGS)).hi;
+        let late = exact::late_rg(&ends, sa, ca) * Dd::new(star.rg) / Dd::new(C_CGS);
+        let (delay, phase) = (late.hi, reference::phase(star, t, late).hi);
         for j in 0..n_azimuth {
             let (s, c) = (TAU * (j as f64 + 0.5) / n_azimuth as f64).sin_cos();
             let side = combine(c, right, s, up, 0.0, up);
             let n = combine(cp.hi, obs, sp.hi, side, 0.0, up);
             let tau = combine(sp.hi, obs, -cp.hi, side, 0.0, up);
             let lhat = cross(n, tau);
-            let em = reference::emission(star, n, tau, lhat, sa.hi, ca.hi, t - delay);
+            let em = reference::emission(star, n, tau, lhat, sa.hi, ca.hi, phase);
             // the light arrives along obs: e_perp = a lhat + b lhat x obs
             let e = combine(em.frame[0], lhat, em.frame[1], cross(lhat, obs), 0.0, up);
             let (px, py) = (dot(e, right), dot(e, up));

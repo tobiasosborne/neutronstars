@@ -1,4 +1,4 @@
-# ns-gr — API contract (v0.4, 2026-12-29, lane `gr`)
+# ns-gr — API contract (v0.5, 2026-12-29, lane `gr`)
 
 Everything geometric between an emitting point on the star and a pixel of a
 free-falling camera. Written before the code so that `render` and `surf` can
@@ -105,6 +105,7 @@ impl Camera {
     pub fn pixel_solid_angle(&self, x: f64, y: f64) -> f64; // sr of a unit pixel
     pub fn static_sight(&self, x: f64, y: f64) -> [f64; 3]; // static-frame sight direction, W axes
     pub fn sight_of_static(&self, k: [f64; 3]) -> ([f64; 3], f64); // inverse, and nu_cam/nu_static
+    pub fn turned(self, n: [f64; 3]) -> Camera; // axis moved to the sight direction n (camera axes)
 }
 ```
 
@@ -250,12 +251,27 @@ Sum of the weights of `disc_at_infinity` is `π b_max²` to rounding.
 
 ```rust
 pub struct Certificate {
-    pub direction: f64,   // rad, `dir` for star and sky pixels
-    pub cos_em: f64, pub g_rel: f64, pub delay: f64, pub pol: f64, pub angles: f64,
-    pub truncation: f64,  // the Bernstein-ellipse part alone
+    pub shift_star: f64, pub shift_sky: f64, // rad on the camera sky
+    pub direction: f64,   // rad: `dir` (star and sky), `k_body`
+    pub angles: f64,      // rad: `colat`, and `lon` x sin(colat)
+    pub cos_em: f64,
+    pub g_rel: f64,       // relative
+    pub delay: f64,       // s
+    pub pol: f64,         // divide by sqrt(1 - cos_em^2) sqrt(1 - n_right^2)
+    pub truncation: f64,  // part of `direction` from the interpolation theorem
+    pub coefficients: f64,// part of `direction` from the compiled coefficients
+}
+impl Frame {
+    pub fn certificate(&self) -> Certificate;   // of trace_run, about 0.1 s
+    pub fn certificate32(&self) -> Certificate; // of trace_run32
 }
 ```
-The theorem behind it is in `DERIVATION.md`.
+**Meaning.** For every pixel there is a sight line within `shift_*` of the nominal
+one for which every output is the exact one up to the errors listed. The shift
+is stated apart because at the limb the slope of the map is infinite: no kernel
+in any precision can promise a flat error there. Sizes over 120 random frames of
+the whole domain: 4e-13 rad (f64), 3e-5 rad (f32) at worst; see
+`tests/certificate.rs`. The theorem behind it is in `DERIVATION.md`.
 
 ## Change log
 - v0.1 first contract.
@@ -267,3 +283,6 @@ The theorem behind it is in `DERIVATION.md`.
   `without_vectors`, `warm_up`. A `Run` must be handed back unmodified.
 - v0.4 `RUN` is 128 instead of 64 (5% faster). No name changed. The certified maps
   refuse `R < 1.6 r_g`.
+- v0.5 `Certificate` has the fields above (`shift_star`, `shift_sky` and
+  `coefficients` are new, `pol` has a denominator), `certificate32`,
+  `Camera::turned`.
