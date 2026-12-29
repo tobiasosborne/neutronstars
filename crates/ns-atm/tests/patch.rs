@@ -137,3 +137,53 @@ fn arguments_outside_the_domain_are_errors() {
     }
     assert!(p.intensity_over(nu, 0.5, 0.0, &[[0.0; 2]; 2]).is_err(), "a semi-infinite atmosphere has no base");
 }
+
+/// `intensities` takes four rays at a time; single rays are the reference. Every batch length up to 9 is tried,
+/// so that all remainders occur, and rays beyond 1e5 rad in phi, which take another path.
+#[test]
+fn batches_equal_single_rays() {
+    let med = IonisedStub::new(1.5e13, true);
+    let (theta, nu0) = (0.8, KEV / H);
+    for base in [None, Some(&Mirror as &dyn LowerBoundary)] {
+        let column = if base.is_some() { Extent::Finite(1.0) } else { Extent::SemiInfinite };
+        let spec = ModelSpec { teff: 5e5, gravity: 1.4e14, theta_bn: theta, column };
+        let p = solve(&med, base, &spec, &SolverConfig::default()).unwrap().patch(&med, base, &layout()).unwrap();
+        let mut all: Vec<[f64; 3]> = rays(theta, 4000).iter().map(|r| [r.0 * nu0, r.1, r.2]).collect();
+        let nodes = layout().lattice(1.5e13).nodes();
+        // both ends of the band, straight up, along the field, on the cyclotron line, far beyond one turn
+        all.extend([[nodes[0], 0.5, 1.0], [nodes[nodes.len() - 1], 0.5, 1.0], [nu0, 1.0, 0.3], [nu0, theta.cos(), 0.0], [E * 1.5e13 / (MP * C) / (2.0 * PI), 0.3, 2.0], [nu0, 0.4, 3e5], [nu0, 0.4, -7.0]]);
+        let r: Vec<[[f64; 2]; 2]> = all.iter().map(|a| Mirror.optics(a[0], 0.0, a[1], a[2], theta).r).collect();
+        let one = |i: usize| if base.is_none() { p.intensity(all[i][0], all[i][1], all[i][2]) } else { p.intensity_over(all[i][0], all[i][1], all[i][2], &r[i]) }.unwrap();
+        let many = |a: usize, b: usize, o: &mut [[f64; 2]]| if base.is_none() { p.intensities(&all[a..b], o) } else { p.intensities_over(&all[a..b], &r[a..b], o) };
+        let mut worst = (0.0f64, 0);
+        let mut a = 0;
+        let mut n = 0;
+        while a < all.len() {
+            let b = (a + n).min(all.len());
+            let mut o = vec![[f64::NAN; 2]; b - a];
+            many(a, b, &mut o).unwrap();
+            for i in a..b {
+                let w = one(i);
+                for j in 0..2 {
+                    let e = (o[i - a][j] - w[j]).abs() / (w[0] + w[1]).max(1e-280);
+                    assert!(e.is_finite());
+                    if e > worst.0 {
+                        worst = (e, i);
+                    }
+                }
+            }
+            a = b;
+            n = (n + 1) % 10;
+        }
+        println!("{column:?}: {} rays in batches of 0 to 9, expected: single rays; largest difference / total intensity {:.1e} (tol 1e-6) at {:?}", all.len(), worst.0, all[worst.1]);
+        assert!(worst.0 < 1e-6);
+        for bad in 0..6 {
+            let mut q = all[..6].to_vec();
+            q[bad][1] = 1.5;
+            let mut o = [[0.0; 2]; 6];
+            let e = if base.is_none() { p.intensities(&q, &mut o) } else { p.intensities_over(&q, &r[..6], &mut o) }.unwrap_err();
+            assert!(format!("{e:?}").contains("mu = 1.5"), "{e:?}");
+        }
+        assert!(p.intensities(&all[..3], &mut [[0.0; 2]; 2]).is_err() && p.intensities_over(&all[..3], &r[..2], &mut [[0.0; 2]; 3]).is_err(), "lengths differ");
+    }
+}

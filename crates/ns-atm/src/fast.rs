@@ -70,6 +70,26 @@ pub fn sincos(x: f64) -> (f64, f64) {
     }
 }
 
+/// (sin x, cos x) on four lanes, |x| <= 1e5.
+#[inline]
+#[target_feature(enable = "avx2,fma")]
+pub fn sincos4(x: __m256d) -> (__m256d, __m256d) {
+    let q = _mm256_round_pd::<{ _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC }>(_mm256_mul_pd(x, _mm256_set1_pd(FRAC_2_PI)));
+    let r = _mm256_fnmadd_pd(q, _mm256_set1_pd(1.570_796_326_794_896_6), x);
+    let r = _mm256_fnmadd_pd(q, _mm256_set1_pd(6.123_233_995_736_766e-17), r);
+    let z = _mm256_mul_pd(r, r);
+    let s = horner4!(z; -1.0 / 1_307_674_368_000.0, 1.0 / 6_227_020_800.0, -1.0 / 39_916_800.0, 1.0 / 362_880.0, -1.0 / 5_040.0, 1.0 / 120.0, -1.0 / 6.0);
+    let s = _mm256_fmadd_pd(_mm256_mul_pd(s, z), r, r);
+    let c = horner4!(z; 1.0 / 20_922_789_888_000.0, -1.0 / 87_178_291_200.0, 1.0 / 479_001_600.0, -1.0 / 3_628_800.0, 1.0 / 40_320.0, -1.0 / 720.0, 1.0 / 24.0, -0.5, 1.0);
+    // the quadrant in the lowest bits: odd exchanges sin and cos, 2 and 3 change the sign of sin, 1 and 2 that of cos
+    let i = _mm256_castpd_si256(_mm256_add_pd(q, _mm256_set1_pd(6_755_399_441_055_744.0)));
+    let swap = _mm256_castsi256_pd(_mm256_slli_epi64::<63>(i));
+    let two = _mm256_set1_epi64x(2);
+    let ss = _mm256_castsi256_pd(_mm256_slli_epi64::<62>(_mm256_and_si256(i, two)));
+    let sc = _mm256_castsi256_pd(_mm256_slli_epi64::<62>(_mm256_and_si256(_mm256_add_epi64(i, _mm256_set1_epi64x(1)), two)));
+    (_mm256_xor_pd(_mm256_blendv_pd(s, c, swap), ss), _mm256_xor_pd(_mm256_blendv_pd(c, s, swap), sc))
+}
+
 #[inline]
 #[target_feature(enable = "avx2,fma")]
 pub fn lanes(x: __m256d) -> [f64; 4] {
@@ -100,6 +120,15 @@ mod tests {
             let e = unsafe { call([a, b, c, 0.0], |v| exp4(v)) };
             for (i, v) in [a, b, c, 0.0].into_iter().enumerate() {
                 prop_assert!((e[i] / v.exp() - 1.0).abs() < 2e-11, "exp {v} = {} not {}", e[i], v.exp());
+            }
+        }
+        #[test]
+        fn four_lanes_of_sincos_agree_with_the_standard_library(x in prop::array::uniform4(prop_oneof![-10.0f64..10.0, -1e5f64..1e5])) {
+            let s = unsafe { call(x, |v| unsafe { sincos4(v).0 }) };
+            let c = unsafe { call(x, |v| unsafe { sincos4(v).1 }) };
+            for i in 0..4 {
+                let (e, f) = x[i].sin_cos();
+                prop_assert!((s[i] - e).abs() < 2e-14 && (c[i] - f).abs() < 2e-14, "sincos {}: {} {} expected {e} {f}", x[i], s[i], c[i]);
             }
         }
         #[test]

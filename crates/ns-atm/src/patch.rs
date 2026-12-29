@@ -270,8 +270,7 @@ fn cubic(t: f64, n: usize) -> (usize, [f32; 4]) {
 /// Where a ray falls on the angle axes.
 #[derive(Clone, Copy)]
 struct Spot {
-    ia: usize,
-    wa: [f32; 4],
+    a: Stencil,
     /// cos psi, cos 2 psi
     y: [f64; 2],
 }
@@ -294,6 +293,8 @@ struct Hot {
     /// h/(k T_eff), 2h/c^2
     x: f64,
     p: f64,
+    /// T_eff/T_base of a finite column
+    tb: f64,
 }
 
 impl Patch {
@@ -312,7 +313,7 @@ impl Patch {
         };
         let (first, end) = (node(lo), node(hi) + 4);
         (lat.nu_min, lat.nu_max, lat.first, lat.end) = (lo, hi, first, end);
-        let hot = Hot { st: theta_bn.sin(), ct: theta_bn.cos(), side: (1.0 / layout.side.1).asinh(), x: H / (KB * teff), p: 2.0 * H / (C * C) };
+        let hot = Hot { st: theta_bn.sin(), ct: theta_bn.cos(), side: (1.0 / layout.side.1).asinh(), x: H / (KB * teff), p: 2.0 * H / (C * C), tb: (-ln_base.unwrap_or(0.0)).exp() };
         let n = (end - first) * (layout.angles + 4);
         let up = vec![[0.0; 8]; n * (layout.mus + 1)];
         let (deficit, depth) = if ln_base.is_some() { (up.clone(), vec![[0.0; 8]; n]) } else { (vec![], vec![]) };
@@ -387,8 +388,7 @@ impl Patch {
     fn spot(&self, scale: f64, y: f64, c: f64, asinh_s: f64, asinh_c: f64) -> Spot {
         let l = &self.layout;
         let t = (asinh_s + l.spread * (1.0 - c) + l.side.0 * (self.hot.side - asinh_c)) * scale + 1.5;
-        let (ia, wa) = cubic(t, l.angles + 4);
-        Spot { ia, wa, y: [y, 2.0 * y * y - 1.0] }
+        Spot { a: cubic(t, l.angles + 4), y: [y, 2.0 * y * y - 1.0] }
     }
     /// Stencils of a ray and, if PARTNER, of its specular partner (mu, phi + pi).
     #[inline]
@@ -418,12 +418,12 @@ impl Patch {
     /// into functions with their own target features.
     #[inline]
     #[target_feature(enable = "avx2,fma")]
-    fn cell(&self, t: &[Cell], k: Stencil, p: &Spot, m: Stencil) -> __m256 {
+    fn cell(&self, t: &[Cell], k: Stencil, p: Stencil, m: Stencil) -> __m256 {
         let nm = self.layout.mus + 1;
         let na = self.layout.angles + 4;
         let (w0, w1, w2, w3) = (_mm256_set1_ps(m.1[0]), _mm256_set1_ps(m.1[1]), _mm256_set1_ps(m.1[2]), _mm256_set1_ps(m.1[3]));
         let mut o = _mm256_setzero_ps();
-        assert!(k.0 >= self.lat.first && k.0 + 4 <= self.lat.end && p.ia + 4 <= na && m.0 + 4 <= nm && t.len() == (self.lat.end - self.lat.first) * na * nm);
+        assert!(k.0 >= self.lat.first && k.0 + 4 <= self.lat.end && p.0 + 4 <= na && m.0 + 4 <= nm && t.len() == (self.lat.end - self.lat.first) * na * nm);
         let k = (k.0 - self.lat.first, k.1);
         let mut a = 0;
         while a < 4 {
@@ -432,12 +432,12 @@ impl Patch {
             while b < 4 {
                 // SAFETY: all indices were bounded above; a cell is eight floats
                 unsafe {
-                    let r = t.as_ptr().add(((k.0 + a) * na + p.ia + b) * nm + m.0) as *const f32;
+                    let r = t.as_ptr().add(((k.0 + a) * na + p.0 + b) * nm + m.0) as *const f32;
                     let s = _mm256_mul_ps(_mm256_loadu_ps(r), w0);
                     let s = _mm256_fmadd_ps(_mm256_loadu_ps(r.add(8)), w1, s);
                     let s = _mm256_fmadd_ps(_mm256_loadu_ps(r.add(16)), w2, s);
                     let s = _mm256_fmadd_ps(_mm256_loadu_ps(r.add(24)), w3, s);
-                    c = _mm256_fmadd_ps(s, _mm256_set1_ps(p.wa[b]), c);
+                    c = _mm256_fmadd_ps(s, _mm256_set1_ps(p.1[b]), c);
                 }
                 b += 1;
             }
@@ -446,11 +446,28 @@ impl Patch {
         }
         o
     }
+    /// Logarithms of the optical depths of the layer and of the mode jump (order of `Patch::depth`).
+    #[inline]
+    #[target_feature(enable = "avx2,fma")]
+    fn layer(&self, k: Stencil, p: Stencil) -> __m256 {
+        let na = self.layout.angles + 4;
+        assert!(k.0 >= self.lat.first && k.0 + 4 <= self.lat.end && p.0 + 4 <= na && self.depth.len() == (self.lat.end - self.lat.first) * na);
+        let k = (k.0 - self.lat.first, k.1);
+        let mut z = _mm256_setzero_ps();
+        let mut a = 0;
+        while a < 16 {
+            // SAFETY: bounded above; a cell is eight floats
+            let c = unsafe { _mm256_loadu_ps(self.depth.as_ptr().add((k.0 + a / 4) * na + p.0 + a % 4) as *const f32) };
+            z = _mm256_fmadd_ps(c, _mm256_set1_ps(k.1[a / 4] * p.1[a % 4]), z);
+            a += 1;
+        }
+        z
+    }
     /// Emergent field over a black base from the interpolated cell.
     #[inline]
     #[target_feature(enable = "avx2,fma")]
     fn black(&self, nu: f64, k: Stencil, m: Stencil, p: &Spot) -> [f64; 2] {
-        let c = self.cell(&self.up, k, p, m);
+        let c = self.cell(&self.up, k, p.a, m);
         // (y, share of O, cos psi X, cos psi O), (cos 2psi X, cos 2psi O, -, -)
         let lo = _mm256_cvtps_pd(_mm256_castps256_ps128(c));
         let hi = _mm256_cvtps_pd(_mm256_extractf128_ps::<1>(c));
@@ -498,20 +515,10 @@ impl Patch {
     fn over(&self, nu: f64, mu: f64, phi: f64, r: &[[f64; 2]; 2], ln_base: f64) -> [f64; 2] {
         let (k, m, p, q) = self.locate::<true>(nu, mu, phi);
         let mut i = self.black(nu, k, m, &p);
-        let d = self.cell(&self.deficit, k, &q, m);
+        let d = self.cell(&self.deficit, k, q.a, m);
         let d2 = lanes(_mm256_cvtps_pd(_mm256_extractf128_ps::<1>(d)));
         let d = lanes(_mm256_cvtps_pd(_mm256_castps256_ps128(d)));
-        let na = self.layout.angles + 4;
-        let mut z = _mm256_setzero_ps();
-        assert!(self.depth.len() == (self.lat.end - self.lat.first) * na);
-        let k = (k.0 - self.lat.first, k.1);
-        let mut a = 0;
-        while a < 16 {
-            // SAFETY: bounded as in `cell`; a cell is eight floats
-            let c = unsafe { _mm256_loadu_ps(self.depth.as_ptr().add((k.0 + a / 4) * na + p.ia + a % 4) as *const f32) };
-            z = _mm256_fmadd_ps(c, _mm256_set1_ps(k.1[a / 4] * p.wa[a % 4]), z);
-            a += 1;
-        }
+        let z = self.layer(k, p.a);
         // optical depths of X, O above and below the resonance
         let t = lanes(exp4(_mm256_cvtps_pd(_mm256_castps256_ps128(z))));
         let j = _mm256_cvtps_pd(_mm256_extractf128_ps::<1>(z));
@@ -528,4 +535,276 @@ impl Patch {
         i[1] -= (1.0 - pj) * tr[2] * up[0] + pj * tr[3] * up[1];
         i
     }
+
+    /// `intensity` for many rays [nu, mu, phi], four at a time; the fastest way to evaluate. After an error the
+    /// content of `out` is meaningless.
+    pub fn intensities(&self, rays: &[[f64; 3]], out: &mut [[f64; 2]]) -> Result<(), AtmError> {
+        if self.ln_base.is_some() {
+            return Err(AtmError::Domain("Patch::intensities: a finite column needs the reflectivity of its base (`intensities_over`)".into()));
+        }
+        if rays.len() != out.len() {
+            return Err(AtmError::Domain(format!("Patch::intensities: {} rays, room for {}", rays.len(), out.len())));
+        }
+        // SAFETY: `blank` has checked the processor
+        unsafe { self.batch::<false>(rays, &[], out) }
+    }
+    /// `intensity_over` for many rays, r[ray][out][in].
+    pub fn intensities_over(&self, rays: &[[f64; 3]], r: &[[[f64; 2]; 2]], out: &mut [[f64; 2]]) -> Result<(), AtmError> {
+        if self.ln_base.is_none() {
+            return Err(AtmError::Domain("Patch::intensities_over: a semi-infinite atmosphere has no base".into()));
+        }
+        if rays.len() != out.len() || rays.len() != r.len() {
+            return Err(AtmError::Domain(format!("Patch::intensities_over: {} rays, {} reflectivities, room for {}", rays.len(), r.len(), out.len())));
+        }
+        // SAFETY: as above
+        unsafe { self.batch::<true>(rays, r, out) }
+    }
+    #[target_feature(enable = "avx2,fma")]
+    fn batch<const OVER: bool>(&self, rays: &[[f64; 3]], r: &[[[f64; 2]; 2]], out: &mut [[f64; 2]]) -> Result<(), AtmError> {
+        let lo = _mm256_set1_pd(self.lat.nu_min * (1.0 - 1e-12));
+        let hi = _mm256_set1_pd(self.lat.nu_max * (1.0 + 1e-12));
+        let (zero, one) = (_mm256_setzero_pd(), _mm256_set1_pd(1.0));
+        let n = rays.len();
+        let mut a = 0;
+        while a < n {
+            // the last block is filled up with copies of the last ray
+            let id = [a, (a + 1).min(n - 1), (a + 2).min(n - 1), (a + 3).min(n - 1)];
+            let [r0, r1, r2, r3] = [&rays[id[0]], &rays[id[1]], &rays[id[2]], &rays[id[3]]];
+            let nu = _mm256_setr_pd(r0[0], r1[0], r2[0], r3[0]);
+            let mu = _mm256_setr_pd(r0[1], r1[1], r2[1], r3[1]);
+            let mut phi = _mm256_setr_pd(r0[2], r1[2], r2[2], r3[2]);
+            let ok = _mm256_and_pd(_mm256_cmp_pd::<_CMP_GE_OQ>(nu, lo), _mm256_cmp_pd::<_CMP_LE_OQ>(nu, hi));
+            let ok = _mm256_and_pd(ok, _mm256_and_pd(_mm256_cmp_pd::<_CMP_GT_OQ>(mu, zero), _mm256_cmp_pd::<_CMP_LE_OQ>(mu, one)));
+            let ok = _mm256_and_pd(ok, _mm256_cmp_pd::<_CMP_LE_OQ>(_mm256_andnot_pd(_mm256_set1_pd(-0.0), phi), _mm256_set1_pd(1e5)));
+            if _mm256_movemask_pd(ok) != 15 {
+                let p = self.wrap([r0, r1, r2, r3])?;
+                phi = _mm256_setr_pd(p[0], p[1], p[2], p[3]);
+            }
+            let (k, m, p, q) = self.locate4::<OVER>(nu, mu, phi);
+            let mut i = self.black4(nu, &k, &m, &p);
+            if OVER {
+                let r = transpose_pd([load4(&r[id[0]]), load4(&r[id[1]]), load4(&r[id[2]]), load4(&r[id[3]])]);
+                let d = self.returned4(nu, mu, r, (&k, &m, &p, &q));
+                i = [_mm256_sub_pd(i[0], d[0]), _mm256_sub_pd(i[1], d[1])];
+            }
+            let (x, o) = (lanes(i[0]), lanes(i[1]));
+            let mut b = 0;
+            while b < 4 {
+                out[id[b]] = [x[b], o[b]];
+                b += 1;
+            }
+            a += 4;
+        }
+        Ok(())
+    }
+    /// Azimuths within one turn; the error of the first ray outside the domain.
+    #[cold]
+    fn wrap(&self, rays: [&[f64; 3]; 4]) -> Result<[f64; 4], AtmError> {
+        let mut o = [0.0; 4];
+        for (o, &&[nu, mu, phi]) in o.iter_mut().zip(&rays) {
+            if !self.inside(nu, mu, phi) {
+                return Err(self.outside(nu, mu, phi));
+            }
+            let (s, c) = phi.sin_cos();
+            *o = s.atan2(c);
+        }
+        Ok(o)
+    }
+    /// `turn` for four rays.
+    #[inline]
+    #[target_feature(enable = "avx2,fma")]
+    fn turn4(&self, kx: __m256d, ky: __m256d, mu: __m256d) -> (__m256d, __m256d, __m256d) {
+        let (st, ct) = (_mm256_set1_pd(self.hot.st), _mm256_set1_pd(self.hot.ct));
+        let c = _mm256_fmadd_pd(kx, st, _mm256_mul_pd(mu, ct));
+        let xb = _mm256_fmsub_pd(kx, ct, _mm256_mul_pd(mu, st));
+        let sb = _mm256_sqrt_pd(_mm256_fmadd_pd(xb, xb, _mm256_mul_pd(ky, ky)));
+        let on = _mm256_cmp_pd::<_CMP_GT_OQ>(sb, _mm256_set1_pd(1e-14));
+        let y = _mm256_blendv_pd(_mm256_set1_pd(1.0), _mm256_div_pd(xb, sb), on);
+        let sign = _mm256_and_pd(_mm256_cmp_pd::<_CMP_LT_OQ>(c, _mm256_setzero_pd()), _mm256_set1_pd(-0.0));
+        (sb, _mm256_andnot_pd(_mm256_set1_pd(-0.0), c), _mm256_xor_pd(y, sign))
+    }
+    #[inline]
+    #[target_feature(enable = "avx2,fma")]
+    fn spot4(&self, scale: __m256d, a0: __m256d, (s, c, y): (__m256d, __m256d, __m256d)) -> Spots {
+        let l = &self.layout;
+        let (as1, ac) = (ln4(asinh_arg(_mm256_mul_pd(s, a0))), ln4(asinh_arg(_mm256_mul_pd(c, _mm256_set1_pd(1.0 / l.side.1)))));
+        let t = _mm256_fmadd_pd(_mm256_set1_pd(l.spread), _mm256_sub_pd(_mm256_set1_pd(1.0), c), as1);
+        let t = _mm256_fmadd_pd(_mm256_set1_pd(l.side.0), _mm256_sub_pd(_mm256_set1_pd(self.hot.side), ac), t);
+        let a = cubic4(_mm256_fmadd_pd(t, scale, _mm256_set1_pd(1.5)), _mm256_set1_pd(l.angles as f64));
+        let y2 = _mm256_fmsub_pd(_mm256_add_pd(y, y), y, _mm256_set1_pd(1.0));
+        Spots { a, y: [y, y2] }
+    }
+    /// `locate` for four rays.
+    #[inline]
+    #[target_feature(enable = "avx2,fma")]
+    fn locate4<const PARTNER: bool>(&self, nu: __m256d, mu: __m256d, phi: __m256d) -> (Stencils, Stencils, Spots, Spots) {
+        let l = &self.layout;
+        let one = _mm256_set1_pd(1.0);
+        let x = _mm256_div_pd(nu, _mm256_set1_pd(self.lat.nu_c));
+        let bx = _mm256_mul_pd(x, _mm256_set1_pd(l.beam.1 * (ME / MP)));
+        let a0 = _mm256_div_pd(one, _mm256_sqrt_pd(_mm256_fmadd_pd(bx, bx, _mm256_set1_pd(l.beam.0 * l.beam.0))));
+        let s = _mm256_sqrt_pd(_mm256_fnmadd_pd(mu, mu, one));
+        let (sp, cp) = sincos4(phi);
+        let (kx, ky) = (_mm256_mul_pd(s, cp), _mm256_mul_pd(s, sp));
+        let scale = _mm256_div_pd(_mm256_set1_pd(l.angles as f64), _mm256_add_pd(ln4(asinh_arg(a0)), _mm256_set1_pd(l.spread + l.side.0 * self.hot.side)));
+        let p = self.spot4(scale, a0, self.turn4(kx, ky, mu));
+        let q = if PARTNER {
+            let minus = _mm256_set1_pd(-0.0);
+            self.spot4(scale, a0, self.turn4(_mm256_xor_pd(kx, minus), _mm256_xor_pd(ky, minus), mu))
+        } else {
+            p
+        };
+        // the frequency axis: `Lattice::stencil`
+        let u = ln4(x);
+        let below = _mm256_cmp_pd::<_CMP_LT_OQ>(u, _mm256_setzero_pd());
+        let au = ln4(asinh_arg(_mm256_div_pd(_mm256_andnot_pd(_mm256_set1_pd(-0.0), u), _mm256_set1_pd(l.core))));
+        let sm = _mm256_set1_pd(self.lat.smooth);
+        let far = _mm256_sub_pd(_mm256_sqrt_pd(_mm256_fmadd_pd(u, u, _mm256_mul_pd(sm, sm))), sm);
+        let k = _mm256_blendv_pd(_mm256_set1_pd(self.lat.k[1]), _mm256_set1_pd(self.lat.k[0]), below);
+        let c = _mm256_fmadd_pd(_mm256_set1_pd(self.lat.line), au, _mm256_mul_pd(k, far));
+        // above the line the nodes count from `below`
+        let nb = self.lat.below as f64;
+        let c = _mm256_sub_pd(_mm256_xor_pd(c, _mm256_and_pd(below, _mm256_set1_pd(-0.0))), _mm256_set1_pd(0.5));
+        let shift = _mm256_and_pd(below, _mm256_set1_pd(nb));
+        let last = _mm256_blendv_pd(_mm256_set1_pd((self.lat.nodes - self.lat.below) as f64 - 4.0), _mm256_set1_pd(nb - 4.0), below);
+        let mut k = cubic4(_mm256_add_pd(c, shift), last);
+        let up = _mm256_movemask_pd(below);
+        let mut i = 0;
+        while i < 4 {
+            k.i[i] += if up >> i & 1 == 0 { self.lat.below as i32 } else { 0 };
+            i += 1;
+        }
+        let m = cubic4(_mm256_mul_pd(_mm256_sqrt_pd(mu), _mm256_set1_pd(l.mus as f64)), _mm256_set1_pd(l.mus as f64 - 3.0));
+        (k, m, p, q)
+    }
+    /// The interpolated cells of four rays, one lane of the cell per vector.
+    #[inline]
+    #[target_feature(enable = "avx2,fma")]
+    fn cells4(&self, t: &[Cell], k: &Stencils, p: &Stencils, m: &Stencils) -> [__m256d; 6] {
+        let c0 = self.cell(t, k.at(0), p.at(0), m.at(0));
+        let c1 = self.cell(t, k.at(1), p.at(1), m.at(1));
+        let c2 = self.cell(t, k.at(2), p.at(2), m.at(2));
+        let c3 = self.cell(t, k.at(3), p.at(3), m.at(3));
+        let l = transpose_ps([_mm256_castps256_ps128(c0), _mm256_castps256_ps128(c1), _mm256_castps256_ps128(c2), _mm256_castps256_ps128(c3)]);
+        let h = transpose_ps([_mm256_extractf128_ps::<1>(c0), _mm256_extractf128_ps::<1>(c1), _mm256_extractf128_ps::<1>(c2), _mm256_extractf128_ps::<1>(c3)]);
+        [_mm256_cvtps_pd(l[0]), _mm256_cvtps_pd(l[1]), _mm256_cvtps_pd(l[2]), _mm256_cvtps_pd(l[3]), _mm256_cvtps_pd(h[0]), _mm256_cvtps_pd(h[1])]
+    }
+    /// p nu^3/(exp(x) - 1), zero for x >= 690 (see `black`)
+    #[inline]
+    #[target_feature(enable = "avx2,fma")]
+    fn planck4(&self, nu: __m256d, x: __m256d) -> __m256d {
+        let top = _mm256_set1_pd(690.0);
+        let e = _mm256_sub_pd(exp4(_mm256_min_pd(x, top)), _mm256_set1_pd(1.0));
+        let n3 = _mm256_mul_pd(_mm256_mul_pd(nu, nu), _mm256_mul_pd(nu, _mm256_set1_pd(self.hot.p)));
+        _mm256_and_pd(_mm256_div_pd(n3, e), _mm256_cmp_pd::<_CMP_LT_OQ>(x, top))
+    }
+    /// `black` for four rays.
+    #[inline]
+    #[target_feature(enable = "avx2,fma")]
+    fn black4(&self, nu: __m256d, k: &Stencils, m: &Stencils, p: &Spots) -> [__m256d; 2] {
+        let [y, o, x1, o1, x2, o2] = self.cells4(&self.up, k, &p.a, m);
+        let x = _mm256_mul_pd(_mm256_mul_pd(_mm256_set1_pd(self.hot.x), nu), exp4(_mm256_xor_pd(y, _mm256_set1_pd(-0.0))));
+        let tot = self.planck4(nu, x);
+        let ix = _mm256_fmadd_pd(p.y[1], x2, _mm256_fmadd_pd(p.y[0], x1, _mm256_sub_pd(_mm256_set1_pd(1.0), o)));
+        let io = _mm256_fmadd_pd(p.y[1], o2, _mm256_fmadd_pd(p.y[0], o1, o));
+        [_mm256_mul_pd(tot, ix), _mm256_mul_pd(tot, io)]
+    }
+    /// What the reflecting base lacks compared with a black one, seen through the layer, for four rays;
+    /// r = [r00, r01, r10, r11].
+    #[inline]
+    #[target_feature(enable = "avx2,fma")]
+    fn returned4(&self, nu: __m256d, mu: __m256d, r: [__m256d; 4], (k, m, p, q): (&Stencils, &Stencils, &Spots, &Spots)) -> [__m256d; 2] {
+        let d = self.cells4(&self.deficit, k, &q.a, m);
+        let z = [self.layer(k.at(0), p.a.at(0)), self.layer(k.at(1), p.a.at(1)), self.layer(k.at(2), p.a.at(2)), self.layer(k.at(3), p.a.at(3))];
+        let t = transpose_ps([_mm256_castps256_ps128(z[0]), _mm256_castps256_ps128(z[1]), _mm256_castps256_ps128(z[2]), _mm256_castps256_ps128(z[3])]);
+        let j = transpose_ps([_mm256_extractf128_ps::<1>(z[0]), _mm256_extractf128_ps::<1>(z[1]), _mm256_extractf128_ps::<1>(z[2]), _mm256_extractf128_ps::<1>(z[3])]);
+        let one = _mm256_set1_pd(1.0);
+        let im = _mm256_div_pd(_mm256_set1_pd(-1.0), mu);
+        let floor = _mm256_set1_pd(-690.0);
+        let (xa, oa, xb, ob) = (exp4(_mm256_cvtps_pd(t[0])), exp4(_mm256_cvtps_pd(t[1])), exp4(_mm256_cvtps_pd(t[2])), exp4(_mm256_cvtps_pd(t[3])));
+        let jump = exp4(_mm256_cvtps_pd(j[0]));
+        // transmission along (above, below) = XX, XO, OX, OO
+        let xx = exp4(_mm256_max_pd(_mm256_mul_pd(_mm256_add_pd(xa, xb), im), floor));
+        let xo = exp4(_mm256_max_pd(_mm256_mul_pd(_mm256_add_pd(xa, ob), im), floor));
+        let ox = exp4(_mm256_max_pd(_mm256_mul_pd(_mm256_add_pd(oa, xb), im), floor));
+        let oo = exp4(_mm256_max_pd(_mm256_mul_pd(_mm256_add_pd(oa, ob), im), floor));
+        let pj = exp4(_mm256_max_pd(_mm256_mul_pd(jump, im), floor));
+        let pj = _mm256_blendv_pd(pj, one, _mm256_cmp_pd::<_CMP_LT_OQ>(jump, _mm256_set1_pd(10.0 * TINY)));
+        let half = _mm256_mul_pd(_mm256_set1_pd(0.5), self.planck4(nu, _mm256_mul_pd(nu, _mm256_set1_pd(self.hot.x * self.hot.tb))));
+        let dx = _mm256_mul_pd(half, _mm256_fmadd_pd(q.y[1], d[4], _mm256_fmadd_pd(q.y[0], d[2], d[0])));
+        let dn = _mm256_mul_pd(half, _mm256_fmadd_pd(q.y[1], d[5], _mm256_fmadd_pd(q.y[0], d[3], d[1])));
+        let ux = _mm256_fmadd_pd(r[0], dx, _mm256_mul_pd(r[1], dn));
+        let uo = _mm256_fmadd_pd(r[2], dx, _mm256_mul_pd(r[3], dn));
+        let nj = _mm256_sub_pd(one, pj);
+        [
+            _mm256_fmadd_pd(_mm256_mul_pd(pj, xx), ux, _mm256_mul_pd(_mm256_mul_pd(nj, xo), uo)),
+            _mm256_fmadd_pd(_mm256_mul_pd(nj, ox), ux, _mm256_mul_pd(_mm256_mul_pd(pj, oo), uo)),
+        ]
+    }
+}
+
+/// Stencils of four rays on one axis.
+#[derive(Clone, Copy)]
+struct Stencils {
+    i: [i32; 4],
+    w: [[f32; 4]; 4],
+}
+impl Stencils {
+    #[inline(always)]
+    fn at(&self, k: usize) -> Stencil {
+        (self.i[k] as usize, self.w[k])
+    }
+}
+/// `Spot` of four rays.
+#[derive(Clone, Copy)]
+struct Spots {
+    a: Stencils,
+    y: [__m256d; 2],
+}
+
+/// `cubic` for four positions, first node at most `last`.
+#[inline]
+#[target_feature(enable = "avx2,fma")]
+fn cubic4(t: __m256d, last: __m256d) -> Stencils {
+    let one = _mm256_set1_pd(1.0);
+    let i = _mm256_min_pd(_mm256_max_pd(_mm256_sub_pd(_mm256_floor_pd(t), one), _mm256_setzero_pd()), last);
+    let a = _mm256_sub_pd(t, i);
+    let (b, c, d) = (_mm256_sub_pd(a, one), _mm256_sub_pd(a, _mm256_set1_pd(2.0)), _mm256_sub_pd(a, _mm256_set1_pd(3.0)));
+    let (ab, cd) = (_mm256_mul_pd(a, b), _mm256_mul_pd(c, d));
+    let (half, sixth) = (_mm256_set1_pd(0.5), _mm256_set1_pd(1.0 / 6.0));
+    let w = transpose_ps([
+        _mm256_cvtpd_ps(_mm256_mul_pd(_mm256_mul_pd(b, cd), _mm256_set1_pd(-1.0 / 6.0))),
+        _mm256_cvtpd_ps(_mm256_mul_pd(_mm256_mul_pd(a, cd), half)),
+        _mm256_cvtpd_ps(_mm256_mul_pd(_mm256_mul_pd(ab, d), _mm256_set1_pd(-0.5))),
+        _mm256_cvtpd_ps(_mm256_mul_pd(_mm256_mul_pd(ab, c), sixth)),
+    ]);
+    let mut o = Stencils { i: [0; 4], w: [[0.0; 4]; 4] };
+    // SAFETY: four numbers each
+    unsafe {
+        _mm_storeu_si128(o.i.as_mut_ptr() as *mut __m128i, _mm256_cvtpd_epi32(i));
+        _mm_storeu_ps(o.w[0].as_mut_ptr(), w[0]);
+        _mm_storeu_ps(o.w[1].as_mut_ptr(), w[1]);
+        _mm_storeu_ps(o.w[2].as_mut_ptr(), w[2]);
+        _mm_storeu_ps(o.w[3].as_mut_ptr(), w[3]);
+    }
+    o
+}
+#[inline]
+#[target_feature(enable = "avx2,fma")]
+fn transpose_ps(r: [__m128; 4]) -> [__m128; 4] {
+    let (a, b) = (_mm_unpacklo_ps(r[0], r[1]), _mm_unpacklo_ps(r[2], r[3]));
+    let (c, d) = (_mm_unpackhi_ps(r[0], r[1]), _mm_unpackhi_ps(r[2], r[3]));
+    [_mm_movelh_ps(a, b), _mm_movehl_ps(b, a), _mm_movelh_ps(c, d), _mm_movehl_ps(d, c)]
+}
+#[inline]
+#[target_feature(enable = "avx2,fma")]
+fn transpose_pd(r: [__m256d; 4]) -> [__m256d; 4] {
+    let (a, b) = (_mm256_unpacklo_pd(r[0], r[1]), _mm256_unpackhi_pd(r[0], r[1]));
+    let (c, d) = (_mm256_unpacklo_pd(r[2], r[3]), _mm256_unpackhi_pd(r[2], r[3]));
+    [_mm256_permute2f128_pd::<0x20>(a, c), _mm256_permute2f128_pd::<0x20>(b, d), _mm256_permute2f128_pd::<0x31>(a, c), _mm256_permute2f128_pd::<0x31>(b, d)]
+}
+#[inline]
+#[target_feature(enable = "avx2,fma")]
+fn load4(r: &[[f64; 2]; 2]) -> __m256d {
+    _mm256_setr_pd(r[0][0], r[0][1], r[1][0], r[1][1])
 }
