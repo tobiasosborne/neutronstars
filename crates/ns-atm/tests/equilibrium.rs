@@ -48,3 +48,19 @@ fn cold_start_complete_conversion() {
 fn cold_start_without_field() {
     check(0.0, 1e6, 0.0, false, Conversion::None);
 }
+
+/// A coarse frequency grid leaves resonance noise on single nodes, where an unguarded Newton iteration cycles.
+#[test]
+fn newton_does_not_cycle_on_an_undersampled_resonance() {
+    for (b, teff, conv, coarse) in [(1.5e13, 4e5, Conversion::Complete, (2, 0.5)), (1e14, 5e6, Conversion::Partial, (2, 1.0))] {
+        let med = IonisedStub::new(b, true);
+        let spec = ModelSpec { teff, gravity: 2.4e14, theta_bn: 0.0, column: Extent::SemiInfinite };
+        let cfg = SolverConfig { nu_order: 6, nu_panels: 1.0, coarse_nu: coarse, conversion: conv, ..Default::default() };
+        let r = solve(&med, None, &spec, &cfg);
+        match &r {
+            Ok(a) => println!("B {b:e} T_eff {teff:e} {conv:?}: {} refinements, coarse {} + {} steps, errors {:.1e} {:.1e}, tol 1e-6", a.report.refinements, a.report.coarse_history.len(), a.report.history.len(), a.report.flux_error, a.report.equilibrium_error),
+            Err(e) => println!("B {b:e} T_eff {teff:e} {conv:?}: {e:?}"),
+        }
+        assert!(r.is_ok());
+    }
+}

@@ -13,6 +13,7 @@
 //! Each half column is eliminated towards the resonance, which leaves one scalar per mode and
 //! face; the interface is then a 2x2 solve that is regular for every P in [0, 1].
 use crate::consts::*;
+use crate::linalg::Lu;
 use crate::lines::{Chunk, LineSet};
 use crate::medium::{Medium, ModeState, Response, Vacuum};
 use crate::quad::{Basis, NP, P};
@@ -1095,6 +1096,8 @@ pub struct NuSystem<S> {
     pub x: Vec<f64>,
     x1: Vec<[f64; 3]>,
     pub iterations: usize,
+    /// LU of 1 - Lambda (scaled) for frequencies where the iteration is slow
+    dense: OnceLock<Lu>,
     /// even-parity intensities etc. [(chunk*2+j)*nq + q]
     f: Field,
 }
@@ -1124,6 +1127,9 @@ impl Totals {
         self.h_bot += o.h_bot;
     }
 }
+
+/// Krylov steps after which the scattering matrix is factored instead.
+const SLOW: usize = 90;
 
 /// Restarted GMRES for x = A x + b given `apply(v, out)` = A v; weights `sc` scale the norm.
 /// Returns (iterations, relative residual, rounding floor of that residual). In a conservative column x is ~ tau^2
@@ -1257,6 +1263,7 @@ impl<S: Num> NuSystem<S> {
             x: vec![0.0; nx],
             x1: { let [a, _, _] = x1; a },
             iterations: 0,
+            dense: OnceLock::new(),
             f: Field::default(),
         }
     }
@@ -1337,9 +1344,15 @@ impl<S: Num> NuSystem<S> {
         if y > 3.0 { (tol / (y.powi(3) * (-y).exp() / 1.35)).min(1e-3f64.max(tol)) } else { tol }
     }
 
-    /// Converge the scattering (and reflection) coupling; stores the intensities.
+    /// Converge the scattering (and reflection) coupling to `tol` at every depth; stores the intensities.
     pub fn solve(&mut self, tol: f64) {
-        let tol = self.tolerance(tol);
+        self.converge(tol, true)
+    }
+    /// The same to the accuracy the energy balance needs: loose where the frequency carries no energy.
+    pub fn solve_for_balance(&mut self, tol: f64) {
+        self.converge(self.tolerance(tol), false)
+    }
+    fn converge(&mut self, tol: f64, everywhere: bool) {
         let n = self.x.len();
         let mut b = vec![0.0; n];
         let zero = vec![0.0; n];
@@ -1350,25 +1363,114 @@ impl<S: Num> NuSystem<S> {
             self.x.copy_from_slice(&b);
         }
         unsafe { self.formal(&self.x, false, &mut sc, None) };
-        let nc = self.main.lines.ncomp;
-        let nm = self.n.nq * nc;
-        for q in 0..self.n.nq {
-            let s = (0..3).map(|k| (sc[q * nc + k] + b[q * nc + k]).abs()).fold(0.0, f64::max);
-            for k in 0..nc {
-                sc[q * nc + k] = 1.0 / s.max(1e-290);
-            }
-        }
-        for i in nm..n {
-            sc[i] = 1.0 / (sc[i] + b[i]).abs().max(1e-290);
-        }
+        sc.iter_mut().zip(&b).for_each(|(s, b)| *s += b);
+        let mut sc = self.scale(&sc);
         let mut x = std::mem::take(&mut self.x);
-        let (its, res, floor) = gmres_fixed_point(|v, o| unsafe { self.formal(v, false, o, None) }, &b, &mut x, &sc, tol, 600);
-        assert!(res <= tol.max(1e3 * floor) * 1.01, "scattering solve stalled: nu = {:e}, residual {res:e} (rounding floor {floor:e}) after {its}", self.n.nu);
-        self.iterations = its;
+        self.iterations = 0;
+        loop {
+            let (its, res, floor) = self.couple(&b, &mut x, &sc, tol);
+            assert!(res <= tol.max(1e3 * floor) * 1.01, "scattering solve stalled: nu = {:e}, residual {res:e} (rounding floor {floor:e}) after {its}", self.n.nu);
+            self.iterations += its;
+            // in the Wien tail the photons of deeper, hotter layers can exceed the first estimate of the
+            // field at the top by many orders; the residual is then measured again on the true scale
+            let new = self.scale(&x);
+            let ok = new.iter().zip(&sc).all(|(a, b)| a / b < 1.5 && b / a < 1.5);
+            if ok || !everywhere {
+                break;
+            }
+            sc = new;
+        }
         let mut f = self.field();
         unsafe { self.formal(&x, true, &mut b, Some(&mut f)) };
         self.x = b; // one more Lambda step for free
         self.f = f;
+    }
+
+    /// Solve x = Lambda x + b. Returns (formal solutions, relative residual, rounding floor).
+    ///
+    /// Krylov iteration while it is fast. In a nearly conservative column of depth tau it needs ~ tau steps;
+    /// the matrix is then assembled from unit moments (one formal solution each) and factored, which also
+    /// serves the Jacobian products that follow.
+    fn couple(&self, b: &[f64], x: &mut [f64], sc: &[f64], tol: f64) -> (usize, f64, f64) {
+        let mut done = 0;
+        if self.dense.get().is_none() {
+            let r = gmres_fixed_point(|v, o| unsafe { self.formal(v, false, o, None) }, b, x, sc, tol, SLOW);
+            if r.1 <= tol.max(r.2) {
+                return r;
+            }
+            done = r.0;
+        }
+        let lu = self.dense.get_or_init(|| self.assemble());
+        let n = x.len();
+        let mut r = vec![0.0; n];
+        let mut last = f64::INFINITY;
+        x.fill(0.0);
+        loop {
+            unsafe { self.formal(x, false, &mut r, None) };
+            for i in 0..n {
+                r[i] = b[i] + r[i] - x[i];
+            }
+            done += 1;
+            let d = lu.solve(&r);
+            let mut big = 0.0f64;
+            for i in 0..n {
+                x[i] += d[i];
+                big = big.max((x[i] * sc[i]).abs());
+            }
+            // the correction itself estimates the error, relative to the largest value on the scale `sc`
+            let e = d.iter().zip(sc).map(|(d, s)| (d * s).abs()).fold(0.0, f64::max) / big;
+            if e <= tol.min(1e-10) || (last < 1.0 && e > 0.1 * last) {
+                return (done, e, 1e-10);
+            }
+            last = e;
+        }
+    }
+    /// 1/size of the moments at each depth.
+    fn scale(&self, x: &[f64]) -> Vec<f64> {
+        let nc = self.main.lines.ncomp;
+        let nm = self.n.nq * nc;
+        let mut sc = vec![0.0; x.len()];
+        for q in 0..self.n.nq {
+            let s = (0..3).map(|k| x[q * nc + k].abs()).fold(0.0, f64::max);
+            sc[q * nc..][..nc].fill(1.0 / s.max(1e-290));
+        }
+        for i in nm..x.len() {
+            sc[i] = 1.0 / x[i].abs().max(1e-290);
+        }
+        sc
+    }
+    fn assemble(&self) -> Lu {
+        let n = self.unknowns();
+        let mut a = vec![0.0; n * n];
+        let (mut e, mut o) = (vec![0.0; n], vec![0.0; n]);
+        for k in 0..n {
+            e[k] = 1.0;
+            unsafe { self.formal(&e, false, &mut o, None) };
+            e[k] = 0.0;
+            for i in 0..n {
+                a[i * n + k] = -o[i];
+            }
+            a[k * n + k] += 1.0;
+        }
+        // row equilibration is left to the pivoting: moments at one depth are of comparable size
+        Lu::new(a, n)
+    }
+    fn unknowns(&self) -> usize {
+        self.n.nq * self.main.lines.ncomp + if self.refl.is_some() { 2 * L * self.main.lines.chunks.len() } else { 0 }
+    }
+    /// Force the direct solution (tests, and warm starts from a frequency known to be hard).
+    pub fn make_dense(&mut self) {
+        self.dense = OnceLock::from(self.assemble());
+    }
+    pub fn dense(&self) -> bool {
+        self.dense.get().is_some()
+    }
+    /// Largest |Lambda x + b - x| of the stored solution relative to the moments at the same depth.
+    pub fn residual(&self) -> f64 {
+        let mut r = vec![0.0; self.x.len()];
+        unsafe { self.formal(&self.x, true, &mut r, None) };
+        let sc = self.scale(&self.x);
+        (0..r.len()).map(|i| ((r[i] - self.x[i]) * sc[i]).abs()).fold(0.0, f64::max)
     }
 
     fn field(&self) -> Field {
@@ -1619,18 +1721,8 @@ impl<S: Num> NuSystem<S> {
         }
         // couple through the scattering moments
         let mut dx = b0.clone();
-        let nm = nq * nc;
-        let mut sc = vec![0.0; dx.len()];
-        for q in 0..nq {
-            let s = (0..3).map(|k| self.x[q * nc + k].abs()).fold(0.0, f64::max);
-            for k in 0..nc {
-                sc[q * nc + k] = 1.0 / s.max(1e-290);
-            }
-        }
-        for i in nm..dx.len() {
-            sc[i] = 1.0 / self.x[i].abs().max(1e-290);
-        }
-        gmres_fixed_point(|v, o| self.formal(v, false, o, None), &b0, &mut dx, &sc, self.tolerance(tol), 600);
+        let sc = self.scale(&self.x);
+        self.couple(&b0, &mut dx, &sc, self.tolerance(tol));
         let mut o = vec![0.0; dx.len()];
         let mut d2 = self.field();
         self.formal(&dx, false, &mut o, Some(&mut d2));

@@ -7,6 +7,7 @@
 //! makes identical to local radiative equilibrium.
 use crate::consts::*;
 use crate::lines::LineSet;
+use crate::linalg::Lu;
 use crate::medium::Medium;
 use crate::quad::{gauss_legendre, Basis, NP, P};
 use crate::simd::{assert_cpu, V};
@@ -48,6 +49,8 @@ pub struct SolverConfig {
     pub max_newton: usize,
     pub conversion: Conversion,
     pub parallel: bool,
+    /// the same two numbers for the coarse problem (start and preconditioner)
+    pub coarse_nu: (usize, f64),
     /// double-Gauss angles instead of the pencil-resolving map
     pub double_gauss: bool,
 }
@@ -59,12 +62,13 @@ impl Default for SolverConfig {
             elements: 26,
             rings: 8,
             azimuths: 4,
-            nu_order: 6,
-            nu_panels: 1.0,
+            nu_order: 4,
+            nu_panels: 4.0,
             tol: 1e-6,
             max_newton: 30,
             conversion: Conversion::Partial,
             parallel: true,
+            coarse_nu: (2, 2.0),
             double_gauss: false,
         }
     }
@@ -95,34 +99,50 @@ pub struct Report {
     pub flux_error: f64,
     pub equilibrium_error: f64,
     pub frequencies: usize,
+    /// times the frequency grids were doubled to get past an undersampled vacuum resonance
+    pub refinements: usize,
     pub lines: usize,
     pub seconds: f64,
 }
 
-/// ln-spaced Gauss panels; geometric panels around the proton cyclotron line.
+/// Gauss panels in ln nu covering [emin, emax] keV, geometric around the proton cyclotron line.
+///
+/// The panel edges form a lattice fixed by the field alone (the requested range is widened to whole
+/// panels), so models of different T_eff at one field share their frequencies, and with them the
+/// tabulated collision rates.
 pub fn frequency_grid(emin: f64, emax: f64, b: f64, order: usize, per_efold: f64) -> Vec<(f64, f64)> {
     assert!(emin > 0.0 && emax > emin, "frequency_grid: [{emin}, {emax}] keV");
-    let eb = HBAR * E * b / (MP * C) / KEV;
-    let mut br = vec![emin.ln(), emax.ln()];
-    if eb > emin * 1.6 && eb < emax / 1.6 {
-        let l = eb.ln();
-        br.push(l);
-        for d in [0.0015f64, 0.012, 0.08, 0.4] {
-            br.push(l + d);
-            br.push(l - d);
+    const NEAR: [f64; 5] = [0.0, 0.0015, 0.012, 0.08, 0.4];
+    let l = if b > 0.0 { (HBAR * E * b / (MP * C) / KEV).ln() } else { 0.0 };
+    let d = 1.0 / per_efold;
+    // k-th edge at a distance from the line
+    let edge = |k: usize| if b > 0.0 { if k < 5 { NEAR[k] } else { NEAR[4] + (k - 4) as f64 * d } } else { k as f64 * d };
+    let (lo, hi) = (emin.ln(), emax.ln());
+    let mut panels = vec![];
+    for sign in [-1.0, 1.0] {
+        for k in 0.. {
+            let (x, y) = (l + sign * edge(k), l + sign * edge(k + 1));
+            if (sign < 0.0 && x <= lo) || (sign > 0.0 && x >= hi) {
+                break;
+            }
+            // wide panels next to the line are split to the requested density
+            let n = ((y - x).abs() * per_efold - 1e-9).ceil().max(1.0) as usize;
+            for i in 0..n {
+                let (p, q) = (x + (y - x) * i as f64 / n as f64, x + (y - x) * (i + 1) as f64 / n as f64);
+                let (p, q) = (p.min(q), p.max(q));
+                if q > lo && p < hi {
+                    panels.push((p, q));
+                }
+            }
         }
     }
-    br.sort_by(f64::total_cmp);
+    panels.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut out = vec![];
-    for w in br.windows(2) {
-        let n = ((w[1] - w[0]) * per_efold).ceil().max(1.0) as usize;
-        for k in 0..n {
-            let d = (w[1] - w[0]) / n as f64;
-            let (x, wt) = gauss_legendre(order, w[0] + d * k as f64, w[0] + d * (k + 1) as f64);
-            for (x, wt) in x.into_iter().zip(wt) {
-                let nu = x.exp() * KEV / H;
-                out.push((nu, wt * nu));
-            }
+    for (p, q) in panels {
+        let (x, w) = gauss_legendre(order, p, q);
+        for (x, w) in x.into_iter().zip(w) {
+            let nu = x.exp() * KEV / H;
+            out.push((nu, w * nu));
         }
     }
     out
@@ -212,7 +232,7 @@ impl<'a> Problem<'a> {
                         s.x.copy_from_slice(wx);
                     }
                 }
-                s.solve(tol);
+                s.solve_for_balance(tol);
             });
             s
         })
@@ -260,7 +280,7 @@ impl<'a> Problem<'a> {
         let mut eq = vec![0.0; n];
         eq[0] = t.h_top / h0 - 1.0;
         for k in 0..n - 1 {
-            eq[k + 1] = if em_ref[k].abs() < h0 { (t.rd[k] / t.em[k]).ln_1p() } else { t.c[k] / h0 - 1.0 };
+            eq[k + 1] = if em_ref[k].abs() < h0 { ln_ratio(t.rd[k] / t.em[k]).0 } else { t.c[k] / h0 - 1.0 };
             assert!(eq[k + 1].is_finite(), "energy balance of node {k}: heating {:e}, emission {:e}, flux {:e}", t.rd[k], t.em[k], t.c[k]);
         }
         eq
@@ -272,7 +292,12 @@ impl<'a> Problem<'a> {
         let mut eq = vec![0.0; n];
         eq[0] = t.h_top / h0;
         for k in 0..n - 1 {
-            eq[k + 1] = if t0.em[k].abs() < h0 { (t.rd[k] + t.em[k]) / (t0.rd[k] + t0.em[k]) - t.em[k] / t0.em[k] } else { t.c[k] / h0 };
+            eq[k + 1] = if t0.em[k].abs() < h0 {
+                let x = t0.rd[k] / t0.em[k];
+                ln_ratio(x).1 * (t.rd[k] / t0.em[k] - x * t.em[k] / t0.em[k])
+            } else {
+                t.c[k] / h0
+            };
         }
         eq
     }
@@ -317,61 +342,11 @@ impl<'a> Problem<'a> {
     }
 }
 
-/// Dense LU with partial pivoting.
-pub struct Lu {
-    n: usize,
-    a: Vec<f64>,
-    p: Vec<usize>,
-}
-impl Lu {
-    pub fn new(mut a: Vec<f64>, n: usize) -> Lu {
-        assert_eq!(a.len(), n * n);
-        let mut p: Vec<usize> = (0..n).collect();
-        for k in 0..n {
-            let mut m = k;
-            for i in k + 1..n {
-                if a[i * n + k].abs() > a[m * n + k].abs() {
-                    m = i;
-                }
-            }
-            let piv = a[m * n + k];
-            assert!(piv != 0.0 && piv.is_finite(), "Lu: pivot {piv} in column {k} of {n}");
-            if m != k {
-                for j in 0..n {
-                    a.swap(k * n + j, m * n + j);
-                }
-                p.swap(k, m);
-            }
-            let (up, lo) = a.split_at_mut((k + 1) * n);
-            let rk = &up[k * n..];
-            for r in lo.chunks_mut(n) {
-                let f = r[k] / piv;
-                r[k] = f;
-                if f != 0.0 {
-                    for j in k + 1..n {
-                        r[j] -= f * rk[j];
-                    }
-                }
-            }
-        }
-        Lu { n, a, p }
-    }
-    pub fn solve(&self, b: &[f64]) -> Vec<f64> {
-        let n = self.n;
-        let mut x: Vec<f64> = self.p.iter().map(|&i| b[i]).collect();
-        for i in 0..n {
-            for j in 0..i {
-                x[i] -= self.a[i * n + j] * x[j];
-            }
-        }
-        for i in (0..n).rev() {
-            for j in i + 1..n {
-                x[i] -= self.a[i * n + j] * x[j];
-            }
-            x[i] /= self.a[i * n + i];
-        }
-        x
-    }
+/// ln(1 + x) for x = (absorption - emission)/emission and its derivative, continued by its tangent below
+/// 1 + x = 0.1: far from equilibrium the weak-form absorption of a basis function can have the wrong sign.
+fn ln_ratio(x: f64) -> (f64, f64) {
+    const X0: f64 = -0.9;
+    if x > X0 { (x.ln_1p(), 1.0 / (1.0 + x)) } else { (X0.ln_1p() + (x - X0) / (1.0 + X0), 1.0 / (1.0 + X0)) }
 }
 
 /// Right-preconditioned GMRES for J x = b. Returns (x, relative residual, iterations).
@@ -478,7 +453,8 @@ impl<'a> Problem<'a> {
         let kt = KB * spec.teff / KEV;
         // the deep layers are several times hotter than T_eff
         let tr = (1.0 + m_bot).powf(0.27).clamp(1.5, 14.0);
-        let nus = frequency_grid(3e-3 * kt, 32.0 * kt * tr, medium.field(), cfg.nu_order, cfg.nu_panels);
+        // Compton scattering is treated as coherent; above 100 keV (0.2 m_e c^2) that has no meaning
+        let nus = frequency_grid(3e-3 * kt, (32.0 * kt * tr).min(100.0), medium.field(), cfg.nu_order, cfg.nu_panels);
         Ok(Problem {
             medium,
             base,
@@ -500,13 +476,11 @@ impl<'a> Problem<'a> {
         let rosseland = |x: f64, lnt: f64| -> f64 {
             let t = lnt.exp();
             let rho = self.medium.density(self.spec.gravity * x.exp(), t);
-            let (y, w) = gauss_legendre(12, (0.05f64).ln(), (25.0f64).ln());
             let (mut a, mut b) = (0.0, 0.0);
-            for (y, w) in y.iter().zip(&w) {
-                let nu = y.exp() * KB * t / H;
+            for &(nu, w) in &self.nus {
                 let r = self.medium.response(nu, rho, t);
                 let ms = crate::medium::ModeState::new(&r, &vac, mag);
-                let d = planck(nu, t).1 * nu * w;
+                let d = planck(nu, t).1 * w;
                 for (c, wc) in cs.iter().zip(&ws) {
                     for e in ms.vectors(*c, 0.0) {
                         let k: f64 = (0..3).map(|i| e[i] * e[i] * (r.abs[i] + r.scat[i])).sum();
@@ -579,10 +553,12 @@ impl<'a> Problem<'a> {
         a
     }
 
-    /// Newton-Krylov iteration from `theta`; `coarse` supplies the preconditioner.
-    pub fn newton(&self, mut theta: Vec<f64>, coarse: &Problem, tol: f64, max: usize, rep: &mut Report) -> Result<Vec<f64>, AtmError> {
-        let mut sys = self.systems(&theta, None, 1e-9, true);
-        let mut bal = self.balance(&theta, &sys);
+    /// Newton-Krylov iteration on `theta`; `coarse` supplies the preconditioner. On failure `theta` holds the
+    /// last iterate.
+    pub fn newton(&self, theta: &mut Vec<f64>, coarse: &Problem, tol: f64, max: usize, rep: &mut Report) -> Result<(), AtmError> {
+        let mut sys = self.systems(theta, None, 1e-9, true);
+        let mut bal = self.balance(theta, &sys);
+        let mut stuck = 0;
         let mut lu: Option<Lu> = None;
         let mut stale = false;
         let trace = std::env::var_os("NS_ATM_TRACE").is_some();
@@ -599,19 +575,19 @@ impl<'a> Problem<'a> {
                 rep.history.push((bal.flux_error, bal.equilibrium_error, 0.0));
                 rep.flux_error = bal.flux_error;
                 rep.equilibrium_error = bal.equilibrium_error;
-                return Ok(theta);
+                return Ok(());
             }
             let b: Vec<f64> = bal.eq.iter().map(|e| -e).collect();
             if lu.is_none() || stale {
-                let cs = coarse.systems(&theta, None, 1e-3, true);
+                let cs = coarse.systems(theta, None, 1e-3, true);
                 lap("coarse systems");
-                lu = Some(Lu::new(coarse.jacobian(&theta, &cs, &coarse.balance(&theta, &cs).totals, 0), theta.len()));
+                lu = Some(Lu::new(coarse.jacobian(theta, &cs, &coarse.balance(theta, &cs).totals, 0), theta.len()));
                 lap("coarse jacobian");
             }
             // forcing term: quadratic convergence needs a linear residual ~ err
             let eta = (0.1 * err).clamp(1e-9, 1e-2);
             let (mut d, _lr, its) = gmres(
-                |v| self.jvp(&theta, &sys, &bal.totals, v, (0.1 * eta).max(1e-11)),
+                |v| self.jvp(theta, &sys, &bal.totals, v, (0.1 * eta).max(1e-11)),
                 lu.as_ref().unwrap(),
                 &b,
                 eta,
@@ -634,14 +610,42 @@ impl<'a> Problem<'a> {
             if step > lim {
                 d.iter_mut().for_each(|d| *d = d.clamp(-lim, lim));
             }
-            theta.iter_mut().zip(&d).for_each(|(t, d)| *t += d);
-            sys = self.systems(&theta, Some(&sys), (1e-3 * err * err).clamp(1e-13, 1e-5), true);
+            // Backtracking on the norm of the balance rows, their form frozen at the present state. Close to the
+            // solution the full step is taken as it is.
+            let norm = |t: &Totals| self.rows(t, &bal.totals.em).iter().map(|e| e * e).sum::<f64>().sqrt();
+            let old = norm(&bal.totals);
+            let mut best: Option<(f64, Vec<f64>, Vec<AnySystem>)> = None;
+            for cut in 0..6 {
+                let th: Vec<f64> = theta.iter().zip(&d).map(|(t, d)| t + d).collect();
+                let warm = best.as_ref().map_or(&sys, |b| &b.2);
+                let s = self.systems(&th, Some(warm), (1e-3 * err * err).clamp(1e-13, 1e-5), true);
+                let new = norm(&self.totals(&th, &s));
+                if trace && cut > 0 {
+                    eprintln!("    step cut {cut}: norm {old:.3e} -> {new:.3e}");
+                }
+                if best.as_ref().is_none_or(|b| new < b.0) {
+                    best = Some((new, th, s));
+                }
+                if best.as_ref().unwrap().0 < (1.0 - 1e-3) * old || err < 1e-3 {
+                    break;
+                }
+                d.iter_mut().for_each(|d| *d *= 0.35);
+            }
+            let (new, th, s) = best.unwrap();
+            *theta = th;
+            sys = s;
+            // twice in a row no useful descent: this discrete system has no solution nearby
+            stuck = if err >= 1e-3 && new > 0.97 * old { stuck + 1 } else { 0 };
+            if stuck == 2 {
+                bal = self.balance(theta, &sys);
+                break;
+            }
             lap("systems");
             if trace {
                 let st: Vec<(usize, usize)> = sys.iter().map(|s| each!(s, s => (s.iterations, s.n.nq))).collect();
                 eprintln!("    formal solutions {} (max {}), mean nodes {}", st.iter().map(|s| s.0).sum::<usize>(), st.iter().map(|s| s.0).max().unwrap(), st.iter().map(|s| s.1).sum::<usize>() / st.len());
             }
-            bal = self.balance(&theta, &sys);
+            bal = self.balance(theta, &sys);
             lap("balance");
         }
         rep.history.push((bal.flux_error, bal.equilibrium_error, 0.0));
@@ -659,27 +663,55 @@ pub fn solve(medium: &dyn Medium, base: Option<&dyn LowerBoundary>, spec: &Model
 /// Solve one model, optionally from a given ln T profile on the same mesh.
 pub fn solve_from(medium: &dyn Medium, base: Option<&dyn LowerBoundary>, spec: &ModelSpec, cfg: &SolverConfig, start: Option<&[f64]>) -> Result<Atmosphere, AtmError> {
     let t0 = std::time::Instant::now();
-    let p = Problem::new(medium, base, spec, cfg)?;
-    let ccfg = SolverConfig { rings: 4, azimuths: 4, nu_order: 2, nu_panels: 0.5, double_gauss: true, ..cfg.clone() };
-    let c = Problem::new(medium, base, spec, &ccfg)?;
-    let mut rep = Report { label: medium.label(), frequencies: p.nus.len(), lines: p.lines.count(), ..Default::default() };
+    let mut rep = Report::default();
+    let mut cfg = cfg.clone();
+    // Frequencies that sample the vacuum resonance too sparsely put its heat on single nodes. The balance can
+    // then have no solution at all; the remedy is a denser grid and a fresh start (the last iterate is rough).
+    const REFINE: usize = 3;
+    let coarse = |cfg: &SolverConfig| {
+        let c = SolverConfig { rings: 4, azimuths: 4, nu_order: cfg.coarse_nu.0, nu_panels: cfg.coarse_nu.1, double_gauss: true, ..cfg.clone() };
+        Problem::new(medium, base, spec, &c)
+    };
+    let (theta, p) = loop {
+        let last = rep.refinements == REFINE;
+        let c = coarse(&cfg)?;
+        let mut th = match start {
+            Some(t) => t.to_vec(),
+            // nested iteration: the long way of the surface temperature is travelled on the coarse problem
+            None => {
+                let mut th = c.grey_start();
+                let mut r = Report::default();
+                let done = c.newton(&mut th, &c, 2e-3, cfg.max_newton, &mut r);
+                rep.coarse_history = r.history;
+                match done {
+                    Err(e) if last => return Err(e),
+                    Err(_) => {
+                        cfg.coarse_nu.1 *= 2.0;
+                        rep.refinements += 1;
+                        continue;
+                    }
+                    Ok(()) => th,
+                }
+            }
+        };
+        let p = Problem::new(medium, base, spec, &cfg)?;
+        rep.history.clear();
+        match p.newton(&mut th, &c, cfg.tol, cfg.max_newton, &mut rep) {
+            Ok(()) => break (th, p),
+            Err(e) if last => return Err(e),
+            Err(_) => {
+                cfg.nu_panels *= 2.0;
+                cfg.coarse_nu.1 *= 2.0;
+                rep.refinements += 1;
+            }
+        }
+    };
+    rep.label = medium.label();
+    rep.frequencies = p.nus.len();
+    rep.lines = p.lines.count();
     if let Some(b) = base {
         rep.label += &format!("; base: {}", b.label());
     }
-    let th = match start {
-        Some(t) => t.to_vec(),
-        None => p.grey_start(),
-    };
-    // nested iteration: the long way of the surface temperature is travelled on the coarse problem
-    let th = if start.is_some() {
-        th
-    } else {
-        let mut r = Report::default();
-        let th = c.newton(th, &c, 2e-3, cfg.max_newton, &mut r)?;
-        rep.coarse_history = r.history;
-        th
-    };
-    let theta = p.newton(th, &c, cfg.tol, cfg.max_newton, &mut rep)?;
     rep.seconds = t0.elapsed().as_secs_f64();
     let xs = p.mesh.nodes();
     let m: Vec<f64> = xs.iter().map(|x| x.exp()).collect();
@@ -689,6 +721,18 @@ pub fn solve_from(medium: &dyn Medium, base: Option<&dyn LowerBoundary>, spec: &
 }
 
 impl Atmosphere {
+    /// Emergent flux F_nu of both modes, erg s^-1 cm^-2 Hz^-1, integrated over angle with the model's own lines.
+    pub fn flux(&self, medium: &dyn Medium, base: Option<&dyn LowerBoundary>, nu: f64) -> f64 {
+        let col = Column::new(medium, self.spec.gravity, &self.mesh, &self.theta);
+        let o = MeshOptions { conversion: self.conversion, wien_step: 2.0, derivatives: false };
+        let mut s = self.lines.system(&col, nu, base, self.spec.theta_bn, o);
+        let mut t = Totals::new(self.m.len());
+        each!(&mut s, s => {
+            s.solve(1e-9);
+            s.accumulate(1.0, &mut t)
+        });
+        4.0 * PI * t.h_top
+    }
     /// Emergent [X, O] intensities at one frequency along rays (mu, phi): exact formal solution.
     pub fn emergent(&self, medium: &dyn Medium, base: Option<&dyn LowerBoundary>, nu: f64, dirs: &[(f64, f64)]) -> Result<Vec<[f64; 2]>, AtmError> {
         if !(nu.is_finite() && nu > 0.0) {

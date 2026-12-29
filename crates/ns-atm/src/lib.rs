@@ -1,4 +1,6 @@
 pub mod consts;
+pub mod ionised;
+pub mod linalg;
 pub mod lines;
 pub mod medium;
 pub mod quad;
