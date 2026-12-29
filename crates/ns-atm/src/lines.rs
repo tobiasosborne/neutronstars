@@ -92,15 +92,17 @@ impl LineSet<V> {
 }
 
 impl LineSet<f64> {
-    /// Inclined field: `nc` rings in c, about `nphi` azimuths per ring on (0, pi) (mirror symmetry about the B-n plane).
+    /// Inclined field: `nc` rings in c, `nphi` azimuths on (0, pi) (mirror symmetry about the B-n plane) on rings that
+    /// cross the horizon and half as many on the others.
     pub fn inclined(nc: usize, nphi: usize, theta_bn: f64) -> Self {
         assert!(theta_bn > 0.0 && theta_bn <= PI / 2.0 + 1e-12, "LineSet::inclined: theta_Bn = {theta_bn}");
         let nphi = nphi.div_ceil(L) * L;
         let (st, ct) = theta_bn.sin_cos();
-        // rings with c < sin T cross the horizon, rings with c > sin T do not
-        // five nodes per mapped panel integrate every quadratic in k exactly
+        // Rings with c < sin T cross the horizon, rings with c > sin T do not. The share of the first kind follows
+        // the width of their panel, so that the limit T -> 0 is that of the aligned rule; the narrow beam along B
+        // keeps at least half of the rings.
         let lo = 5.min(nc / 2);
-        let n1 = if ct < 1e-9 { nc } else { ((nc as f64 * (0.3 + 0.35 * st)).round() as usize).clamp(lo, nc - lo) };
+        let n1 = if ct < 1e-9 { nc } else { ((nc as f64 * (0.15 + 0.6 * st)).round() as usize).clamp(2.min(nc / 2), nc - lo) };
         let mut rings: Vec<(f64, f64, bool)> = mapped(n1, 0.0, st).into_iter().map(|(c, w)| (c, w, true)).collect();
         if ct >= 1e-9 {
             rings.extend(mapped(nc - n1, st, 1.0).into_iter().map(|(c, w)| (c, w, false)));
@@ -108,6 +110,8 @@ impl LineSet<f64> {
         let mut cols = vec![];
         let mut chunks = vec![];
         for (c, wc, crosses) in rings {
+            // without a horizon the azimuthal dependence is smooth and the midpoint rule converges exponentially
+            let nphi = if crosses { nphi } else { (nphi / 2).div_ceil(L) * L };
             let s = (1.0 - c * c).max(0.0).sqrt();
             let mut ph: Vec<(f64, f64)> = vec![];
             if crosses {

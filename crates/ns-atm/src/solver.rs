@@ -63,7 +63,7 @@ impl Default for SolverConfig {
             m_bot: 1e4,
             elements: 26,
             rings: 8,
-            azimuths: 4,
+            azimuths: 8,
             nu_order: 4,
             nu_panels: 4.0,
             tol: 1e-6,
@@ -593,13 +593,12 @@ impl<'a> Problem<'a> {
         a
     }
 
-    /// Newton-Krylov iteration on `theta`; `coarse` supplies the preconditioner. On failure `theta` holds the
-    /// last iterate.
-    pub fn newton(&self, theta: &mut Vec<f64>, coarse: &Problem, tol: f64, max: usize, rep: &mut Report) -> Result<(), AtmError> {
+    /// Newton-Krylov iteration on `theta`; `coarse` supplies the preconditioner, `lu`, which may come from an
+    /// earlier iteration on a similar profile. On failure `theta` holds the last iterate.
+    pub fn newton(&self, theta: &mut Vec<f64>, coarse: &Problem, lu: &mut Option<Lu>, tol: f64, max: usize, rep: &mut Report) -> Result<(), AtmError> {
         let mut sys = self.systems(theta, None, 1e-9, true);
         let mut bal = self.balance(theta, &sys);
         let mut stuck = 0;
-        let mut lu: Option<Lu> = None;
         let mut stale = false;
         let trace = std::env::var_os("NS_ATM_TRACE").is_some();
         let mut clock = std::time::Instant::now();
@@ -621,7 +620,7 @@ impl<'a> Problem<'a> {
             if lu.is_none() || stale {
                 let cs = coarse.systems(theta, None, 1e-3, true);
                 lap("coarse systems");
-                lu = Some(Lu::new(coarse.jacobian(theta, &cs, &coarse.balance(theta, &cs).totals, 0), theta.len()));
+                *lu = Some(Lu::new(coarse.jacobian(theta, &cs, &coarse.balance(theta, &cs).totals, 0), theta.len()));
                 lap("coarse jacobian");
             }
             // forcing term: quadratic convergence needs a linear residual ~ err
@@ -715,13 +714,14 @@ pub fn solve_from(medium: &dyn Medium, base: Option<&dyn LowerBoundary>, spec: &
     let (theta, p) = loop {
         let last = rep.refinements == REFINE;
         let c = coarse(&cfg)?;
+        let mut lu = None;
         let mut th = match start {
             Some(t) => t.to_vec(),
             // nested iteration: the long way of the surface temperature is travelled on the coarse problem
             None => {
                 let mut th = c.grey_start();
                 let mut r = Report::default();
-                let done = c.newton(&mut th, &c, 2e-3, cfg.max_newton, &mut r);
+                let done = c.newton(&mut th, &c, &mut lu, 2e-3, cfg.max_newton, &mut r);
                 rep.coarse_history = r.history;
                 match done {
                     Err(e) if last => return Err(e),
@@ -736,7 +736,7 @@ pub fn solve_from(medium: &dyn Medium, base: Option<&dyn LowerBoundary>, spec: &
         };
         let p = Problem::new(medium, base, spec, &cfg)?;
         rep.history.clear();
-        match p.newton(&mut th, &c, cfg.tol, cfg.max_newton, &mut rep) {
+        match p.newton(&mut th, &c, &mut lu, cfg.tol, cfg.max_newton, &mut rep) {
             Ok(()) => break (th, p),
             Err(e) if last => return Err(e),
             Err(_) => {

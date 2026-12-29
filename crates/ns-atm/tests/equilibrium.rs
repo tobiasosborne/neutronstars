@@ -64,3 +64,21 @@ fn newton_does_not_cycle_on_an_undersampled_resonance() {
         assert!(r.is_ok());
     }
 }
+
+/// The default angular quadrature against one with twice the rings and azimuths: close to alignment, where the
+/// horizon cuts a thin panel of rings, and far from it, where the flux depends on the azimuth.
+#[test]
+fn default_rays_resolve_any_inclination() {
+    let med = IonisedStub::new(1.5e13, true);
+    for theta in [0.1, 0.8] {
+        let spec = ModelSpec { teff: 4e5, gravity: 1.4e14, theta_bn: theta, column: Extent::SemiInfinite };
+        let run = |rings: usize, azimuths: usize| solve(&med, None, &spec, &SolverConfig { rings, azimuths, elements: 18, tol: 1e-5, ..Default::default() }).unwrap();
+        let d = SolverConfig::default();
+        let (a, b) = (run(d.rings, d.azimuths), run(16, 16));
+        let dt = a.theta.iter().zip(&b.theta).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+        let nu = 1.0 * ns_atm::consts::KEV / ns_atm::consts::H;
+        let df = a.flux(&med, None, nu) / b.flux(&med, None, nu) - 1.0;
+        println!("theta_Bn {theta}: {} against {} rays: largest |d ln T| {dt:.1e} (tol 6e-3), flux at 1 keV {df:+.1e} (tol 1e-2)", a.report.lines, b.report.lines);
+        assert!(dt < 6e-3 && df.abs() < 1e-2);
+    }
+}

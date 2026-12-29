@@ -49,9 +49,8 @@ fn main() {
                 let lat = layout.lattice(if axis == 1 { *x } else { HOME[1] });
                 let teff = if axis == 0 { *x } else { HOME[0] };
                 let xx = (H * lat.nodes()[k] / (KB * teff)).max(1.0);
-                for i in 0..na {
-                    let al = layout.angle(lat.ratio(lat.nodes()[k]), (i / (layout.mus + 1)) as f64);
-                    if al < 0.01 { continue; }
+                let first = (0..layout.angles).find(|i| layout.angle(lat.ratio(lat.nodes()[k]), *i as f64) >= 0.01).unwrap();
+                for i in first * (layout.mus + 1)..na {
                     let c = k * na + i;
                     for l in 0..6 {
                         let ww = if l == 2 || l == 3 { &o } else { &e };
