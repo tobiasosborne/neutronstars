@@ -6,10 +6,9 @@ use ns_atm::ionised::{IonisedMicro, Rates};
 use ns_atm::medium::Medium;
 use ns_atm::solver::*;
 use ns_atm::transfer::{BlackBase, LowerBoundary};
-use ns_surf::atmos::CondensedBase;
+use ns_surf::atmos::{CondensedBase, xray_blackbody};
 use ns_surf::condensed::*;
 use ns_surf::consts::*;
-use ns_surf::infer::nelder_mead;
 use ns_surf::kernel::SpectralModel;
 use ns_surf::partial::*;
 use ns_surf::quad::gauss_on;
@@ -51,23 +50,16 @@ fn main() {
     println!("# {}", med.label());
     // rest-frame energies for 1+z = 1.2: 2.6 to 7.3 eV and 0.15 to 0.7 keV at Earth
     let opt = [0.0031, 0.0045, 0.0062, 0.0088];
-    let xr: Vec<f64> = (0..23).map(|i| 0.18 + 0.03 * i as f64).collect();
     println!("# {} B={b:.2e} theta={:.0} teff={teff:.2e} g={g:.2e}", base.label(), th.to_degrees());
     println!("#      y  T_base/1e5 T(1e-3 y)  T_top  | T_x/1e5     A  rms(lnF) | excess at 2.6 3.8 5.2 7.3 eV | T_opt/T_base | s");
     // one line per spectrum: fit the X-ray blackbody, print the optical excess
     let bb = |e: f64, t: f64| std::f64::consts::PI * planck_nu(kev_to_hz(e), t);
     let judge = |head: String, flux: &dyn Fn(f64) -> f64, t_base: f64, tail: String| {
-        let fx: Vec<f64> = xr.iter().map(|e| flux(*e)).collect();
-        // weight: photons per unit energy through N_H ~ 1e20, roughly
-        let w: Vec<f64> = xr.iter().zip(&fx).map(|(e, f)| f / e * (-0.012 / e.powi(3) * 0.1).exp()).collect();
-        let res = |p: &[f64]| xr.iter().zip(&fx).zip(&w).map(|((e, f), w)| (w * (f / bb(*e, p[0].exp())).ln() - w * p[1], w)).fold((0.0, 0.0), |s, (r, w)| (s.0 + r * r / w, s.1 + w));
-        let (p, _) = nelder_mead(&mut |p: &[f64]| res(p).0, &[(1.3 * teff).ln(), -1.0], &[0.1, 0.3], 1e-14, 4000);
-        let (tx, la) = (p[0].exp(), p[1]);
-        let r = res(&p);
-        let ex: Vec<f64> = opt.iter().map(|e| flux(*e) / (la.exp() * bb(*e, tx))).collect();
+        let (tx, dilution, rms) = xray_blackbody(flux, teff);
+        let ex: Vec<f64> = opt.iter().map(|e| flux(*e) / (dilution * bb(*e, tx))).collect();
         println!(
             "{head} | {:7.3} {:7.4} {:7.3} | {:6.2} {:6.2} {:6.2} {:6.2} | {:6.3} | {tail}",
-            tx / 1e5, la.exp(), (r.0 / r.1).sqrt(), ex[0], ex[1], ex[2], ex[3], flux(opt[0]) / bb(opt[0], t_base)
+            tx / 1e5, dilution, rms, ex[0], ex[1], ex[2], ex[3], flux(opt[0]) / bb(opt[0], t_base)
         );
     };
     if let Some(ions) = match base_name { "free" => Some(Ions::Free), "fixed" => Some(Ions::Fixed), _ => None } {

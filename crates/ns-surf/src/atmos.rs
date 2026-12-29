@@ -402,6 +402,34 @@ impl LayerTable {
     }
 }
 
+/// A local flux spectrum as an X-ray astronomer sees it: temperature and
+/// dilution of the blackbody that fits it between 0.18 and 0.84 keV (0.15 to 0.7
+/// at Earth), weighted by photons behind N_H = 1e20, and the rms of ln F.
+pub fn xray_blackbody(flux: &dyn Fn(f64) -> f64, teff: f64) -> (f64, f64, f64) {
+    let e: Vec<f64> = (0..23).map(|i| 0.18 + 0.03 * i as f64).collect();
+    let f: Vec<f64> = e.iter().map(|e| flux(*e)).collect();
+    let w: Vec<f64> = e.iter().zip(&f).map(|(e, f)| f / e * (-0.0012 / e.powi(3)).exp()).collect();
+    let bb = |e: f64, t: f64| PI * planck_nu(kev_to_hz(e), t);
+    let sum = |g: &dyn Fn(usize) -> f64| (0..e.len()).map(|i| w[i] * g(i)).sum::<f64>() / w.iter().sum::<f64>();
+    let fit = |t: f64| {
+        let r = |i: usize| (f[i] / bb(e[i], t)).ln();
+        let a = sum(&r);
+        (a, sum(&|i| (r(i) - a).powi(2)))
+    };
+    let (p, _) = crate::infer::nelder_mead(&mut |p: &[f64]| fit(p[0].exp()).1, &[(1.4 * teff).ln()], &[0.1], 1e-14, 2000);
+    let (a, v) = fit(p[0].exp());
+    (p[0].exp(), a.exp(), v.sqrt())
+}
+
+/// Radius at infinity of a star with one surface everywhere, from energy alone
+/// (surface.energy-budget-radius): its X-rays look like a blackbody of radius
+/// `r_x`, its optical flux is `excess` times that blackbody's, and its optical
+/// brightness temperature is `kappa` T_eff.
+pub fn energy_budget_radius(r_x: f64, excess: f64, kappa: f64) -> f64 {
+    assert!(r_x > 0.0 && excess > 0.0 && kappa > 0.0, "energy_budget_radius: {r_x}, {excess}, {kappa}");
+    r_x * (excess / kappa).powf(2.0 / 3.0)
+}
+
 /// ln(I_j/B_nu(t_ref)) of a solved layer at the table energies: directions from
 /// the formal solution, flux at every energy from the full transfer.
 pub fn layer_spectrum(atm: &Atmosphere, med: &dyn Medium, base: &dyn LowerBoundary, t_ref: f64, dirs: &[(f64, f64)]) -> Vec<f64> {
@@ -594,6 +622,24 @@ mod tests {
             }
         }
         worst
+    }
+    /// A layer that hides its X-ray area behind a hot colour keeps the energy
+    /// budget: sigma T_eff^4 = A sigma T_x^4, hence excess = kappa A^(-3/4).
+    #[test]
+    fn energy_budget_of_a_solved_layer() {
+        let (b, teff) = (4e12, 5.3e5);
+        let med = IonisedMicro::new(b, true);
+        let spec = ModelSpec { teff, gravity: 1.1e14, theta_bn: 0.0, column: Extent::Finite(10.0) };
+        let atm = solve(&med, Some(&BlackBase), &spec, &SolverConfig { tol: 1e-3, elements: 16, ..layer_config() }).unwrap();
+        let flux = |e: f64| atm.flux(&med, Some(&BlackBase), kev_to_hz(e));
+        let (tx, a, rms) = xray_blackbody(&flux, teff);
+        let opt = |t: f64| PI * planck_nu(kev_to_hz(0.0026), t);
+        let excess = flux(0.0026) / (a * opt(tx));
+        let kappa = flux(0.0026) / opt(teff);
+        // the star: radius 1, its X-ray blackbody has radius sqrt(A)
+        let r = energy_budget_radius(a.sqrt(), excess, kappa);
+        println!("T_x {tx:.3e} K, A {a:.4}, rms {rms:.3}, kappa {kappa:.3}: excess {excess:.3} [solved], kappa A^-3/4 = {:.3}; radius expected 1, computed {r:.4}, tol 0.03", kappa * a.powf(-0.75));
+        assert!((r - 1.0).abs() < 0.03);
     }
     #[test]
     fn red_end_is_continued_with_a_measured_error() {

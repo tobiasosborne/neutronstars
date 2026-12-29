@@ -864,3 +864,24 @@ impl = "crates/ns-surf/src/model.rs"
 verified_by = "crates/ns-surf/src/model.rs"
 depends_on = ["obs.rxj1856-spin-period", "obs.rxj1856-period-derivative", "surface.py01-gr-dipole-magnitude"]
 notes = '''Newtonian limit with I = 1e45, k = 2/3, R = 10 km reproduces 3.2e19 sqrt(P Pdot) within 1 %. 1.8e13 G for 1.4 Msun and 13 km.'''
+
+[[entry]]
+id = "surface.energy-budget-radius"
+kind = "result"
+domain = "surface"
+name = "Radius of a uniform star from its optical excess (derived here)"
+statement = '''A star with one surface everywhere radiates sigma T_eff^4 per area. Its X-ray spectrum looks like a blackbody of temperature T_x and radius R_X, so energy fixes sigma T_eff^4 = (R_X/R)^2 sigma T_x^4. If the optical brightness temperature is kappa T_eff, the optical flux exceeds that blackbody by f = kappa (R/R_X)^(3/2). A measured excess therefore fixes the radius at infinity, whatever the composition of the layer.'''
+latex = '''f=\kappa\left(\frac{R_\infty}{R_X}\right)^{3/2}\quad\Rightarrow\quad R_\infty=R_X\left(\frac f\kappa\right)^{2/3}'''
+source = "ho_2007_rxj1856_thin_atm"
+locator = "Sect. 1"
+anchor = '''perature blackbody fits to the X-ray spectra underpredict'''
+anchor_tex = '''underpredict the optical flux by a factor of $\sim 6-7$'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-surf/src/atmos.rs"
+verified_by = "crates/ns-surf/src/atmos.rs"
+depends_on = ["rt.cond-equilibrium-layer"]
+validity = '''Uniform effective temperature; most of the flux in the X-ray blackbody. Solved layers obey it within 3 % in radius when their X-ray spectrum is within 16 % rms of a blackbody.'''
+notes = '''The anchor is the measured excess the relation is applied to. A star with hot caps escapes the relation: its optical comes from the cool rest.'''
