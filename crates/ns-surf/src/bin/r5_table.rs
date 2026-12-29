@@ -4,12 +4,16 @@
 //! `pin` holds a parameter of `model::Problem` for the specs after it, `timing=0`
 //! drops the spin-down prior on the field.
 use ns_phot::harness::R5Harness;
-use ns_surf::atmos::LayerTable;
+use ns_surf::atmos::{LayerTable, Patch};
 use ns_surf::condensed::Ions;
 use ns_surf::consts::*;
+use ns_surf::engine::L_EVEN;
 use ns_surf::ensemble::*;
 use ns_surf::joint::*;
+use ns_surf::kernel::StarKernel;
 use ns_surf::model::*;
+use ns_surf::star::{Body, Geometry};
+use ns_surf::tmap::MapKind;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -38,34 +42,42 @@ fn main() {
         let pr = Problem { j: &j, grid: &grid, map: MapChoice::parse(map), optical, xray_only: false, pins: pins.clone(), timing };
         let (p, _) = pr.best(16);
         println!("== {arg}: {}\n{}", grid.label, pr.report(&p));
-        if spec.starts_with("patch-") {
-            continue; // one local spectrum in all directions: no surface model for `Star`
-        }
-        let (name, k) = spec.split_once('@').map_or((spec, None), |(n, k)| (n, Some(k.parse::<usize>().unwrap())));
-        let ions = if name.contains("fixed") { Ions::Fixed } else { Ions::Free };
-        let model = match (name, k) {
-            ("blackbody", _) => ModelKind::Blackbody,
-            ("free" | "fixed", None) => ModelKind::Condensed { ions, eta_rho: 1.0 },
-            ("free" | "fixed", Some(k)) => ModelKind::ThinH { ions, eta_rho: 1.0, y: COLUMNS[k] },
-            (_, Some(column)) => ModelKind::HydrogenRe { ions, column },
-            _ => panic!("{spec}"),
-        };
-        let sp = StarParams {
-            label: arg.clone(), weight: 1.0, mass_g: p[1] * GM_SUN / G_NEWTON, radius_cm: p[2] * 1e5, distance_cm: p[3] * PARSEC,
-            b_pole: p[4].exp() * 1e12, t_pole: p[0].exp(), map: pr.map_kind(&p), obliquity: p[10], inclination: p[9], model, n_h: p[7] * 1e20, a_v: p[8], chi2: 0.0, chi2_hst: 0.0,
-        };
-        let star = match model {
-            ModelKind::HydrogenRe { .. } => Star::with_table(&sp, Arc::new(LayerTable::load(&cache.join("layers"), name.strip_prefix("re-").unwrap()))),
-            _ => Star::new(&sp),
-        };
         // phase mean on a grid over the HST bands, 1000 to 11000 A
         let lnu: Vec<f64> = (0..24).map(|i| (C_LIGHT / 1.1e-4).ln() + (11.0f64).ln() * i as f64 / 23.0).collect();
         let nu: Vec<f64> = lnu.iter().map(|l| l.exp()).collect();
         let mut f = vec![0.0; nu.len()];
-        let mut one = f.clone();
-        for ph in 0..4 {
-            star.earth_spectrum(std::f64::consts::PI * (ph as f64 + 0.5) / 4.0, &nu, &mut one, 12);
-            f.iter_mut().zip(&one).for_each(|(a, b)| *a += 0.25 * b);
+        if let Some(file) = spec.strip_prefix("patch-") {
+            // one local spectrum in all directions and no surface model for `Star`: a kernel of its own
+            assert_eq!(pr.map, MapChoice::Uniform, "r5_table: a patch covers the star uniformly");
+            let patch = Patch::load(&cache.join("patches").join(format!("{file}.txt")));
+            let body = Body::new(p[1] * GM_SUN / G_NEWTON, p[2] * 1e5);
+            let mut m = vec![0.0; L_EVEN * nu.len()];
+            StarKernel::new(&Geometry::new(body), 1e13, &nu, &patch, 12, 8).moments(p[0].exp(), MapKind::Uniform, 0.0, &mut m);
+            let dilution = (body.r_inf() / (p[3] * PARSEC)).powi(2);
+            f.iter_mut().zip(&m).for_each(|(f, m)| *f = dilution * m);
+        } else {
+            let (name, k) = spec.split_once('@').map_or((spec, None), |(n, k)| (n, Some(k.parse::<usize>().unwrap())));
+            let ions = if name.contains("fixed") { Ions::Fixed } else { Ions::Free };
+            let model = match (name, k) {
+                ("blackbody", _) => ModelKind::Blackbody,
+                ("free" | "fixed", None) => ModelKind::Condensed { ions, eta_rho: 1.0 },
+                ("free" | "fixed", Some(k)) => ModelKind::ThinH { ions, eta_rho: 1.0, y: COLUMNS[k] },
+                (_, Some(column)) => ModelKind::HydrogenRe { ions, column },
+                _ => panic!("{spec}"),
+            };
+            let sp = StarParams {
+                label: arg.clone(), weight: 1.0, mass_g: p[1] * GM_SUN / G_NEWTON, radius_cm: p[2] * 1e5, distance_cm: p[3] * PARSEC,
+                b_pole: p[4].exp() * 1e12, t_pole: p[0].exp(), map: pr.map_kind(&p), obliquity: p[10], inclination: p[9], model, n_h: p[7] * 1e20, a_v: p[8], chi2: 0.0, chi2_hst: 0.0,
+            };
+            let star = match model {
+                ModelKind::HydrogenRe { .. } => Star::with_table(&sp, Arc::new(LayerTable::load(&cache.join("layers"), name.strip_prefix("re-").unwrap()))),
+                _ => Star::new(&sp),
+            };
+            let mut one = f.clone();
+            for ph in 0..4 {
+                star.earth_spectrum(std::f64::consts::PI * (ph as f64 + 0.5) / 4.0, &nu, &mut one, 12);
+                f.iter_mut().zip(&one).for_each(|(a, b)| *a += 0.25 * b);
+            }
         }
         let spectrum = |v: f64| {
             let x = (v.ln() - lnu[0]) / (lnu[1] - lnu[0]);
