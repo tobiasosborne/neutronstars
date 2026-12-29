@@ -48,7 +48,8 @@ fn frequency_lattice_is_shared_and_integrates() {
     }
 }
 
-/// Nearly conservative scattering through tau ~ 2e4, where the moment iteration cannot converge.
+/// Nearly conservative scattering through tau ~ 2e4, where the moment iteration cannot converge
+/// (h nu = 52 kT even at the base, and no refinement for it).
 #[test]
 fn deep_scattering_column() {
     let mesh = Mesh::uniform(1e-7, 6e4, 30);
@@ -80,5 +81,26 @@ fn dense_and_iterative_scattering_agree() {
         let d = a.x.iter().zip(&b.x).map(|(x, y)| (x / y - 1.0).abs()).fold(0.0, f64::max);
         println!("E {e} keV: iterations {} vs direct {}, worst relative difference {d:.1e}, tol 1e-8", a.iterations, b.iterations);
         assert!(d < 1e-8 && b.iterations < 4);
+    }
+}
+
+/// 1e5 K, 3e12 G: at 10 to 20 keV the light at the top is 1e-50 to 1e-100 of that at the base and has scattered hundreds
+/// of times. The iteration needs a good first estimate of it at every depth, or it measures its residual on scales that
+/// are wrong by powers of ten.
+#[test]
+fn light_from_far_below_takes_few_scattering_iterations() {
+    let mesh = Mesh::uniform(1e-7, 1e4, 26);
+    let med = IonisedStub::new(3e12, true);
+    let th: Vec<f64> = mesh.nodes().iter().map(|x| 0.25 * (3e4f64.powi(4) + (5.7e5 * ((x.exp() / 100.0).powf(2.0 / 7.0))).powi(4)).ln()).collect();
+    let col = Column::new(&med, 6e13, &mesh, &th);
+    for theta in [60.0f64, 90.0] {
+        let theta = theta.to_radians();
+        for e in [2.0, 8.0, 14.0, 20.0] {
+            let o = MeshOptions { wien_step: 2.0, derivatives: false, ..Default::default() };
+            let mut s = NuSystem::new(&col, e * KEV / H, &LineSet::<f64>::inclined(8, 8, theta), None, theta, o);
+            s.solve(1e-9);
+            println!("theta_Bn {theta:.2} E {e} keV: {} nodes, mean intensity at the top {:.2e} of the base, {} iterations (tol 40), dense {}, residual {:.1e} (tol 1e-9)", s.n.nq, s.x[0] / s.x[s.x.len() - 6], s.iterations, s.dense(), s.residual());
+            assert!(s.residual() < 1e-9 && s.iterations <= 40 && !s.dense());
+        }
     }
 }
