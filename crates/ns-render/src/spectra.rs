@@ -1,7 +1,7 @@
 //! Spectra on a common logarithmic frequency grid, and their Doppler-shifted
 //! values at the frame's frequencies.
 
-use crate::simd::{F8, blend, groups, lane, put};
+use crate::simd::{F8, axpy, blend, groups, lane, put};
 use rayon::prelude::*;
 
 /// Spectra sampled at ln(nu) = ln_nu0 + k dln_nu, k < n_nu, rest frame of the
@@ -205,5 +205,45 @@ impl<const NB: usize> ShiftTable<NB> {
         let w1 = 1.0 - (w0 + w2 + w3);
         let r = &self.v[spec * self.n_row + i as usize..][..4];
         blend([&r[0], &r[1], &r[2], &r[3]], [w0, w1, w2, w3])
+    }
+
+    /// sum_c weight[c] S_c at one shift: a mixture of all spectra.
+    #[inline(always)]
+    pub fn mix(&self, weight: &[f32], d_b: f32, ln_d: f32) -> [f32; NB] {
+        assert_eq!(weight.len(), self.n_spec);
+        let mut o = [0f32; NB];
+        if !self.linear {
+            for (c, w) in weight.iter().enumerate() {
+                axpy(&mut o, &self.at(c, d_b, ln_d), *w);
+            }
+            return o;
+        }
+        let s = -ln_d * self.per_ln_d;
+        let fl = s.floor();
+        let k = (fl as i32 - self.k0) as usize;
+        assert!(k + 2 < self.n_row, "ln(D_b) = {ln_d} is outside the table");
+        // Mix the three rows, then interpolate as in `at`.
+        let mut r = [[0f32; NB]; 3];
+        for c in 0..groups::<NB>() {
+            let mut m = [F8::splat(0.0); 3];
+            for (sp, w) in self.v.chunks_exact(self.n_row).zip(weight) {
+                let w = F8::splat(*w);
+                for (m, row) in m.iter_mut().zip(&sp[k..k + 3]) {
+                    *m = lane(row, c).mul_add(w, *m);
+                }
+            }
+            for (r, m) in r.iter_mut().zip(m) {
+                put(r, c, m);
+            }
+        }
+        let (t, one) = (F8::splat(s - fl), F8::splat(1.0));
+        for c in 0..groups::<NB>() {
+            let u = lane(&self.frac, c).add(t);
+            let low = u.lt(one);
+            let (r0, r1, r2) = (lane(&r[0], c), lane(&r[1], c), lane(&r[2], c));
+            let (a, b, f) = (low.select(r0, r1), low.select(r1, r2), low.select(u, u.sub(one)));
+            put(&mut o, c, b.mul_add(f, a.mul(one.sub(f))));
+        }
+        o
     }
 }

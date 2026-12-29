@@ -145,6 +145,11 @@ impl LensTable {
         let dg = gx * cot / w;
         (th - g * cot, 1.0 - dg * cot + 0.5 * g / (s * s))
     }
+    /// Half the scale of the hyperbola theta(Phi): the Einstein radius, or the
+    /// limb where the star is too weak to focus.
+    pub fn theta_s(&self) -> f64 {
+        self.theta_s
+    }
     pub fn sky_angle(&self, th: f64) -> f64 {
         self.sky_angle_d(th).0
     }

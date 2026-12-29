@@ -123,8 +123,9 @@ struct Vis {
 }
 enum Kind {
     Stars(Path),
-    /// Pixel position of a merged chunk; `chunk` indexes its summed spectrum.
-    Merged(f32, f32),
+    /// Pixel position of a merged chunk, or of a star that took the exact map;
+    /// `chunk` indexes its spectrum.
+    Point(f32, f32),
 }
 
 struct Ctx<'a, const NB: usize> {
@@ -139,8 +140,8 @@ struct Ctx<'a, const NB: usize> {
     cloud: Option<(Vec<(f64, f64)>, Vec<f64>)>,
     diffuse: Option<(&'a dyn DiffuseSky, ShiftTable<NB>, BitTable<3>)>,
     stars: Option<(&'a PointCatalogue, ShiftTable<NB>, ImageTables)>,
-    /// Fluxes of merged chunks, in units of 1/FLUX_SCALE.
-    merged: Vec<[f32; NB]>,
+    /// Fluxes of the `Kind::Point`s, in units of 1/FLUX_SCALE.
+    point: Vec<[f32; NB]>,
 }
 
 struct Buf<const NB: usize> {
@@ -269,13 +270,13 @@ fn run<const NB: usize>(scene: &Scene, cam: &Camera, tau_s: f64, nu_in: &[f64], 
         cloud,
         diffuse: scene.diffuse.map(|d| (d, ShiftTable::new(d.components(), &nu, view.lapse, doppler), sky_table(&lens))),
         stars: scene.stars.map(|s| (s, ShiftTable::new(&s.library, &nu, view.lapse, doppler), ImageTables::new(&lens))),
-        merged: vec![],
+        point: vec![],
         disc,
         lens,
     };
     let (tw, th) = (cam.width.div_ceil(TILE_W), cam.height.div_ceil(TILE_H));
     let (vis, lists, drawn, merged, spectra) = bin_stars(&ctx, tw, th);
-    let ctx = Ctx { merged: spectra, ..ctx };
+    let ctx = Ctx { point: spectra, ..ctx };
     let stats: Vec<TileStats> = (0..tw * th)
         .into_par_iter()
         .with_max_len(1)
@@ -407,12 +408,23 @@ fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, tw: usize, th: usize) -> (Vec<Vis>,
                             let (x, y) = ((m[1] / m[0]) as f32, (m[2] / m[0]) as f32);
                             if x > -REACH && y > -REACH && x < w + REACH && y < h + REACH {
                                 push(&mut o.tiles, o.vis.len(), (x, x, y, y));
-                                o.vis.push(Vis { chunk: o.spec.len() as u32, which, kind: Kind::Merged(x, y) });
+                                o.vis.push(Vis { chunk: o.spec.len() as u32, which, kind: Kind::Point(x, y) });
                                 o.spec.push(f);
                             }
                         }
                         o.drawn += n;
                         o.merged += n;
+                    } else if n > 0 && matches!(path, Path::Exact) {
+                        // Next to the lens axis a chunk is torn into arcs
+                        // across many tiles. Its stars go one by one.
+                        for i in bits(hit) {
+                            let s = shift.at(cat.spec[ch.start as usize + i] as usize, batch.d[i], batch.ln_d[i]);
+                            let (x, y) = (batch.px[i], batch.py[i]);
+                            push(&mut o.tiles, o.vis.len(), (x, x, y, y));
+                            o.vis.push(Vis { chunk: o.spec.len() as u32, which, kind: Kind::Point(x, y) });
+                            o.spec.push(scaled(&s, batch.w[i] * FLUX_SCALE));
+                        }
+                        o.drawn += n;
                     } else if n > 0 {
                         push(&mut o.tiles, o.vis.len(), (x0, x1, y0, y1));
                         o.vis.push(Vis { chunk: id, which, kind: Kind::Stars(path) });
@@ -443,7 +455,7 @@ fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, tw: usize, th: usize) -> (Vec<Vis>,
         }
         let s0 = spec.len() as u32;
         vis.extend(o.vis.into_iter().map(|mut v| {
-            if matches!(v.kind, Kind::Merged(..)) {
+            if matches!(v.kind, Kind::Point(..)) {
                 v.chunk += s0;
             }
             v
@@ -587,9 +599,9 @@ fn points_tile<const NB: usize>(ctx: &Ctx<NB>, vis: &[Vis], list: &[u32], x0: us
     for &vi in list {
         let v = &vis[vi as usize];
         let path = match &v.kind {
-            Kind::Merged(px, py) => {
+            Kind::Point(px, py) => {
                 let ((ix, wx), (iy, wy)) = (psf::weights(px - ox), psf::weights(py - oy));
-                add_footprint(pts, stride, (ix, iy), &wx.map(|w| [w]), &wy.map(|w| [w]), 0, &ctx.merged[v.chunk as usize]);
+                add_footprint(pts, stride, (ix, iy), &wx.map(|w| [w]), &wy.map(|w| [w]), 0, &ctx.point[v.chunk as usize]);
                 continue;
             }
             Kind::Stars(path) => path,
@@ -672,17 +684,13 @@ fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, 
         // I_cam(nu) = D_tot^3 I_inf(nu/D_tot).
         let dt = (d / ctx.view.lapse) as f32;
         let (d3, ln_d) = (dt * dt * dt, d.ln() as f32);
-        let (mut o, mut size) = ([0f32; NB], [0f32; NB]);
-        for (c, w) in wt.iter().enumerate() {
-            let t = scaled(&shift.at(c, d as f32, ln_d), w * d3);
-            axpy(&mut o, &t, 1.0);
-            axpy(&mut size, &t.map(f32::abs), 1.0);
-        }
+        let mut o = scaled(&shift.mix(wt, d as f32, ln_d), d3);
         // Components may be negative, light not. A small negative sum is the
         // rounding or truncation of the basis: it becomes zero and is reported.
         for b in 0..NB {
             if o[b] < 0.0 {
-                let dip = -o[b] / size[b];
+                let size: f32 = wt.iter().enumerate().map(|(c, w)| (w * d3 * shift.at(c, d as f32, ln_d)[b]).abs()).sum();
+                let dip = -o[b] / size;
                 assert!(dip < DIFFUSE_DIP_MAX, "diffuse light is negative: {:e} in band {b}, {dip:e} of its terms", o[b]);
                 neg.0 += 1;
                 neg.1 = neg.1.max(dip);
@@ -913,7 +921,7 @@ fn raster_tile<const NB: usize, const NS: usize>(ctx: &Ctx<NB>, x0: usize, y0: u
                         let (cx, cy) = (0.5 * ci as f64 - 1.0, 0.5 * cj as f64 - 1.0);
                         let c = [at(cx, cy), at(cx + 0.5, cy), at(cx + 0.5, cy + 0.5), at(cx, cy + 0.5)];
                         let v = match c {
-                            [Some(a), Some(b), Some(c), Some(d)] => ctx.disc.limb_cell::<NB, NS>(&ctx.view, &[a, b, c, d]),
+                            [Some(a), Some(b), Some(c), Some(d)] => ctx.disc.limb_cell::<NB, NS>(&ctx.view, &[a, b, c, d], step),
                             _ => [[0.0; NB]; NS],
                         };
                         cells[k * NS..][..NS].copy_from_slice(&v);

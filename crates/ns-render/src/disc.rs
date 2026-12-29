@@ -364,10 +364,10 @@ impl DiscImage {
     }
 
     /// Mean over a cell (polygon in normalised gnomonic coordinates) of the
-    /// disc's image, zero outside the limb.
-    pub fn limb_cell<const NB: usize, const NS: usize>(&self, view: &View, poly: &[(f64, f64); 4]) -> [[f32; NB]; NS] {
+    /// disc's image, zero outside the limb. `step`: plane size of a pixel.
+    pub fn limb_cell<const NB: usize, const NS: usize>(&self, view: &View, poly: &[(f64, f64); 4], step: f64) -> [[f32; NB]; NS] {
         let mut out = [[0f32; NB]; NS];
-        let m = limb::moments(poly);
+        let Some(m) = limb::cell_moments(poly, step) else { return out };
         let area = limb::polygon_area(poly);
         if m.area <= 1e-14 * area {
             return out;

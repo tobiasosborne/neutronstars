@@ -127,20 +127,21 @@ fn ensemble_members_replace_only_what_they_name() {
 fn cube_sky_reproduces_a_smooth_map() {
     use ns_sky::healpix::*;
     let dir = tmp("cube");
+    const K: usize = ns_sky::catalogue::DIFFUSE_K;
     let level = 8;
-    let field = |d: V3, k: usize| 1e-18 * (1.5 + dot(d, [0.5, -0.4, 0.7]) + 0.3 * d[0] * d[1] * (k + 1) as f64);
+    let field = |d: V3, k: usize| 1e-18 * (1.5 + dot(d, [0.5, -0.4, 0.7]) + 0.05 * d[0] * d[1] * (k + 1) as f64);
     let write = |f: &dyn Fn(V3, usize) -> f64| {
         ns_sky::catalogue::write(&dir, &[], &vec![1f32; 232], Default::default()).unwrap();
-        let v: Vec<u8> = (0..npix(level) as u64).flat_map(|p| { let d = pix2vec(level, p); [f(d, 0) as f32, f(d, 1) as f32] }).flat_map(f32::to_le_bytes).collect();
+        let v: Vec<u8> = (0..npix(level) as u64).flat_map(|p| { let d = pix2vec(level, p); (0..K).map(|k| f(d, k) as f32).collect::<Vec<_>>() }).flat_map(f32::to_le_bytes).collect();
         std::fs::write(dir.join("diffuse.bin"), v).unwrap();
-        std::fs::write(dir.join("basis.bin"), (0..464).flat_map(|_| 1f32.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+        std::fs::write(dir.join("basis.bin"), (0..232 * K).flat_map(|_| 1f32.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
         let m = std::fs::read_to_string(dir.join("meta.txt")).unwrap();
         std::fs::write(dir.join("meta.txt"), format!("diffuse_level = {level}\n{m}")).unwrap();
         ns_sky::Sky::open(&dir).unwrap()
     };
     let c = sky::CubeSky::new(&write(&field), 128, Provenance::default()).unwrap();
     let mut worst = [0f64; 2];
-    let mut w = [0f32; 2];
+    let mut w = [0f32; K];
     for i in 0..100_000u64 {
         let u = |k| mock::uniform(4, 2 * i + k);
         let z = 2.0 * u(0) - 1.0;
@@ -148,7 +149,7 @@ fn cube_sky_reproduces_a_smooth_map() {
         let d = [(1.0 - z * z).sqrt() * cs, (1.0 - z * z).sqrt() * s, z];
         for (j, width) in [0.01, 0.05].into_iter().enumerate() {
             c.weights(d, width, &mut w);
-            for k in 0..2 {
+            for k in 0..K {
                 worst[j] = worst[j].max((w[k] as f64 / field(d, k) - 1.0).abs());
             }
         }

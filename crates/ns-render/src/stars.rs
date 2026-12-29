@@ -270,6 +270,10 @@ pub enum Path {
     /// Doppler factor at the chunk's centre and its logarithm.
     /// stars beyond `x_max` have no image.
     Poly { x0: f32, inv_h: f32, x_max: f32, a: [f32; 6], b: [f32; 6], m: [f32; 6], d: f32, ln_d: f32 },
+    /// The same near the lens axis: sin(theta), cos(theta) and sin(theta)
+    /// dtheta/dPhi against the chord w = 2 sin(Phi/2). They are smooth across
+    /// the axis; the division by sin(Phi) is done star by star.
+    Near { w0: f32, inv_h: f32, sgn: f32, s: [f32; 6], c: [f32; 6], m: [f32; 6], d: f32, ln_d: f32 },
     Exact,
 }
 
@@ -443,12 +447,16 @@ impl<'a> StarXform<'a> {
         }
         // The secondary image ends where its ray grazes the star, at Phi =
         // reach; so does the primary one behind a star too weak to focus.
-        let ends = which == Image::Secondary && phi + rho >= reach;
+        // The tables have a gap of up to 1/32 in x there, 1/64 in Phi.
+        let ends = which == Image::Secondary && phi + rho >= reach * (1.0 - 1.0 / 50.0);
         // The map goes like 1/Phi near the axis: x = 0 is a singularity at a
         // distance of |u| = Phi/(2 rho). From 10 rho on the polynomial of
-        // degree five follows it to 1e-6. PHI_POLY bounds the stretch of
+        // degree five follows it to 1e-6. Closer in, theta(Phi) itself is
+        // smooth on the scale 2 theta_s of its hyperbola. PHI_POLY bounds the stretch of
         // rounding errors in the catalogue positions (6e-8).
-        if phi < (10.0 * rho).max(PHI_POLY) || which == Image::Primary && phi - rho <= -reach || ends && reach < 2.0 * PHI_POLY {
+        let theta_s = self.lens.theta_s();
+        let near = phi < 10.0 * rho && phi - rho > PHI_POLY && phi + rho < 1.0 && !ends && phi.hypot(2.0 * theta_s) > 10.0 * rho;
+        if !near && phi < (10.0 * rho).max(PHI_POLY) || which == Image::Primary && phi - rho <= -reach || ends && reach < 2.0 * PHI_POLY {
             return Some((Path::Exact, f64::INFINITY));
         }
         let [a, b, mag] = if ends {
@@ -460,16 +468,31 @@ impl<'a> StarXform<'a> {
         let (d, v) = self.view.to_camera(comb(n, a, self.view.s_hat, b));
         // Local stretch of the image: tangential |a|, radial mag/|a|, then the
         // conformal aberration factor 1/D_b. Phi changes by at most a tenth
-        // over the chunk, so a factor 1.6 covers the variation.
+        // over the chunk, so a factor 1.6 covers the variation; near the axis
+        // the stretch is that of the nearest point.
         let stretch = a.abs().max(mag / a.abs()) / d;
-        let rad = 1.6 * ch.radius as f64 * stretch;
+        let rad = 1.6 * ch.radius as f64 * stretch * if near { phi / (phi - rho) } else { 1.0 };
         let margin = 5.0 / self.cam.f_px;
         let off = v[2].clamp(-1.0, 1.0).acos();
         if off > self.half_diag + rad + margin {
             return None;
         }
+        let fit = |y: [f64; 6]| FIT6.map(|w| (0..6).map(|j| w[j] * y[j]).sum::<f64>() as f32);
+        if near {
+            let (lo, hi) = (2.0 * (0.5 * (phi - rho)).sin(), 2.0 * (0.5 * (phi + rho)).sin());
+            let (w0, h) = (0.5 * (lo + hi), 0.5 * (hi - lo));
+            let sgn = if which == Image::Primary { 1.0 } else { -1.0 };
+            let y = NODES6.map(|u| {
+                let (th, dth) = self.lens.image(sgn * 2.0 * (0.5 * (w0 + h * u)).asin());
+                let (s, c) = th.sin_cos();
+                [s, c, s * dth]
+            });
+            let col = |k: usize| fit(std::array::from_fn(|j| y[j][k]));
+            let path = Path::Near { w0: w0 as f32, inv_h: (1.0 / h) as f32, sgn: sgn as f32, s: col(0), c: col(1), m: col(2), d: d as f32, ln_d: d.ln() as f32 };
+            return Some((path, rad * self.cam.f_px));
+        }
         let x_of = |phi: f64| 2.0 * (0.5 * phi).sin().powi(2);
-        let (lo, hi) = if ends { (x_of((phi - rho).min(reach - 2e-3)), x_of(reach)) } else { (x_of(phi - rho), x_of((phi + rho).min(PI))) };
+        let (lo, hi) = if ends { (x_of((phi - rho).min(reach - 2e-3)), x_of((phi + rho).min(reach))) } else { (x_of(phi - rho), x_of((phi + rho).min(PI))) };
         let (x0, h) = (0.5 * (lo + hi), 0.5 * (hi - lo));
         let mut y = [[0f64; 6]; 3];
         for j in 0..6 {
@@ -485,8 +508,7 @@ impl<'a> StarXform<'a> {
             }
             (y[0][j], y[1][j], y[2][j]) = (k[0], k[1], k[2]);
         }
-        let fit = |y: [f64; 6]| FIT6.map(|w| (0..6).map(|j| w[j] * y[j]).sum::<f64>() as f32);
-        let x_max = if ends { hi as f32 } else { f32::MAX };
+        let x_max = if ends { x_of(reach) as f32 } else { f32::MAX };
         let path = Path::Poly { x0: x0 as f32, inv_h: (1.0 / h) as f32, x_max, a: fit(y[0]), b: fit(y[1]), m: fit(y[2]), d: d as f32, ln_d: d.ln() as f32 };
         Some((path, rad * self.cam.f_px))
     }
@@ -497,59 +519,29 @@ impl<'a> StarXform<'a> {
         let (s, l) = (ch.start as usize, ch.len as usize);
         assert!(l > 0 && l <= CHUNK, "chunk of {l} stars");
         out.ok = 0;
-        match path {
-            Path::Poly { x0, inv_h, x_max, a, b, m, d: dc, ln_d } => {
-                let c = F8::splat;
-                // l <= CHUNK, and the columns extend LANES beyond the last star.
-                let n = l.div_ceil(LANES);
-                let col = |v: &'a [f32]| &v[s..s + n * LANES].as_chunks::<LANES>().0[..n];
-                let (xs, ys, zs, amps) = (col(&self.cat.x), col(&self.cat.y), col(&self.cat.z), col(&self.cat.amp));
-                let g = c((self.inv_lapse2 / self.view.lapse) as f32);
-                let (cx, cy, f) = (c(self.cx), c(self.cy), c(self.f));
-                let zero = c(0.0);
-                let pinhole = self.cam.projection == Projection::Pinhole;
-                for k in 0..n {
-                    let (x, y, z) = (F8::load(&xs[k]), F8::load(&ys[k]), F8::load(&zs[k]));
-                    // 1 - cos(Phi) = |n - s|^2/2, without cancellation.
-                    let e = (x.sub(c(self.s[0])), y.sub(c(self.s[1])), z.sub(c(self.s[2])));
-                    let t = e.0.mul_add(e.0, e.1.mul_add(e.1, e.2.mul(e.2))).mul(c(0.5));
-                    let seen = t.lt(c(*x_max)).bits();
-                    let t = t.sub(c(*x0)).mul(c(*inv_h));
-                    let poly = |p: &[f32; 6]| {
-                        let mut s = c(p[5]);
-                        for k in (0..5).rev() {
-                            s = t.mul_add(s, c(p[k]));
-                        }
-                        s
-                    };
-                    let (pa, pb, pm) = (poly(a), poly(b), poly(m));
-                    let lin = |k: usize| {
-                        let q = &self.rows[k];
-                        let t = x.mul_add(c(q[1]), y.mul_add(c(q[2]), z.mul(c(q[3]))));
-                        pa.mul_add(t, pb.mul_add(c(self.rs[k]), c(q[0])))
-                    };
-                    let (d, u, v, w) = (lin(0), lin(1), lin(2), lin(3));
-                    let (q, ok) = if pinhole {
-                        (f.div(w), zero.lt(w).bits())
-                    } else {
-                        let r = u.mul_add(u, v.mul(v)).sqrt();
-                        // On the optical axis the angle over its sine is one.
-                        let on = zero.lt(r);
-                        (on.select(f.mul(atan2_pos(r, w)).div(on.select(r, c(1.0))), f), u8::MAX)
-                    };
-                    let o = k * LANES;
-                    let at = |v: &'_ mut [f32; CHUNK], x: F8| x.store((&mut v[o..o + LANES]).try_into().unwrap());
-                    at(&mut out.px, u.mul_add(q, cx));
-                    at(&mut out.py, zero.sub(v).mul_add(q, cy));
-                    at(&mut out.d, d);
-                    at(&mut out.ln_d, ln_near(d, *dc, *ln_d));
-                    at(&mut out.w, F8::load(&amps[k]).mul(pm).mul(d).mul(g));
-                    out.ok |= ((ok & seen) as u64) << o;
-                }
-                if l < CHUNK {
-                    out.ok &= (1 << l) - 1;
-                }
+        let c = F8::splat;
+        let poly = |p: &[f32; 6], u: F8| {
+            let mut s = c(p[5]);
+            for k in (0..5).rev() {
+                s = u.mul_add(s, c(p[k]));
             }
+            s
+        };
+        match path {
+            Path::Poly { x0, inv_h, x_max, a, b, m, d, ln_d } => self.lanes(s, l, (*d, *ln_d), out, |e2| {
+                let x = e2.mul(c(0.5));
+                let u = x.sub(c(*x0)).mul(c(*inv_h));
+                (poly(a, u), poly(b, u), poly(m, u), x.lt(c(*x_max)))
+            }),
+            Path::Near { w0, inv_h, sgn, s: ps, c: pc, m, d, ln_d } => self.lanes(s, l, (*d, *ln_d), out, |e2| {
+                let w = e2.sqrt();
+                let u = w.sub(c(*w0)).mul(c(*inv_h));
+                // 1/sin(Phi), sin(Phi) = w sqrt(1 - w^2/4).
+                let q = c(1.0).div(w.mul(e2.mul_add(c(-0.25), c(1.0)).sqrt()));
+                let a = poly(ps, u).mul(q).mul(c(*sgn));
+                let cos = e2.mul_add(c(-0.5), c(1.0));
+                (a, poly(pc, u).sub(a.mul(cos)), poly(m, u).mul(q), c(0.0).lt(c(1.0)))
+            }),
             Path::Exact => {
                 for i in 0..l {
                     let n = [self.cat.x[s + i], self.cat.y[s + i], self.cat.z[s + i]];
@@ -563,6 +555,52 @@ impl<'a> StarXform<'a> {
                     }
                 }
             }
+        }
+    }
+
+    /// Stars s .. s + l, eight at a time. `map` gives (a, b, magnification,
+    /// has an image) from |n - s_hat|^2 = 2 (1 - cos Phi).
+    #[inline(always)]
+    fn lanes(&self, s: usize, l: usize, (dc, ln_dc): (f32, f32), out: &mut Batch, map: impl Fn(F8) -> (F8, F8, F8, F8)) {
+        let c = F8::splat;
+        // l <= CHUNK, and the columns extend LANES beyond the last star.
+        let n = l.div_ceil(LANES);
+        let col = |v: &'a [f32]| &v[s..s + n * LANES].as_chunks::<LANES>().0[..n];
+        let (xs, ys, zs, amps) = (col(&self.cat.x), col(&self.cat.y), col(&self.cat.z), col(&self.cat.amp));
+        let g = c((self.inv_lapse2 / self.view.lapse) as f32);
+        let (cx, cy, f) = (c(self.cx), c(self.cy), c(self.f));
+        let zero = c(0.0);
+        let pinhole = self.cam.projection == Projection::Pinhole;
+        for k in 0..n {
+            let (x, y, z) = (F8::load(&xs[k]), F8::load(&ys[k]), F8::load(&zs[k]));
+            // 1 - cos(Phi) = |n - s|^2/2, without cancellation.
+            let e = (x.sub(c(self.s[0])), y.sub(c(self.s[1])), z.sub(c(self.s[2])));
+            let (pa, pb, pm, seen) = map(e.0.mul_add(e.0, e.1.mul_add(e.1, e.2.mul(e.2))));
+            let lin = |k: usize| {
+                let q = &self.rows[k];
+                let t = x.mul_add(c(q[1]), y.mul_add(c(q[2]), z.mul(c(q[3]))));
+                pa.mul_add(t, pb.mul_add(c(self.rs[k]), c(q[0])))
+            };
+            let (d, u, v, w) = (lin(0), lin(1), lin(2), lin(3));
+            let (q, ok) = if pinhole {
+                (f.div(w), zero.lt(w).and(seen))
+            } else {
+                let r = u.mul_add(u, v.mul(v)).sqrt();
+                // On the optical axis the angle over its sine is one.
+                let on = zero.lt(r);
+                (on.select(f.mul(atan2_pos(r, w)).div(on.select(r, c(1.0))), f), seen)
+            };
+            let o = k * LANES;
+            let at = |v: &'_ mut [f32; CHUNK], x: F8| x.store((&mut v[o..o + LANES]).try_into().unwrap());
+            at(&mut out.px, u.mul_add(q, cx));
+            at(&mut out.py, zero.sub(v).mul_add(q, cy));
+            at(&mut out.d, d);
+            at(&mut out.ln_d, ln_near(d, dc, ln_dc));
+            at(&mut out.w, F8::load(&amps[k]).mul(pm).mul(d).mul(g));
+            out.ok |= (ok.bits() as u64) << o;
+        }
+        if l < CHUNK {
+            out.ok &= (1 << l) - 1;
         }
     }
 }

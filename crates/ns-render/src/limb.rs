@@ -107,6 +107,39 @@ pub fn moments(poly: &[(f64, f64)]) -> Moments {
     m
 }
 
+/// [`moments`] of a quadrilateral cell no wider than 0.71 `step`, without
+/// transcendental functions where the limb does not come near. None when the
+/// cell lies outside the disc. Further than 1.5 steps inside, h is smooth
+/// across the cell and 2 x 2 Gauss points give its integral to 4e-6.
+#[inline(always)]
+pub fn cell_moments(p: &[(f64, f64); 4], step: f64) -> Option<Moments> {
+    let r2 = p.map(|(x, y)| x * x + y * y);
+    let (lo, hi) = (r2.iter().copied().fold(f64::MAX, f64::min), r2.iter().copied().fold(0.0, f64::max));
+    if hi > (1.0 + 0.75 * step).powi(2) {
+        return None;
+    }
+    if !(hi < (1.0 - 1.5 * step).max(0.0).powi(2) && lo > 0.0) {
+        return Some(moments(p));
+    }
+    let area = polygon_area(p);
+    // 1/2 -+ 1/(2 sqrt 3)
+    const G: [f64; 2] = [0.211_324_865_405_187_1, 0.788_675_134_594_812_9];
+    let mut m = Moments { area, ..Moments::default() };
+    for v in G {
+        for u in G {
+            let w = [(1.0 - u) * (1.0 - v), u * (1.0 - v), u * v, (1.0 - u) * v];
+            let at = |f: fn(&(f64, f64)) -> f64| w[0] * f(&p[0]) + w[1] * f(&p[1]) + w[2] * f(&p[2]) + w[3] * f(&p[3]);
+            let (x, y) = (at(|p| p.0), at(|p| p.1));
+            let h2 = 1.0 - x * x - y * y;
+            m.h1 += 0.25 * area * h2.sqrt();
+            m.h2 += 0.25 * area * h2;
+            m.mx += 0.25 * area * x;
+            m.my += 0.25 * area * y;
+        }
+    }
+    Some(m)
+}
+
 /// Unsigned area of a polygon.
 pub fn polygon_area(poly: &[(f64, f64)]) -> f64 {
     let s: f64 = (0..poly.len()).map(|i| (poly[i], poly[(i + 1) % poly.len()])).map(|(p, q)| p.0 * q.1 - p.1 * q.0).sum();

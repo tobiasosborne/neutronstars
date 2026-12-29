@@ -222,3 +222,37 @@ fn clock_is_monotone_and_invertible() {
     println!("video(tau(v)) - v: max {e:.1e} s (tol 1e-12); slow motion at periastron {:.1}, at the ends {:.4}", c.slow_motion(0.0), c.slow_motion(4.0));
     assert!(e < 1e-12);
 }
+
+/// The short cut for cells away from the limb, against the closed form, for
+/// half-pixel cells of a disc of 20 to 2000 pixels radius.
+#[test]
+fn cell_moments_match_the_closed_form() {
+    let (mut worst, mut n, mut none) = ([0f64; 4], 0, 0);
+    for k in 0..200_000u64 {
+        let u = |j: u64| mock::uniform(23, 8 * k + j);
+        let step = 1.0 / (20.0 * 100f64.powf(u(0)));
+        // Cells within 8 pixels of the limb.
+        let (r, a, t) = (1.0 - (8.0 * u(1) - 2.0) * step, 6.3 * u(2), 6.3 * u(3));
+        let (cx, cy, e, f) = (r * a.cos(), r * a.sin(), 0.5 * step * t.cos(), 0.5 * step * t.sin());
+        let p = [(cx, cy), (cx + e, cy + f), (cx + e - f, cy + f + e), (cx - f, cy + e)];
+        let m = limb::moments(&p);
+        let area = limb::polygon_area(&p);
+        let Some(q) = limb::cell_moments(&p, step) else {
+            assert!(m.area.abs() < 1e-12 * area + 3e-15, "a cell that touches the disc was skipped: {p:?}, covered {:e}", m.area / area);
+            none += 1;
+            continue;
+        };
+        n += 1;
+        if m.area < area * (1.0 - 1e-12) {
+            assert_eq!(m, q);
+            continue;
+        }
+        for (w, (a, b)) in worst.iter_mut().zip([(m.area, q.area), (m.h1, q.h1), (m.h2, q.h2), (m.mx, q.mx)]) {
+            // Moments of the closed form carry rounding of 1e-16 per area.
+            *w = w.max((a - b).abs() / (if a == m.h1 { a } else { area }) - 3e-15 / area);
+        }
+    }
+    println!("{n} cells, {none} outside; worst relative difference of area, h, h^2, centroid: {:?} (tol 1e-9, 5e-6, 1e-9, 1e-9)", worst.map(|w| format!("{w:.1e}")));
+    assert!(worst[1] < 5e-6 && worst[0] < 1e-9 && worst[2] < 1e-9 && worst[3] < 1e-9);
+    assert!(none > 10_000);
+}
