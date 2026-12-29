@@ -79,7 +79,7 @@ fn medium(name: &str, b: f64, teff: &[f64], nu: &[f64]) -> Box<dyn Medium> {
     let file = dir.join(format!("bound-{b:.4e}.bin"));
     m.load(&file);
     let y = TABLE_Y[TABLE_Y.len() - 1];
-    let mut f: Vec<f64> = teff.iter().flat_map(|t| solver_frequencies(b, *t, y, &layer_config())).collect();
+    let mut f: Vec<f64> = teff.iter().flat_map(|t| solver_frequencies(b, *t, y, &layer_config(), 1)).collect();
     f.extend_from_slice(nu);
     m.prepare(&f);
     m.save(&file);

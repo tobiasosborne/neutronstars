@@ -16,6 +16,11 @@ use ns_surf::quad::gauss_on;
 use ns_surf::surfaces::Condensed;
 use std::collections::HashMap;
 
+/// Frequencies of a patch file: those of the table and two at its red end.
+fn patch_frequencies(b: f64) -> Vec<f64> {
+    [1.2e-3, 1.5e-3].map(kev_to_hz).into_iter().chain(table_frequencies(b)).collect()
+}
+
 fn main() {
     let a: HashMap<String, String> = std::env::args().skip(1).map(|s| s.split_once('=').map(|(k, v)| (k.into(), v.into())).unwrap_or_else(|| panic!("key=value, got {s}"))).collect();
     let f = |k: &str, d: f64| a.get(k).map_or(d, |v| v.parse().unwrap_or_else(|_| panic!("{k}={v}")));
@@ -39,7 +44,11 @@ fn main() {
             m.load(&dir.join(format!("bound-{b:.4e}.bin")));
             // every frequency costs a second: the solver's lattice first, in parallel
             let t0 = std::time::Instant::now();
-            a.get("y").map_or("1.2", |s| s).split(',').for_each(|y| m.prepare(&solver_frequencies(b, teff, y.parse().unwrap(), &cfg)));
+            let doublings = f("doublings", 1.0) as u32;
+            a.get("y").map_or("1.2", |s| s).split(',').for_each(|y| m.prepare(&solver_frequencies(b, teff, y.parse().unwrap(), &cfg, doublings)));
+            if a.contains_key("patch") {
+                m.prepare(&patch_frequencies(b));
+            }
             println!("# {} frequencies in {:.0} s", m.tabulated(), t0.elapsed().as_secs_f64());
             m.save(&dir.join(format!("bound-{b:.4e}.bin")));
             let top = m.t_max();
@@ -97,9 +106,7 @@ fn main() {
             use std::io::Write;
             let path = file.replace("{y}", &format!("{y}"));
             let mut o = std::fs::OpenOptions::new().create(true).append(true).open(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-            let mut nu = table_frequencies(b);
-            nu.extend([1.2e-3, 1.5e-3].map(kev_to_hz));
-            nu.iter().for_each(|nu| writeln!(o, "{teff:e} {nu:.10e} {:.6e}", flux(nu / kev_to_hz(1.0))).unwrap());
+            patch_frequencies(b).iter().for_each(|nu| writeln!(o, "{teff:e} {nu:.10e} {:.6e}", flux(nu / kev_to_hz(1.0))).unwrap());
         }
         if a.contains_key("spec") {
             for i in 0..60 {

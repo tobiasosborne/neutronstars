@@ -74,7 +74,14 @@ photon azimuth: `BlackbodySurface`, `surfaces::Condensed` (free or fixed ions),
 `Matter::Partial`) as an `ns_atm::medium::Medium`: equilibrium and bound
 opacities tabulated per field in (rho, T), kept on disk (`save`, `load`), with
 declared extensions below 1.8e5 K and above lane `micro`'s upper edge. Lane
-`atm` can use it as it is for semi-infinite atmospheres.
+`atm` can use it as it is for semi-infinite atmospheres. Call `prepare` with the
+frequencies that must be exact; those the solver adds between them are
+interpolated. `sound_field` moves off fields (by parts in 1e7) where lane `micro`'s atom at
+rest breaks down, e.g. 3e12 G.
+
+`atmos::Patch` spreads the spectrum of one solved layer over the whole star, the
+star of the published atmosphere fits (`patch-NAME`, from `re_layer patch=FILE`).
+
 `kernel::StarKernel` turns any of them into a linear operator from the
 temperature map to the phase-resolved flux; `model::Problem` adds absorption,
 response folding, photometry and chi^2.
@@ -85,9 +92,9 @@ response folding, photometry and chi^2.
 |---|---|
 | `fold_letg`, `fold_pn`, `fit_bb` | reduction of the X-ray data, blackbody fits per instrument |
 | `layer_table` | solves the equilibrium hydrogen layers, one file per field; `check` compares fluxes and rays between the nodes with direct solutions |
-| `re_layer` | one hydrogen layer, ionised or partial: temperatures, X-ray colour, optical excess |
+| `re_layer` | one hydrogen layer, ionised or partial: temperatures, X-ray colour, optical excess (depends on the X-ray band; the fits decide); `patch=FILE` writes its spectrum |
 | `fit_joint`, `profile_b` | best fits, and profiles in B_pole |
-| `r5_table` | best fit per family, judged by lane `phot`'s harness on `Star`'s spectrum |
+| `r5_table` | best fit per family, judged by lane `phot`'s harness on `Star`'s spectrum; `pin=8:0.05` holds A_V, `timing=0` drops the spin-down prior |
 | `recover` | injection and recovery |
 | `posterior` | posteriors and the rows of `data/ensemble.tsv` |
 | `bench_star` | speed |

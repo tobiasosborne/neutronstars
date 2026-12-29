@@ -200,9 +200,22 @@ const N_E: usize = NE.0 + NE.1 + 2;
 /// Values of one (B, Theta, mu, c) node: [column][T][energy][mode]
 const BLOCK: usize = TABLE_Y.len() * TABLE_T.2 * N_E * 2;
 
-/// Settings of the transfer solver for the table.
+/// Numerical resolution of the table. The balance of a transparent node that sits in a
+/// vacuum resonance often cannot be met better than 1e-2 (0.4 % in its
+/// temperature) on the usual frequency grid, with the flux right to 1e-3; the solver would
+/// double the grid up to five times. Error in the spectrum: `a_loose_balance_does_not_move_the_spectrum`.
 pub fn layer_config() -> SolverConfig {
-    SolverConfig { tol: 3e-4, elements: 20, rings: 6, parallel: false, ..Default::default() }
+    SolverConfig { tol: 1e-2, elements: 20, rings: 6, parallel: false, ..Default::default() }
+}
+/// One layer from a neighbour's ln T profile, or from the grey one. Starting there
+/// skips the solver's coarse problem and its own strict tolerance.
+pub fn solve_layer(med: &dyn Medium, base: &dyn LowerBoundary, spec: &ModelSpec, cfg: &SolverConfig, warm: Option<&[f64]>) -> Result<Atmosphere, String> {
+    let from = |th: &[f64], cfg: &SolverConfig| solve_from(med, Some(base), spec, cfg, Some(th)).map_err(|e| e.to_string());
+    if let Some(Ok(a)) = warm.map(|w| from(w, cfg)) {
+        return Ok(a);
+    }
+    let grey = Problem::new(med, Some(base), spec, cfg).map_err(|e| e.to_string())?.grey_start();
+    from(&grey, cfg)
 }
 /// The photon frequencies of the table at field `b`.
 pub fn table_frequencies(b: f64) -> Vec<f64> {
@@ -295,30 +308,34 @@ impl LayerTable {
     /// Columns are followed in T_eff, each solution starting the next.
     pub fn solve_slab(ib: usize, base: &Condensed, med: &dyn Medium, log: &(dyn Fn(String) + Sync)) -> Vec<f32> {
         let b = TABLE_B.0 * TABLE_B.1.powi(ib as i32);
-        assert!((med.field() / b - 1.0).abs() < 1e-12, "solve_slab: medium at {} G, node at {b} G", med.field());
+        // `partial::sound_field` may sit a few parts in 1e7 off the node
+        assert!((med.field() / b - 1.0).abs() < 1e-5, "solve_slab: medium at {} G, node at {b} G", med.field());
         let iron = CondensedBase::new(base, b);
         Self::slab(ib, &|b, theta_bn, iy, temps, dirs| {
             let mut start: Option<(Vec<f64>, f64)> = None;
-            temps
+            let clock = std::time::Instant::now();
+            let mut effort = vec![];
+            let chain = temps
                 .iter()
                 .map(|&teff| {
                     let spec = ModelSpec { teff, gravity: TABLE_G, theta_bn, column: Extent::Finite(TABLE_Y[iy]) };
                     let cfg = layer_config();
                     let warm = start.as_ref().map(|(th, t)| th.iter().map(|x| x + (teff / t).ln()).collect::<Vec<_>>());
-                    let usual = warm
-                        .and_then(|w| solve_from(med, Some(&iron), &spec, &SolverConfig { max_newton: 12, ..cfg.clone() }, Some(&w)).ok())
-                        .or_else(|| solve(med, Some(&iron), &spec, &cfg).ok());
+                    let usual = solve_layer(med, &iron, &spec, &cfg, warm.as_deref()).ok();
                     // only a profile on the usual mesh can start the next model
                     start = usual.as_ref().map(|a| (a.theta.clone(), teff));
                     let atm = usual
                         .or_else(|| {
                             log(format!("B {b:.3e} theta {theta_bn:.2} y {} T {teff:.3e}: finer mesh", TABLE_Y[iy]));
-                            solve(med, Some(&iron), &spec, &SolverConfig { elements: 28, nu_panels: 8.0, tol: 2e-3, ..cfg.clone() }).ok()
+                            solve(med, Some(&iron), &spec, &SolverConfig { elements: 28, nu_panels: 8.0, ..cfg.clone() }).ok()
                         })
                         .unwrap_or_else(|| panic!("LayerTable: no solution at B = {b:.3e}, theta = {theta_bn}, y = {}, T_eff = {teff:.3e}", TABLE_Y[iy]));
+                    effort.push(format!("{:.0}s x{} {:.0e}", atm.report.seconds, 1 << atm.report.refinements, atm.report.flux_error.max(atm.report.equilibrium_error)));
                     layer_spectrum(&atm, med, &iron, HARD[iy] * teff, dirs)
                 })
-                .collect()
+                .collect();
+            log(format!("theta {theta_bn:.2} y {}: {:.0} s; time, grid, balance: {}", TABLE_Y[iy], clock.elapsed().as_secs_f64(), effort.join(", ")));
+            chain
         })
     }
     pub fn save_slab(path: &Path, v: &[f32]) {
@@ -720,6 +737,29 @@ mod tests {
             }
         }
         assert!(red_end(&cases) < 0.03);
+    }
+
+    /// Spectra at the table's tolerance, from the grey start, against tol = 1e-4.
+    #[test]
+    fn a_loose_balance_does_not_move_the_spectrum() {
+        let mut worst = 0.0f64;
+        for (b, th, y, teff) in [(2e13, 0.8, 0.3, 4e5), (4e12, 1.2, 4.0, 2.4e5)] {
+            let med = IonisedMicro::new(b, true);
+            let iron = CondensedBase::new(&Condensed::iron(Ions::Free, 1.0), b);
+            let spec = ModelSpec { teff, gravity: TABLE_G, theta_bn: th, column: Extent::Finite(y) };
+            let loose = solve_layer(&med, &iron, &spec, &layer_config(), None).unwrap();
+            let strict = solve(&med, Some(&iron), &spec, &SolverConfig { tol: 1e-4, ..layer_config() }).unwrap();
+            print!("B {b:.0e} theta {th} y {y} T {teff:.1e}: balance {:.1e} against {:.1e}; ln F, loose - strict:", loose.report.flux_error.max(loose.report.equilibrium_error), strict.report.flux_error.max(strict.report.equilibrium_error));
+            for e in [0.0026, 0.009, 0.05, 0.15, 0.3, 0.6] {
+                let nu = kev_to_hz(e * teff / 5.3e5);
+                let d = (loose.flux(&med, Some(&iron), nu) / strict.flux(&med, Some(&iron), nu)).ln();
+                print!(" {d:+.1e}");
+                worst = worst.max(d.abs());
+            }
+            println!();
+        }
+        println!("expected 0, worst {worst:.1e}, tol 1e-2 (the balance tolerance)");
+        assert!(worst < 1e-2);
     }
 
     /// A star of patches that radiate a diluted blackbody is that blackbody:

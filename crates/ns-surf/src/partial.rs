@@ -103,6 +103,10 @@ fn spline(f: &[f64]) -> Vec<f64> {
     c
 }
 
+/// Largest distance in ln nu of two prepared frequencies between which the bound
+/// electrons are interpolated.
+const GAP: f64 = 0.08;
+
 pub struct PartialMicro {
     free: IonisedMicro,
     micro: Micro,
@@ -115,6 +119,10 @@ pub struct PartialMicro {
     /// cells [T][rho] that touch a missing state
     bad: Vec<bool>,
     lines: RwLock<HashMap<u64, Arc<OnceLock<Table>>>>,
+    /// prepared frequencies, ascending
+    nodes: RwLock<Vec<f64>>,
+    /// tables read from a file, used when their frequency is asked for
+    kept: RwLock<HashMap<u64, Vec<[f32; 9]>>>,
     floor: f64,
     ceiling: f64,
 }
@@ -165,7 +173,7 @@ impl PartialMicro {
         assert!((0..t.n).all(|j| states[j * rho.n].is_some()), "PartialMicro: no equilibrium in thin gas at B = {} G", micro.b);
         let missing = |j: usize, i: usize| j < t.n && i < rho.n && states[j * rho.n + i].is_none();
         let bad = (0..t.n * rho.n).map(|k| (0..16).any(|q| missing((k / rho.n + q / 4).wrapping_sub(1), (k % rho.n + q % 4).wrapping_sub(1)))).collect();
-        PartialMicro { free: IonisedMicro::new(micro.b, vacuum), micro, rho, t, states, eos, bad, lines: Default::default(), floor: T_LOW, ceiling: t.at(t.n - 1).exp() }
+        PartialMicro { free: IonisedMicro::new(micro.b, vacuum), micro, rho, t, states, eos, bad, lines: Default::default(), nodes: Default::default(), kept: Default::default(), floor: T_LOW, ceiling: t.at(t.n - 1).exp() }
     }
     /// Use the equilibrium between `floor` and `ceiling` only.
     pub fn with_edges(mut self, floor: f64, ceiling: f64) -> PartialMicro {
@@ -221,13 +229,39 @@ impl PartialMicro {
         }
         self.lines.write().unwrap().entry(nu.to_bits()).or_default().clone()
     }
+    /// Bound electrons at any frequency: exact at the prepared ones and where these
+    /// are sparse, between two close ones linear in ln nu. The solver doubles its
+    /// grid up to five times when Newton's method fails, and a frequency costs a second.
+    fn at(&self, nu: f64) -> Arc<OnceLock<Table>> {
+        let c = self.cell(nu);
+        c.get_or_init(|| {
+            let near = {
+                let n = self.nodes.read().unwrap();
+                let i = n.partition_point(|x| *x < nu);
+                (i > 0 && i < n.len() && n[i] != nu && (n[i] / n[i - 1]).ln() < GAP).then(|| (n[i - 1], n[i]))
+            };
+            let Some((a, b)) = near else { return self.table(nu) };
+            let (ca, cb) = (self.cell(a), self.cell(b));
+            let (ta, tb) = (ca.get_or_init(|| self.table(a)), cb.get_or_init(|| self.table(b)));
+            let w = ((nu / a).ln() / (b / a).ln()) as f32;
+            Table { raw: vec![], coef: ta.coef.iter().zip(&tb.coef).map(|(x, y)| std::array::from_fn(|k| (1.0 - w) * x[k] + w * y[k])).collect() }
+        });
+        c
+    }
+    /// End of lane micro's atomic continuum, erg.
+    fn top(&self) -> f64 {
+        2.0 * ns_micro::constants::RY * self.micro.partial().expect("atoms").w_max()
+    }
     /// Evaluate one photon frequency on all states: a second of CPU time.
     fn table(&self, nu: f64) -> Table {
-        let top = 2.0 * ns_micro::constants::RY * self.micro.partial().expect("atoms").w_max();
+        let top = self.top();
         // 1e13 Hz (30 um) is the lower edge of lane micro; a layer of this star
         // emits 1e-6 of its flux below it
         if H_PLANCK * nu >= top || nu < 1e13 {
             return Table::default();
+        }
+        if let Some(raw) = self.kept.read().unwrap().get(&nu.to_bits()) {
+            return self.fill(raw.clone());
         }
         let full = self.micro.line(nu).unwrap_or_else(|e| panic!("PartialMicro: {e}"));
         let free = full.free_only();
@@ -252,14 +286,20 @@ impl PartialMicro {
             }
         })
     }
-    /// Prepare many frequencies in parallel.
+    /// Evaluate many frequencies in parallel; later ones between them are interpolated.
     pub fn prepare(&self, nu: &[f64]) {
         nu.par_iter().for_each(|n| {
             self.cell(*n).get_or_init(|| self.table(*n));
         });
+        let mut nodes = self.nodes.write().unwrap();
+        // an interval that ends beyond the continuum has nothing to interpolate
+        nodes.extend(nu.iter().filter(|n| **n >= 1e13 && H_PLANCK * **n < self.top()));
+        nodes.sort_by(f64::total_cmp);
+        nodes.dedup();
     }
+    /// Frequencies evaluated by lane micro.
     pub fn tabulated(&self) -> usize {
-        self.lines.read().unwrap().values().filter(|l| l.get().is_some()).count()
+        self.lines.read().unwrap().values().filter(|l| l.get().is_some_and(|t| !t.raw.is_empty())).count()
     }
     fn key(&self) -> Vec<u8> {
         format!("ns-surf bound v1 {:?} {:?} {:?} {:?}\n", self.micro.b, self.rho, self.t, self.micro.vac).into_bytes()
@@ -267,12 +307,12 @@ impl PartialMicro {
     /// Keep the evaluated frequencies in a file for later runs at this field.
     pub fn save(&self, path: &Path) {
         let mut o = self.key();
-        for (nu, l) in self.lines.read().unwrap().iter() {
-            if let Some(t) = l.get() {
-                o.extend(nu.to_le_bytes());
-                o.extend((t.raw.len() as u64).to_le_bytes());
-                t.raw.iter().flatten().for_each(|x| o.extend(x.to_le_bytes()));
-            }
+        let (lines, kept) = (self.lines.read().unwrap(), self.kept.read().unwrap());
+        let new = lines.iter().filter(|(nu, _)| !kept.contains_key(nu)).filter_map(|(nu, l)| Some((nu, &l.get()?.raw)));
+        for (nu, raw) in kept.iter().chain(new).filter(|(_, raw)| !raw.is_empty()) {
+            o.extend(nu.to_le_bytes());
+            o.extend((raw.len() as u64).to_le_bytes());
+            raw.iter().flatten().for_each(|x| o.extend(x.to_le_bytes()));
         }
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
         std::fs::write(&tmp, o).and_then(|_| std::fs::rename(&tmp, path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -281,7 +321,7 @@ impl PartialMicro {
     pub fn load(&self, path: &Path) -> usize {
         let (Ok(raw), key) = (std::fs::read(path), self.key()) else { return 0 };
         let Some(mut r) = raw.strip_prefix(&key[..]) else { return 0 };
-        let mut lines = self.lines.write().unwrap();
+        let mut lines = self.kept.write().unwrap();
         let mut n = 0;
         while !r.is_empty() {
             let word = |r: &[u8], i: usize| u64::from_le_bytes(r[8 * i..8 * i + 8].try_into().unwrap());
@@ -294,7 +334,9 @@ impl PartialMicro {
             if t.iter().zip(&self.states).any(|(t, s)| t[0].is_nan() != s.is_none()) {
                 continue;
             }
-            let _ = lines.entry(nu).or_default().set(if len == 0 { Table::default() } else { self.fill(t) });
+            if len > 0 {
+                lines.insert(nu, t);
+            }
             n += 1;
         }
         n
@@ -328,13 +370,15 @@ fn coefficients<const N: usize>(t: &Axis, rho: &Axis, raw: &[[f64; N]]) -> Vec<[
     out
 }
 
-/// The photon frequencies lane atm's solver starts with for a layer of column `y`:
-/// its fine grid and the grid of the coarse problem.
-pub fn solver_frequencies(b: f64, teff: f64, y: f64, cfg: &SolverConfig) -> Vec<f64> {
+/// The photon frequencies lane atm's solver starts with for a layer of column `y`,
+/// its fine grid and the grid of the coarse problem, and those after `doublings`
+/// refinements.
+pub fn solver_frequencies(b: f64, teff: f64, y: f64, cfg: &SolverConfig, doublings: u32) -> Vec<f64> {
     let kt = K_B * teff / (1e3 * EV);
     let top = (32.0 * kt * (1.0 + y).powf(0.27).clamp(1.5, 14.0)).min(100.0);
     let dense = (cfg.dense.0 * kt, cfg.dense.1 * kt);
-    [(cfg.nu_order, cfg.nu_panels), cfg.coarse_nu].iter().flat_map(|(n, p)| frequency_grid(3e-3 * kt, top, b, *n, *p, dense)).map(|f| f.0).collect()
+    let grid = |k: u32| [(cfg.nu_order, cfg.nu_panels), cfg.coarse_nu].into_iter().flat_map(move |(n, p)| frequency_grid(3e-3 * kt, top, b, n, p * f64::from(1u32 << k), dense)).map(|f| f.0);
+    (0..=doublings).flat_map(grid).collect()
 }
 
 /// eps_alpha - 1 of the plasma for alpha = -1, 0, +1 (lane micro's order), read off
@@ -394,8 +438,8 @@ impl Medium for PartialMicro {
         // free particles at the true temperature: per gram of all matter
         let mut r = self.free.response(nu, x * rho, t);
         r.abs.iter_mut().chain(r.scat.iter_mut()).for_each(|v| *v *= x);
-        let cell = self.cell(nu);
-        let table = cell.get_or_init(|| self.table(nu));
+        let cell = self.at(nu);
+        let table = cell.get().expect("PartialMicro::at fills the cell");
         if !table.coef.is_empty() {
             let mut q = [0.0f64; 9];
             for (k, w) in st {
@@ -491,6 +535,33 @@ mod tests {
         assert!(worst < 1e-2);
     }
 
+    /// Between two prepared frequencies the bound electrons are the mean of both
+    /// ends, at the ends and far from any they are exact.
+    #[test]
+    fn frequencies_between_prepared_ones_are_interpolated() {
+        let (m, exact) = (medium(1e13), medium(1e13));
+        let (a, b) = (kev_to_hz(0.40), kev_to_hz(0.41));
+        m.prepare(&[a, b]);
+        let (rho, t) = (0.5f64, 3.3e5);
+        let bound = |m: &PartialMicro, nu: f64| {
+            let (x, _) = m.composition(rho.ln(), t);
+            let f = m.free.response(nu, x * rho, t).abs;
+            let r = m.response(nu, rho, t).abs;
+            let u = -(-H_PLANCK * nu / (K_B * t)).exp_m1();
+            [0, 1, 2].map(|i| (r[i] - x * f[i]) / u)
+        };
+        let mid = (a * b).sqrt();
+        let (l, h, got) = (bound(&exact, a), bound(&exact, b), bound(&m, mid));
+        for i in 0..3 {
+            println!("bound absorption, component {i}: ends {:.5e} {:.5e}, expected mean {:.5e}, computed {:.5e}, tol 1e-5; exact {:.5e}", l[i], h[i], 0.5 * (l[i] + h[i]), got[i], bound(&exact, mid)[i]);
+            assert!((got[i] / (0.5 * (l[i] + h[i])) - 1.0).abs() < 1e-5);
+        }
+        assert_eq!(m.tabulated(), 2);
+        assert_eq!(m.response(a, rho, t).abs, exact.response(a, rho, t).abs);
+        let far = kev_to_hz(0.2);
+        assert_eq!(m.response(far, rho, t).abs, exact.response(far, rho, t).abs);
+    }
+
     /// P(rho, T) = P at the returned density, on both sides of the frozen edges.
     #[test]
     fn density_inverts_the_equation_of_state() {
@@ -516,8 +587,9 @@ mod tests {
         let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/partial-roundtrip.bin");
         m.save(&f);
         let n = medium(1e13);
-        assert_eq!((n.load(&f), n.tabulated()), (1, 1));
+        assert_eq!((n.load(&f), n.tabulated()), (1, 0));
         assert_eq!(n.response(nu, 0.5, 3.3e5).abs, a.abs);
+        assert_eq!(n.tabulated(), 1);
         assert_eq!(medium(9e12).load(&f), 0);
         // continuous at the edge of the ionisation table
         let (a, b) = (m.density(1e13, 1.8e5 * (1.0 - 1e-9)), m.density(1e13, 1.8e5 * (1.0 + 1e-9)));
