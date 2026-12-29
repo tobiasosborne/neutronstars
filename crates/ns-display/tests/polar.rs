@@ -226,6 +226,10 @@ fn tick_length_is_the_degree_of_polarisation() {
     // p = 0.2 of 0.4: half length 0.45 x 40 / 2 = 9 pixels, two wide, with a dark rim of one pixel.
     assert_eq!(draw(&block(8.0, 1.6, 0.0), 0.0), ([18, 21, 10, 29], 2 * 18));
     assert_eq!(draw(&block(8.0, -1.6, 0.0), 0.0), ([10, 29, 18, 21], 2 * 18));
+    // A diagonal is as long: |along| <= 9.9 and |across| <= 1.6 reach 7.5 pixels to each side.
+    for u in [1.6, -1.6] {
+        assert_eq!(draw(&block(8.0, 0.0, u), 0.0).0, [12, 27, 12, 27]);
+    }
     // Beyond full scale the tick keeps its full length, 18 to either side.
     assert_eq!(draw(&block(8.0, 7.0, 0.0), 0.0), ([18, 21, 1, 38], 2 * 36));
     let empty = ([usize::MAX, 0, usize::MAX, 0], 0);

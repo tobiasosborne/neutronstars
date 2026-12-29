@@ -136,3 +136,31 @@ fn impossible_cameras_are_refused() {
         }
     }
 }
+
+/// A pixel holds the light of the nine pixels a finer sensor has in its place. On the coarse sensor the
+/// halo is narrower than two pixels, so the near and the far formula are both put to work.
+#[test]
+fn pixels_add_up_across_sensors() {
+    for (coarse, fine) in [(240, 720), (720, 2160), (3840, 11520)] {
+        let make = |w| PixelPsf::new(&Camera::standard(w), 550e-7);
+        let (c, f) = (make(coarse), make(fine));
+        let (mut worst, mut at) = (0.0f64, (0, 0));
+        for (dx, dy) in [(0i64, 0i64), (1, 0), (1, 1), (3, 2), (7, 0), (7, 7), (8, 0), (9, 4)] {
+            let sum = |g: &dyn Fn(i64, i64) -> f64| -> f64 {
+                (-1..=1).flat_map(|i| (-1..=1).map(move |j| (i, j))).map(|(i, j)| g(3 * dx + i, 3 * dy + j)).sum()
+            };
+            let halo = |p: &PixelPsf, x: i64, y: i64| {
+                let direct = if (x as f64).hypot(y as f64) < SMOOTH_FROM { p.airy_exact(x, y) } else { p.airy_smooth(x, y) };
+                p.pixel(x, y) - direct
+            };
+            let direct = (sum(&|x, y| f.airy_exact(x, y)) / c.airy_exact(dx, dy) - 1.0).abs();
+            let scattered = (sum(&|x, y| halo(&f, x, y)) / halo(&c, dx, dy) - 1.0).abs();
+            assert!(direct < 1e-9, "direct light at ({dx}, {dy}), {coarse}: {direct:e}");
+            if scattered > worst {
+                (worst, at) = (scattered, (dx, dy));
+            }
+        }
+        println!("{coarse} against {fine} pixels: scattered light differs by {worst:.1e} at {at:?} (limit 1e-10)");
+        assert!(worst < 1e-10);
+    }
+}
