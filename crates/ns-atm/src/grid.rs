@@ -142,8 +142,12 @@ impl Build {
         assert_eq!(base.is_some(), self.axes.column.is_some(), "Build: finite columns and only they need a base");
         let nb = self.axes.b.nodes.len();
         let per_b = self.axes.count() / nb;
-        let mut all = vec![];
-        for (ib, &b) in self.axes.b.nodes.iter().enumerate() {
+        let mut all: Vec<Vec<Raw>> = vec![vec![]; nb];
+        // nested order: the store holds a complete grid of every second field long before all fields are done
+        let mut order: Vec<usize> = (0..nb).collect();
+        order.sort_by_key(|i| std::cmp::Reverse(if *i == 0 || i + 1 == nb { 64 } else { i.trailing_zeros() }));
+        for (done_b, ib) in order.into_iter().enumerate() {
+            let b = self.axes.b.nodes[ib];
             let med = medium(b);
             let med: &dyn Medium = &*med;
             let bound = base.map(|f| f(b));
@@ -166,15 +170,15 @@ impl Build {
                         r.save(f).map_err(|e| AtmError::Domain(format!("{}: {e}", f.display())))?;
                         let n = done.fetch_add(1, Ordering::Relaxed) + 1;
                         if n % 20 == 0 {
-                            eprintln!("B {b:.3e} G ({}/{nb}): {n} of {per_b} models in {:.0} s; last: {} rows, {} refinements, flux error {:.1e}", ib + 1, start.elapsed().as_secs_f64(), atm.report.history.len(), atm.report.refinements, atm.report.flux_error);
+                            eprintln!("B {b:.3e} G ({}/{nb}): {n} of {per_b} models in {:.0} s; last: {} rows, {} refinements, flux error {:.1e}", done_b + 1, start.elapsed().as_secs_f64(), atm.report.history.len(), atm.report.refinements, atm.report.flux_error);
                         }
                     }
                     Ok(r)
                 })
                 .collect::<Result<_, AtmError>>()?;
-            all.extend(some);
+            all[ib] = some;
         }
-        Ok(all)
+        Ok(all.into_iter().flatten().collect())
     }
 }
 
