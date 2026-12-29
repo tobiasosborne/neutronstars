@@ -1,12 +1,13 @@
 //! Optical excess of one patch: a hydrogen layer in radiative equilibrium.
 //! Usage: re_layer base=black|free|fixed b=G theta=deg y=a,b,.. teff=K g=cm/s2
 //! For every column: temperature profile, and the local spectrum seen as an
-//! X-ray blackbody (T_x, dilution A) with its optical excess.
+//! X-ray blackbody (T_x, dilution A) with its optical excess. `patch=FILE` appends
+//! `T_eff nu F_nu` for `atmos::Patch`; `{y}` in FILE stands for the column.
 use ns_atm::ionised::{IonisedMicro, Rates};
 use ns_atm::medium::Medium;
 use ns_atm::solver::*;
 use ns_atm::transfer::{BlackBase, LowerBoundary};
-use ns_surf::atmos::{CondensedBase, xray_blackbody};
+use ns_surf::atmos::{CondensedBase, table_frequencies, xray_blackbody};
 use ns_surf::condensed::*;
 use ns_surf::consts::*;
 use ns_surf::kernel::SpectralModel;
@@ -91,6 +92,15 @@ fn main() {
         let n = m.m.len();
         let at = |frac: f64| m.temperature[m.m.iter().position(|v| *v >= frac * y).unwrap_or(n - 1)];
         judge(format!("{y:8.3} {:9.3} {:9.3} {:7.3}", m.temperature[n - 1] / 1e5, at(1e-3) / 1e5, m.temperature[0] / 1e5), &flux, m.temperature[n - 1], format!("{:.0}", m.report.seconds));
+        if let Some(file) = a.get("patch") {
+            // appended: one file per column, one run per temperature
+            use std::io::Write;
+            let path = file.replace("{y}", &format!("{y}"));
+            let mut o = std::fs::OpenOptions::new().create(true).append(true).open(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+            let mut nu = table_frequencies(b);
+            nu.extend([1.2e-3, 1.5e-3].map(kev_to_hz));
+            nu.iter().for_each(|nu| writeln!(o, "{teff:e} {nu:.10e} {:.6e}", flux(nu / kev_to_hz(1.0))).unwrap());
+        }
         if a.contains_key("spec") {
             for i in 0..60 {
                 let e = 10f64.powf(-3.0 + 3.3 * i as f64 / 59.0);

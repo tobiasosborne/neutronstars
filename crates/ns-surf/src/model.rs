@@ -83,7 +83,8 @@ fn cache_file(name: &str, cache: &Path) -> std::path::PathBuf {
 /// "fixed", or "free@k" and "fixed@k" for an isothermal hydrogen layer of
 /// column `COLUMNS[k]` over that base, or "re-free-partial@k" for a layer
 /// in radiative equilibrium of column `atmos::TABLE_Y[k]`, from the solved table
-/// in `cache/layers` (bin `layer_table`).
+/// in `cache/layers` (bin `layer_table`), or "patch-NAME": the spectrum of one
+/// patch, `cache/patches/NAME.txt`, over the whole star.
 pub fn grid(name: &str, j: &Joint, cache: &Path) -> KernelGrid {
     if let Some(g) = KernelGrid::load(&cache_file(name, cache)) {
         return g;
@@ -102,6 +103,9 @@ pub fn grid(name: &str, j: &Joint, cache: &Path) -> KernelGrid {
         for (i, g) in KernelGrid::family(&zs, &bs, &j.nu, &table, 12, 16).into_iter().enumerate() {
             g.save(&cache_file(&format!("re-{base}@{i}"), cache));
         }
+    } else if let Some(file) = name.strip_prefix("patch-") {
+        let patch = crate::atmos::Patch::load(&cache.join("patches").join(format!("{file}.txt")));
+        KernelGrid::new(&opz_grid(), &[1e13], &j.nu, &patch, 12, 8).save(&cache_file(name, cache));
     } else if let Some((base, _)) = name.split_once('@') {
         let layer = crate::layer::ThinLayer::new(Condensed::iron(ions(base), 1.0), &COLUMNS);
         let zs: Vec<f64> = (0..4).map(|i| 1.08 + 0.16 * i as f64).collect();
