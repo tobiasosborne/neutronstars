@@ -226,3 +226,44 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn exposure_needs_light_and_range() {
+    let dark = Meter::default();
+    let mut lit = Meter::default();
+    lit.add(&planck_frame(&observer(), &[(1e-4, 100.0)]), &SRGB);
+    for (m, decades) in [(&dark, 6.0), (&lit, 0.4), (&lit, -1.0), (&lit, f64::NAN)] {
+        let e = ExposurePolicy::metered(m, decades).unwrap_err().to_string();
+        assert!(e.contains("cannot expose"), "{e}");
+    }
+    let e = ExposurePolicy::metered(&lit, 0.5).unwrap();
+    check("decades", (e.peak / e.toe).log10(), 0.5, 1e-12);
+}
+
+/// The metered peak may round up by 1e-8 in f32 without counting as clipped; more is clipping.
+#[test]
+fn clipping_starts_at_the_peak() {
+    let t = DisplayTransform::srgb(ExposurePolicy::new(1.0, 1e6).unwrap());
+    let white = apply(&SRGB.to_xyz(), [1.0; 3]);
+    for (over, want) in [(0.999, false), (1.0, false), (1.0 + 5e-8, false), (1.0 + 1e-5, true), (2.0, true)] {
+        let (signal, m) = t.pixel(white.map(|w| w * 1e6 * over)).unwrap();
+        println!("{over} x peak: signal {:.9}, mask {m}", signal[1]);
+        assert_eq!(m & mask::CLIPPED_HIGH != 0, want);
+        assert!(signal.iter().all(|s| *s <= 1.0));
+    }
+}
+
+#[test]
+fn damaged_images_are_refused() {
+    let t = DisplayTransform::srgb(ExposurePolicy::new(1.0, 1e6).unwrap());
+    let img = t.encode(&planck_frame(&observer(), &[(1e-4, 100.0), (2e-4, 10.0)])).unwrap();
+    t.decode(&img).unwrap();
+    let mut bad = [img.clone(), img.clone(), img.clone(), img.clone()];
+    bad[0].code.pop();
+    bad[1].residual.pop();
+    bad[2].shortening.pop();
+    bad[3].mask.pop();
+    for b in &bad {
+        assert!(t.decode(b).unwrap_err().to_string().contains("wrong length"));
+    }
+}

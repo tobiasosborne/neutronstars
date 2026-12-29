@@ -90,7 +90,8 @@ pub fn linear_value(code: [u16; 3], p_max: f64) -> [f64; 2] {
         4.0 + (c[0] - c[1]) / d
     };
     let a = h * std::f64::consts::PI / 3.0;
-    let p = d / hi * p_max;
+    // The brightest channel of the code is always full.
+    let p = d * p_max;
     [p * a.cos(), p * a.sin()]
 }
 

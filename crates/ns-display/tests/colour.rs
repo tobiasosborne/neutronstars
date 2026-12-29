@@ -211,3 +211,64 @@ proptest! {
         });
     }
 }
+
+/// The error estimate is neither zero nor below the true error, on spectra too sharp for the rule.
+#[test]
+fn quadrature_error_covers_the_true_error() {
+    let o = Observer::load(&refs()).unwrap();
+    let table = o.table();
+    for width in [0.25, 0.4, 0.7] {
+        // A line at 555.3 nm, in I_nu, `width` nm wide.
+        let line = |nm: f64| (-0.5 * ((nm - 555.3) / width).powi(2)).exp();
+        let f = |nu: f64| line(ns_core::cgs::C / nu * 1e7);
+        let (v, e) = (o.xyz(f), o.quadrature_error(f));
+        let by_points = o.points().iter().fold([0.0; 3], |s, (nu, w)| std::array::from_fn(|c| s[c] + w[c] * f(*nu)));
+        // Midpoint sum with 1000 steps per nm: X = 683e-3 int I_nu c/lambda^2 cmf dlambda.
+        let mut truth = [0.0; 3];
+        for k in 0..20_000 {
+            let nm = 545.3 + (k as f64 + 0.5) * 1e-3;
+            let (i, t) = ((nm - 360.0) as usize, (nm - 360.0).fract());
+            let lambda = nm * 1e-7;
+            let s = ns_display::observer::K_CD * 1e-3 * line(nm) * ns_core::cgs::C / lambda.powi(2) * 1e-10;
+            (0..3).for_each(|c| truth[c] += s * (table[i][c] * (1.0 - t) + table[i + 1][c] * t));
+        }
+        for c in 0..3 {
+            let real = (v[c] - truth[c]).abs();
+            println!("width {width} nm, component {c}: true error {:.1e}, estimate {:.1e} of the value", real / v[c], e[c] / v[c]);
+            assert!((by_points[c] / v[c] - 1.0).abs() < 1e-14);
+            assert!(real <= e[c] + 1e-11 * v[c] && e[c] < 0.05 * v[c]);
+        }
+    }
+}
+
+#[test]
+fn colours_the_planes_cannot_carry_are_refused() {
+    let p = Projector::standard(&refs()).unwrap();
+    // Nearly monochromatic green lies outside every positive mixture of the planes.
+    let line = |nm: f64| move |nu: f64| if (ns_core::cgs::C / nu * 1e7 - nm).abs() < 2.0 { 1e-4 } else { 0.0 };
+    let e = p.represent(line(515.0)).unwrap_err().to_string();
+    println!("{e}");
+    assert!(e.contains("negative node intensities"));
+    // At 800 nm the table has no zbar at all.
+    let e = p.represent(line(800.0)).unwrap_err().to_string();
+    println!("{e}");
+    assert!(e.contains("cannot carry"));
+    assert_eq!(p.represent(|_| 0.0).unwrap(), vec![0.0; 4]);
+}
+
+#[test]
+fn nodes_are_checked_and_rows_are_the_matrix() {
+    let p = Projector::standard(&refs()).unwrap();
+    let i = [1.0, 2.0, 5.0, 11.0];
+    for c in 0..3 {
+        let by_row: f64 = p.row(c).iter().zip(i).map(|(m, i)| m * i).sum();
+        assert_eq!(p.row(c).len(), 4);
+        assert!((by_row / p.xyz(&i)[c] - 1.0).abs() < 1e-15);
+    }
+    let good = p.nodes_hz().to_vec();
+    for bad in [vec![5e14], vec![5e14; 17], vec![0.0, 5e14], vec![5e14, -5e14], vec![f64::NAN, 5e14], vec![5e14, f64::INFINITY]] {
+        let e = Projector::on_nodes(p.observer().clone(), &bad).unwrap_err().to_string();
+        assert!(e.contains("want 2 to 16 positive frequencies"), "{bad:?}: {e}");
+    }
+    Projector::on_nodes(p.observer().clone(), &good[..2]).unwrap();
+}

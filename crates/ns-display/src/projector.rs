@@ -116,30 +116,31 @@ impl Projector {
     ///
     /// For spectra outside the certified class (line spectra of stars, say), sampling at the
     /// nodes is wrong. This starts from the samples and adds the smallest
-    /// relative correction that makes `xyz` equal the full integral. Raises when that
+    /// correction that makes `xyz` equal the full integral. Raises when that
     /// needs a negative intensity: the colour cannot be carried by these planes.
     pub fn represent(&self, i_nu: impl Fn(f64) -> f64) -> Result<Vec<f64>> {
         let want = self.observer.xyz(&i_nu);
         let i0: Vec<f64> = self.nu.iter().map(|&n| i_nu(n)).collect();
-        // Weights: relative to the local mean level, so a node inside a line is not frozen.
-        let level = want[1] / self.m[1].iter().sum::<f64>();
-        if level == 0.0 {
-            return Ok(vec![0.0; self.nu.len()]);
+        if want.contains(&0.0) {
+            return match want == [0.0; 3] {
+                true => Ok(vec![0.0; self.nu.len()]),
+                false => domain(format!("spectrum with XYZ = {want:?}: these planes cannot carry it")),
+            };
         }
         let have = self.xyz(&i0);
-        // delta = L^2 M^T (M L^2 M^T)^-1 (want - have), rows scaled by `want`.
+        // The shortest correction: delta = M^T (M M^T)^-1 (want - have), rows scaled by `want`.
         let mut g = vec![0.0; 9];
         let mut b = [0.0; 3];
         for i in 0..3 {
             for j in 0..3 {
                 g[i * 3 + j] =
-                    self.m[i].iter().zip(&self.m[j]).map(|(a, b)| a * b).sum::<f64>() * level * level / (want[i] * want[j]);
+                    self.m[i].iter().zip(&self.m[j]).map(|(a, b)| a * b).sum::<f64>() / (want[i] * want[j]);
             }
             b[i] = (want[i] - have[i]) / want[i];
         }
         cholesky_solve(&mut g, 3, &mut b);
         let out: Vec<f64> = (0..self.nu.len())
-            .map(|p| i0[p] + level * level * (0..3).map(|i| self.m[i][p] * b[i] / want[i]).sum::<f64>())
+            .map(|p| i0[p] + (0..3).map(|i| self.m[i][p] * b[i] / want[i]).sum::<f64>())
             .collect();
         if out.iter().any(|v| *v < 0.0) {
             return domain(format!("spectrum needs negative node intensities {out:?}; XYZ = {want:?}"));
