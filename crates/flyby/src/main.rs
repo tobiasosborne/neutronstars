@@ -14,7 +14,7 @@ use std::time::Instant;
 
 const USAGE: &str = "\
 flyby still    SHOT.toml --out DIR [--tau S | --frame N] [--white CD_M2]   FITS, manifest and preview of one frame
-flyby video    SHOT.toml --out DIR [--from N] [--to N] [--fits-every N] [--white CD_M2 --png-every N] [--overlap K]
+flyby video    SHOT.toml --out DIR [--from N] [--to N] [--step N] [--fits-every N] [--white CD_M2 --png-every N] [--overlap K]
                                                               timeline, and a manifest and hash per frame
 flyby timeline SHOT.toml                                      proper time, radius, speed, slow motion per frame
 flyby ensemble LIST.toml --out DIR [--tau S] [--white CD_M2]  one still per labelled parameter set
@@ -130,6 +130,8 @@ fn video(s: &Session, a: &Args) -> Result<(), String> {
         return Err(format!("frames {from}..{to} of {}", s.clock.n_frames));
     }
     let (fits_every, png_every, white) = (a.get::<usize>("fits-every")?.unwrap_or(0), a.get::<usize>("png-every")?.unwrap_or(1).max(1), a.get::<f64>("white")?);
+    let step = a.get::<usize>("step")?.unwrap_or(1).max(1);
+    let total = (to - from).div_ceil(step);
     let overlap = a.get::<usize>("overlap")?.unwrap_or(2).max(1);
     let obs = observer(s)?;
     save(&out.join("timeline.json"), &Value::Array((0..s.clock.n_frames).map(|n| row(s, n)).collect()))?;
@@ -164,7 +166,7 @@ fn video(s: &Session, a: &Args) -> Result<(), String> {
             .map(|_| {
                 sc.spawn(|| -> Result<(), String> {
                     loop {
-                        let n = next.fetch_add(1, Ordering::Relaxed);
+                        let n = next.fetch_add(step, Ordering::Relaxed);
                         if n >= to {
                             return Ok(());
                         }
@@ -173,7 +175,7 @@ fn video(s: &Session, a: &Args) -> Result<(), String> {
                             return Err(format!("frame {n}: {e}"));
                         }
                         let k = done.fetch_add(1, Ordering::Relaxed) + 1;
-                        if k % 100 == 0 || k == to - from {
+                        if k % 100 == 0 || k == total {
                             let (w, c) = (start.elapsed().as_secs_f64(), cpu() - cpu0);
                             println!("frame {n}: {k} done, wall {w:.1} s, {:.1} ms per frame; cpu {c:.1} s, {:.1} ms per frame; load {}", w * 1e3 / k as f64, c * 1e3 / k as f64, load());
                         }
@@ -279,7 +281,7 @@ fn bench(s: &Session, a: &Args) -> Result<(), String> {
 }
 
 fn run() -> Result<(), String> {
-    let (cmd, a) = Args::parse(&["out", "tau", "frame", "white", "from", "to", "fits-every", "png-every", "x", "y", "frames", "threads", "repeat", "mock-stars", "hash", "jobs", "overlap"])?;
+    let (cmd, a) = Args::parse(&["out", "tau", "frame", "white", "from", "to", "fits-every", "png-every", "x", "y", "frames", "threads", "repeat", "mock-stars", "hash", "jobs", "overlap", "step"])?;
     if let Some(n) = a.get("jobs")? {
         rayon::ThreadPoolBuilder::new().num_threads(n).build_global().map_err(|e| e.to_string())?;
     }

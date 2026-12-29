@@ -221,16 +221,29 @@ fn mapped_star_flux_through_the_transition() {
             let ev = s.optics.event(tau);
             disc::DiscGeom::new(&s.camera, &camera::View::new(&s.camera, &ev), &lens::LensTable::new(&*s.optics.lens(ev.r_cm))).radius_px
         };
-        for want in [2.0, 63.5, 64.5, 200.0] {
+        let mut sides = vec![];
+        for want in [2.0, disc::CLOUD_RADIUS_HEAT_PX, 90.0, 200.0] {
             let (mut lo, mut hi) = (0.0, s.clock.tau_end_s);
             for _ in 0..60 {
                 let m = 0.5 * (lo + hi);
                 if r_px(m) > want { lo = m } else { hi = m }
             }
-            let f = s.render(lo);
-            let e = f.report.star_flux_image[0] / f.report.star_flux[0] - 1.0;
-            println!("{name}: limb radius {:.2} px, {}: image over quadrature - 1 = {e:.1e} (tol 1e-5)", f.report.star_radius_px, f.report.star_mode);
-            assert!(e.abs() < 1e-5);
+            for tau in [lo, hi] {
+                let mut scene = s.scene(tau);
+                scene.disc_grid.flux_nodes = 768;
+                let r = render_tiles(&scene, &s.camera, tau, &s.nu, &|_| ());
+                let e = r.star_flux_image[0] / r.star_flux[0] - 1.0;
+                println!("{name}: limb radius {:.2} px, {}: image over converged quadrature - 1 = {e:.1e} (tol 1e-6)", r.star_radius_px, r.star_mode);
+                assert!(e.abs() < 1e-6);
+                if want == disc::CLOUD_RADIUS_HEAT_PX {
+                    sides.push((r.star_mode, r.star_flux_image[0]));
+                }
+            }
         }
+        // Two proper times a rounding error apart, on both sides of the switch.
+        assert_eq!((&*sides[0].0, &*sides[1].0), ("raster", "cloud"));
+        let jump = sides[0].1 / sides[1].1 - 1.0;
+        println!("{name}: flux of the disc over flux of the point cloud - 1 at the switch: {jump:.1e} (tol 1e-6)");
+        assert!(jump.abs() < 1e-6);
     }
 }

@@ -117,9 +117,15 @@ impl<const NB: usize> Heat<NB> {
     #[inline(never)]
     pub fn mean(&self, c: f32, a: f32, b: f32, e: f32) -> [f32; NB] {
         let (a, b) = (a.abs().max(b.abs()), a.abs().min(b.abs()));
-        // A cell across which c hardly moves needs no mean either.
-        if !Self::bends(c, a + b) || a < 1e-5 {
+        // A cell across which c hardly moves needs no mean.
+        if a < 1e-5 {
             return self.at(c, e);
+        }
+        if !Self::bends(c, a + b) {
+            // Two nodes with the variance of c over the cell.
+            let r = ((a * a + b * b) / 12.0).sqrt();
+            let (p, q) = (self.at(c - r, e), self.at(c + r, e));
+            return std::array::from_fn(|k| 0.5 * (p[k] + q[k]));
         }
         let mut o = [0f32; NB];
         for (y, w) in [(-0.387_298_33, 5.0 / 18.0), (0.0, 8.0 / 18.0), (0.387_298_33, 5.0 / 18.0)] {

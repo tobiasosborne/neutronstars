@@ -93,7 +93,7 @@ impl Session {
             stars: self.sky.as_ref().map(|s| &s.points),
             diffuse: self.sky.as_ref().and_then(|s| s.diffuse.as_ref()).map(|d| d as &dyn DiffuseSky),
             pose: self.pose(tau_s),
-            disc_grid: DiscGrid { n_q: self.shot.disc_grid[0], n_az: self.shot.disc_grid[1] },
+            disc_grid: DiscGrid { n_q: self.shot.disc_grid[0], n_az: self.shot.disc_grid[1], ..Default::default() },
         }
     }
     pub fn render(&self, tau_s: f64) -> Frame {

@@ -29,7 +29,7 @@ use std::f64::consts::PI;
 /// its cosine over a pixel, take the PSF from half-pixel cells.
 pub const SHARP_PX: f64 = 10.0;
 /// Largest cell, in limb radii, for the kink of a temperature map.
-const SHARP_CELL: f64 = 0.008;
+const SHARP_CELL: f64 = 0.004;
 /// Switch between point-cloud and raster, limb radius in pixels.
 pub const CLOUD_RADIUS_PX: f64 = 20.0;
 /// The same with a sharp temperature map, whose features need pixels.
@@ -46,11 +46,15 @@ pub struct StarPose {
 pub struct DiscGrid {
     pub n_q: usize,
     pub n_az: usize,
+    /// Radial nodes (and a quarter of the azimuths) of the quadrature that gives
+    /// `FrameReport::star_flux` of a disc with a temperature map. It checks the
+    /// image and takes no part in it. 192 is good to 4e-6, 768 to 1e-7.
+    pub flux_nodes: usize,
 }
 
 impl Default for DiscGrid {
     fn default() -> Self {
-        DiscGrid { n_q: 33, n_az: 64 }
+        DiscGrid { n_q: 33, n_az: 64, flux_nodes: 192 }
     }
 }
 
@@ -327,7 +331,7 @@ impl<const NB: usize> DiscImage<NB> {
             (true, false) => fit,
             (true, true) => (fit.0.max(64), fit.1.max(256)),
             (false, false) => (40, 2 * naz),
-            (false, true) => (192, 768.max(2 * naz)),
+            (false, true) => (grid.flux_nodes, (4 * grid.flux_nodes).max(2 * naz)),
         };
         let gl = gauss_legendre(n_gl);
         let da = 2.0 * PI / n_az as f64;
@@ -518,7 +522,10 @@ impl<const NB: usize> DiscImage<NB> {
             let b = mu.map(|mu| cosine(h, mu, d) - cosine(h, mu, -d));
             let mid = 0.5 * (c[0] + c[1]);
             if !Heat::<NB>::bends(mid, 2.0 * (c[1] - c[0]).abs() + b[0].abs().max(b[1].abs())) {
-                return c.map(|c| h.at(c, e));
+                // Two nodes with the mean and variance of c over the cell.
+                let half = 0.5 * (c[1] - c[0]);
+                let r = half.mul_add(half, b[0] * b[1] / 12.0).max(0.0).sqrt().copysign(half);
+                return [mid - r, mid + r].map(|c| h.at(c, e));
             }
             // Halves of the cell meet in its middle, a quarter of its width
             // from their centres, where the nodes stand 1/sqrt(12) of it away.

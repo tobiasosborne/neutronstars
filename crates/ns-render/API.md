@@ -136,7 +136,7 @@ star's box, `NU` (f64) and `MANIFEST` (JSON).
 | crowds of images below 0.05 px | a chunk's summed spectrum at its flux centroid | flux 4e-8 |
 | star, limb radius < 20 px (64 px with a heat map) | quadrature nodes through the PSF | flux 7e-8 |
 | star, larger | polar grid (t, azimuth), mu = ((1 - t^2)/(1 + t^2))^2, cubic; limb in closed form | flux 4e-7, pixels 1.6e-5 of the peak |
-| star with a heat map | the same for the emissivity, temperature per pixel | flux 4e-6 at the switch, pixels 2e-6 of the peak |
+| star with a heat map | the same for the emissivity, temperature per pixel | flux 4e-7 on both sides of the switch, pixels 2e-6 of the peak |
 | condensed iron, grid [65,128] / [129,256] | emissivity changes fast at the magnetic equator | pixels there 2e-3 / 3e-4 of the peak (free ions), 6e-3 / 2e-3 (fixed ions) |
 | diffuse light | exact rays on 8 px blocks, bilinear | invariance of I/nu^3 to 1e-6 |
 
