@@ -1465,6 +1465,10 @@ impl<S: Num> NuSystem<S> {
     pub fn dense(&self) -> bool {
         self.dense.get().is_some()
     }
+    /// Even-parity intensities u = (I(k) + I(-k))/2 of the solution, [(2 chunk + mode) nq + node], lanes = lines.
+    pub fn even_parity(&self) -> &[V] {
+        &self.f.u
+    }
     /// Largest |Lambda x + b - x| of the stored solution relative to the moments at the same depth.
     pub fn residual(&self) -> f64 {
         let mut r = vec![0.0; self.x.len()];
@@ -1959,31 +1963,55 @@ impl<S: Num> NuSystem<S> {
     }
 
     /// Emergent [X, O] intensities along arbitrary rays (mu, phi) from the converged source.
-    pub fn emergent(&self, col: &Column, dirs: &[(f64, f64)], theta_bn: f64) -> Vec<[f64; 2]> {
+    pub fn emergent(&self, col: &Column, dirs: &[(f64, f64)], theta_bn: f64, base: Option<&dyn LowerBoundary>) -> Vec<[f64; 2]> {
         assert!(dirs.iter().all(|d| d.0 > 0.0 && d.0 <= 1.0 && d.1.is_finite()), "emergent: directions must have 0 < mu <= 1: {dirs:?}");
-        unsafe { self.emergent_impl(col, dirs, theta_bn) }
+        assert!(base.is_none() == self.diffusive, "emergent: the lower boundary is not the one the system was solved with");
+        unsafe { self.emergent_impl(col, dirs, theta_bn, base) }
     }
     #[target_feature(enable = "avx2,fma")]
-    fn emergent_impl(&self, col: &Column, dirs: &[(f64, f64)], theta_bn: f64) -> Vec<[f64; 2]> {
+    fn emergent_impl(&self, col: &Column, dirs: &[(f64, f64)], theta_bn: f64, base: Option<&dyn LowerBoundary>) -> Vec<[f64; 2]> {
         let n = &self.n;
         let nq = n.nq;
         let r0: Vec<Response> = (0..nq).map(|i| col.resp(n.nu, n.x[i], col.mesh.interp(col.theta, n.x[i]))).collect();
-        let lines = LineSet::<V>::rays(dirs, theta_bn, self.main.lines.ncomp);
-        let sys = LineSys::new(n, &Responses { r0, r1: vec![], r2: vec![], dt: DT }, col, lines, Some(&[self.x1.clone(), vec![], vec![]])).0;
+        let resp = Responses { r0, r1: vec![], r2: vec![], dt: DT };
+        let x1 = [self.x1.clone(), vec![], vec![]];
+        let system = |dirs: &[(f64, f64)]| LineSys::new(n, &resp, col, LineSet::<V>::rays(dirs, theta_bn, self.main.lines.ncomp), Some(&x1)).0;
+        let sys = system(dirs);
         let cx = self.coupled(&self.x);
         let mut out = vec![];
         let mut b = vec![V::default(); 2 * nq];
-        // base intensity of these rays: reflection needs their own specular partners, which the caller gets
-        // through `emergent_reflecting`; here diffusive or black bases only
-        assert!(self.refl.is_none(), "emergent over a reflecting base goes through emergent_reflecting");
+        let q = nq - 1;
+        // downward base intensity along the specular partners
+        let base = base.filter(|b| !b.black());
+        let mut down: Vec<[f64; 2]> = vec![];
+        if base.is_some() {
+            let partners: Vec<(f64, f64)> = dirs.iter().map(|&(mu, phi)| (mu, phi + PI)).collect();
+            let ps = system(&partners);
+            let ib = V::set(n.bh[q]);
+            for ic in 0..ps.lines.chunks.len() {
+                ps.load(n, ic, &cx, true, &mut b);
+                ps.solve(n, ic, &mut b, [ib; 2], None);
+                let d = [0, 1].map(|j| V::set(2.0) * b[j * nq + q] - ib);
+                down.extend((0..L).map(|i| [d[0].0[i], d[1].0[i]]));
+            }
+        }
+        let t = col.theta[col.mesh.n_nodes() - 1].exp();
         for ic in 0..sys.lines.chunks.len() {
             let ch = &sys.lines.chunks[ic];
-            let q = nq - 1;
-            let ib = [0, 1].map(|j| {
+            let mut ib = [0, 1].map(|j| {
                 let chi = sys.chi[(2 * ch.col + j) * nq + q];
                 let d = if self.diffusive { n.db[q] * self.grad_base / n.m[q] } else { 0.0 };
                 V::set(n.bh[q]) + ch.mu / chi * V::set(d)
             });
+            if let Some(s) = base {
+                for i in 0..L {
+                    let k = (ic * L + i).min(dirs.len() - 1);
+                    let r = s.optics(n.nu, t, dirs[k].0, dirs[k].1, theta_bn).r;
+                    for j in 0..2 {
+                        ib[j].0[i] = r[j][0] * down[k][0] + r[j][1] * down[k][1] + (1.0 - r[j][0] - r[j][1]) * n.bh[q];
+                    }
+                }
+            }
             sys.load(n, ic, &cx, true, &mut b);
             sys.solve(n, ic, &mut b, ib, None);
             for i in 0..L {

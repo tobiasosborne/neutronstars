@@ -324,7 +324,8 @@ impl ModeState {
         let c2 = c * c;
         let s2 = one - c2;
         let s = s2.abs().sqrt();
-        let a = f(self.a0) * s2;
+        // without a field the basis (X = k x z) does not depend on the size of a; keep it finite at c = 1
+        let a = if self.b0 == 0.0 { f(self.a0) } else { f(self.a0) * s2 };
         let b = f(self.b0) * c;
         let r = one + f(self.r1) * s2;
         let root = (a * a + r * b * b).sqrt();

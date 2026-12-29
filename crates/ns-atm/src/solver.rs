@@ -49,6 +49,8 @@ pub struct SolverConfig {
     pub max_newton: usize,
     pub conversion: Conversion,
     pub parallel: bool,
+    /// band in units of k T_eff with the full density; half of it outside
+    pub dense: (f64, f64),
     /// the same two numbers for the coarse problem (start and preconditioner)
     pub coarse_nu: (usize, f64),
     /// double-Gauss angles instead of the pencil-resolving map
@@ -68,6 +70,7 @@ impl Default for SolverConfig {
             max_newton: 30,
             conversion: Conversion::Partial,
             parallel: true,
+            dense: (0.1, 20.0),
             coarse_nu: (2, 2.0),
             double_gauss: false,
         }
@@ -110,7 +113,10 @@ pub struct Report {
 /// The panel edges form a lattice fixed by the field alone (the requested range is widened to whole
 /// panels), so models of different T_eff at one field share their frequencies, and with them the
 /// tabulated collision rates.
-pub fn frequency_grid(emin: f64, emax: f64, b: f64, order: usize, per_efold: f64) -> Vec<(f64, f64)> {
+///
+/// `dense` = (from, to) keV is the band that needs `per_efold` panels, because the vacuum resonance deposits
+/// heat there; outside it neighbouring panels are merged in pairs.
+pub fn frequency_grid(emin: f64, emax: f64, b: f64, order: usize, per_efold: f64, dense: (f64, f64)) -> Vec<(f64, f64)> {
     assert!(emin > 0.0 && emax > emin, "frequency_grid: [{emin}, {emax}] keV");
     const NEAR: [f64; 5] = [0.0, 0.0015, 0.012, 0.08, 0.4];
     let l = if b > 0.0 { (HBAR * E * b / (MP * C) / KEV).ln() } else { 0.0 };
@@ -137,6 +143,23 @@ pub fn frequency_grid(emin: f64, emax: f64, b: f64, order: usize, per_efold: f64
         }
     }
     panels.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // merge pairs of full-width panels; the pairing is counted from the line, so it is part of the lattice
+    let (da, db) = (dense.0.ln(), dense.1.ln());
+    let full = |p: &(f64, f64)| (p.1 - p.0 - d).abs() < 1e-9;
+    let index = |p: &(f64, f64)| if p.0 >= l { ((p.0 - l - edge(if b > 0.0 { 4 } else { 0 })) / d).round() as i64 } else { ((l - p.1 - edge(if b > 0.0 { 4 } else { 0 })) / d).round() as i64 };
+    let mut merged: Vec<(f64, f64)> = vec![];
+    for p in panels {
+        if let Some(q) = merged.last_mut() {
+            let outside = p.0 >= db || p.1 <= da;
+            let outside_q = q.0 >= db || q.1 <= da;
+            if full(&p) && full(q) && outside && outside_q && index(q).min(index(&p)).rem_euclid(2) == 0 && (index(q) - index(&p)).abs() == 1 {
+                q.1 = p.1;
+                continue;
+            }
+        }
+        merged.push(p);
+    }
+    let panels = merged;
     let mut out = vec![];
     for (p, q) in panels {
         let (x, w) = gauss_legendre(order, p, q);
@@ -454,7 +477,7 @@ impl<'a> Problem<'a> {
         // the deep layers are several times hotter than T_eff
         let tr = (1.0 + m_bot).powf(0.27).clamp(1.5, 14.0);
         // Compton scattering is treated as coherent; above 100 keV (0.2 m_e c^2) that has no meaning
-        let nus = frequency_grid(3e-3 * kt, (32.0 * kt * tr).min(100.0), medium.field(), cfg.nu_order, cfg.nu_panels);
+        let nus = frequency_grid(3e-3 * kt, (32.0 * kt * tr).min(100.0), medium.field(), cfg.nu_order, cfg.nu_panels, (cfg.dense.0 * kt, cfg.dense.1 * kt));
         Ok(Problem {
             medium,
             base,
@@ -743,7 +766,7 @@ impl Atmosphere {
         let mut s = self.lines.system(&col, nu, base, self.spec.theta_bn, o);
         Ok(each!(&mut s, s => {
             s.solve(1e-9);
-            s.emergent(&col, dirs, self.spec.theta_bn)
+            s.emergent(&col, dirs, self.spec.theta_bn, base)
         }))
     }
 }
