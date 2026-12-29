@@ -225,11 +225,12 @@ fn overlay(base: &mut toml::Value, over: &toml::Value) {
 /// `[[member]]` tables with `label`, `weight` and the shot keys that differ.
 /// With `members = "ns-surf"` in place of the tables, the members are the
 /// posterior sample of `ns-surf`: mass, radius, inclination, field, map and
-/// matter are theirs, everything else is the base shot's.
+/// matter are theirs, everything else is the base shot's. Members of weight 0
+/// (models the data reject) come along only with `rejected = true`.
 /// Weights must add up to one and labels must be unique.
 pub fn ensemble_members(text: &str, dir: &Path) -> Result<Vec<(String, f64, Shot)>, String> {
     let v: toml::Value = toml::from_str(text).map_err(|e| e.to_string())?;
-    if let Some(k) = v.as_table().unwrap().keys().find(|k| !["shot", "member", "members", "layers"].contains(&k.as_str())) {
+    if let Some(k) = v.as_table().unwrap().keys().find(|k| !["shot", "member", "members", "layers", "rejected"].contains(&k.as_str())) {
         return Err(format!("unknown key {k:?}"));
     }
     let base = dir.join(v.get("shot").and_then(|s| s.as_str()).ok_or("ensemble lacks shot = \"file\"")?);
@@ -237,7 +238,13 @@ pub fn ensemble_members(text: &str, dir: &Path) -> Result<Vec<(String, f64, Shot
     match (v.get("members"), v.get("member")) {
         (Some(m), None) if m.as_str() == Some("ns-surf") => {
             let base: Shot = base.try_into().map_err(|e| e.to_string())?;
-            return posterior(&base, &ns_surf::ensemble::ensemble(), v.get("layers").and_then(|l| l.as_str()).map(Path::new));
+            let mut stars = ns_surf::ensemble::ensemble();
+            let all = stars.len();
+            if !v.get("rejected").is_some_and(|r| r.as_bool() == Some(true)) {
+                stars.retain(|p| p.weight > 0.0);
+            }
+            eprintln!("ns-surf's ensemble: {} of {all} members; the others have weight 0 (rejected = true takes them too)", stars.len());
+            return posterior(&base, &stars, v.get("layers").and_then(|l| l.as_str()).map(Path::new));
         }
         (Some(m), _) => return Err(format!("members = {m}: only \"ns-surf\", and no [[member]] beside it")),
         _ => {}

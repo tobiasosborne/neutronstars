@@ -186,3 +186,17 @@ fn posterior_members_keep_their_parameters() {
     }
     assert!(shot::posterior(&shot(64, 36), &[], None).is_err());
 }
+
+#[test]
+fn the_ensemble_of_ns_surf_leaves_out_rejected_models_unless_asked() {
+    let dir = manifest::repo().join("shots");
+    let text = std::fs::read_to_string(dir.join("posterior.toml")).unwrap();
+    let table = ns_surf::ensemble::ensemble();
+    let weighted = table.iter().filter(|p| p.weight > 0.0).count();
+    for (extra, want) in [("", weighted), ("rejected = false\n", weighted), ("rejected = true\n", table.len())] {
+        let v = shot::ensemble_members(&(text.clone() + extra), &dir).unwrap();
+        let sum: f64 = v.iter().map(|m| m.1).sum();
+        println!("{extra:?}: {} members, expected {want}; weights add up to 1 {:+.1e}", v.len(), sum - 1.0);
+        assert!(v.len() == want && (sum - 1.0).abs() < 1e-12);
+    }
+}
