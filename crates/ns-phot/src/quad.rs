@@ -52,6 +52,11 @@ impl Default for Pair {
     }
 }
 
+/// Bisections for each interval, twice what a kink takes.
+const BUDGET: usize = 48;
+/// Bisections shared by the intervals that need more, for narrow lines.
+const POOL: usize = 20_000;
+
 /// Integral, error bound and the integral of the absolute value.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Integral {
@@ -80,16 +85,21 @@ impl Pair {
     }
 
     /// Integrate over consecutive panels `knots[i]..knots[i+1]`. Panels whose bound
-    /// exceeds `rtol` times their own absolute integral are bisected, up to 24 times.
+    /// exceeds `rtol` times their own absolute integral are bisected, up to 24 times and
+    /// with at most `BUDGET` bisections per interval and `POOL` more for the whole integral:
+    /// noise in `f` above `rtol` never converges. What stays unresolved is in the bound.
     /// The bound includes rounding: 8 eps times the absolute integral.
     pub fn integrate(&self, f: &dyn Fn(f64) -> f64, knots: &[f64], rtol: f64) -> Integral {
         let mut out = Integral::default();
         let mut stack = Vec::new();
+        let mut pool = POOL;
         for k in knots.windows(2) {
             stack.push((k[0], k[1], 0));
+            let mut budget = BUDGET;
             while let Some((a, b, depth)) = stack.pop() {
                 let (v, e, m) = self.panel(f, a, b);
-                if e > rtol * m && depth < 24 {
+                if e > rtol * m && depth < 24 && budget + pool > 0 {
+                    if budget > 0 { budget -= 1 } else { pool -= 1 }
                     let c = 0.5 * (a + b);
                     stack.push((a, c, depth + 1));
                     stack.push((c, b, depth + 1));
