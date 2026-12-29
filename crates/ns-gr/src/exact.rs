@@ -112,9 +112,8 @@ pub fn late_rg<T: Real>(e: &Ends<T>, sa: T, ca: T) -> T {
     }
     let cx = e.cos_out(sa, ca);
     // (1 - cos a)/v_R - (1 - cos x)/v_c, the second with 1 - cos x = sin^2 x/(1 + cos x)
-    // and sin x = beta sqrt(q(v_c)); 1 - cos a likewise unless a is large
-    let short = if ca.val() > 0.5 { sa.sq() / (one + ca) } else { one - ca };
-    let geometric = short / e.vr - beta.sq() * e.vc * (one - e.vc) / (one + cx);
+    // and sin x = beta sqrt(q(v_c))
+    let geometric = (one - ca) / e.vr - beta.sq() * e.vc * (one - e.vc) / (one + cx);
     let r = (one - e.vr) / (one - e.vc);
     let log = ((one + cx) / (one + ca) * r * r.sqrt()).ln();
     let q = Cubic::null(one / beta.sq());
@@ -175,31 +174,29 @@ pub fn emission_angle_dd(e: &Ends<Dd>, target: Dd) -> Dd {
         "swept angle {} exceeds the grazing value {} for 1/v = {}, {}",
         target.hi, top.hi, 1.0 / e.vr.hi, 1.0 / e.vc.hi
     );
-    // bracketed Newton in f64, then two steps in double-double
+    // Newton from the chord through the grazing ray, in f64 and then in
+    // double-double. The grazing ray itself is the largest angle.
     let ef = e.map(|x| x.hi);
-    let (mut lo, mut hi) = (0.0, half_pi.hi);
     let mut a = half_pi.hi * (target.hi / top.hi).min(1.0);
     for _ in 0..60 {
         let (p, d) = psi_and_slope(&ef, a);
-        if p > target.hi { hi = a } else { lo = a }
-        let mut n = a - (p - target.hi) / d;
-        if !(n > lo && n < hi) {
-            n = 0.5 * (lo + hi);
-        }
-        let step = (n - a).abs();
-        a = n;
-        if step < 1e-13 * a {
+        let last = a;
+        a = (a - (p - target.hi) / d).min(half_pi.hi);
+        if (a - last).abs() < 1e-13 * a {
             break;
         }
     }
-    let mut x = Dd::new(a);
+    let (mut x, mut step) = (Dd::new(a), 0.0);
     for _ in 0..3 {
         let (p, d) = psi_and_slope(e, x);
+        let last = x;
         x = x - (p - target) / d;
         if (x - half_pi).hi > 0.0 {
             x = half_pi;
         }
+        step = (x - last).hi.abs();
     }
+    assert!(step <= 1e-24 * x.hi, "emission angle for {} did not converge: {} +- {step}", target.hi, x.hi);
     x
 }
 

@@ -122,6 +122,12 @@ fn guards_of_star_and_orbit() {
     c.yes("periastron itself", || o.at_radius(3.0 * r, true));
     c.no("proper time", "NaN", || o.at_proper_time(nan));
     c.no("proper time", "inf", || o.at_proper_time(inf));
+    c.no("too far", "more than 1e15 periastron", || o.at_radius(3.01e15 * r, true));
+    c.yes("too far", || o.at_radius(2.99e15 * r, true));
+    c.no("too far", "more than 1e15 periastron", || o.at_proper_time(1e20));
+    // the first guess is 300 times farther than the camera, and beyond the limit
+    let slow = Orbit::new(&s, 3e-4, 5e7, X, Z);
+    c.yes("slow and far", || slow.at_proper_time(1e15));
     c.no("static camera", "not outside", || CameraEvent::static_at(&s, r, X));
     c.no("static camera", "inf", || CameraEvent::static_at(&s, inf, X));
     c.no("static camera", "camera position", || CameraEvent::static_at(&s, 2.0 * r, [0.0; 3]));

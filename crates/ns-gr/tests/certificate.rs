@@ -5,24 +5,66 @@ use ns_gr::frame::*;
 mod common;
 use common::*;
 
-/// Upper limits: shift of the sight line on the star (star radii, at least 0.01 rad) and on the
-/// sky (rad), direction, angles, cos_em, g (relative), delay (of the light time), pol.
-/// These are sizes to notice a regression by, a little above what the printed table shows.
-/// The largest come from the camera at 0.4 c (all shifts), from the pulsar with f32
-/// (long f32 products in g) and from the camera 1.2 cm above the surface (cos_em).
-const F64: [f64; 8] = [5e-13, 1.2e-12, 1e-12, 2e-13, 1.5e-13, 8e-13, 1e-13, 1e-14];
-const F32: [f64; 8] = [4e-6, 1.2e-5, 1.2e-5, 2e-5, 1e-6, 7e-6, 1e-5, 1e-6];
+/// The certificates of the scenes, `[f64, f32]` for each: shift of the sight line on the
+/// star (star radii, at least 0.01 rad) and on the sky (rad), direction, angles, cos_em,
+/// g (relative), delay (of the light time), pol. Printed by this test on 2026-12-29. They
+/// are pinned to 3% because nothing else would notice a bound that has become too small
+/// but still lies above every error that was measured, or one that has lost a digit.
+/// Equidistant scenes have no f32 rows: f64 plus one rounding.
+#[rustfmt::skip]
+const PINNED: [[[f64; 8]; 2]; 8] = [
+    // hero 100 km
+    [
+        [2.76e-14, 2.51e-14, 7.34e-14, 1.04e-13, 1.57e-15, 7.42e-15, 3.72e-15, 4.13e-15],
+        [1.33e-6, 4.80e-6, 5.74e-6, 9.30e-6, 7.99e-7, 1.78e-6, 2.81e-7, 6.83e-7],
+    ],
+    // inertial
+    [
+        [2.49e-14, 2.82e-14, 7.71e-14, 1.03e-13, 1.57e-15, 8.63e-15, 3.71e-15, 4.13e-15],
+        [1.58e-6, 5.23e-6, 6.21e-6, 9.70e-6, 8.40e-7, 1.95e-6, 2.97e-7, 6.83e-7],
+    ],
+    // far 1e4 km
+    [
+        [2.21e-13, 1.64e-14, 6.26e-14, 1.03e-13, 1.57e-15, 2.28e-15, 2.59e-16, 4.13e-15],
+        [1.13e-7, 3.37e-6, 6.93e-6, 1.04e-5, 7.96e-7, 8.04e-7, 8.16e-8, 6.83e-7],
+    ],
+    // close, 0.4 c
+    [
+        [3.93e-13, 9.30e-13, 7.25e-13, 1.00e-13, 1.57e-15, 6.30e-13, 1.34e-14, 4.13e-15],
+        [3.93e-13, 9.30e-13, 5.96e-8, 1.87e-7, 5.96e-8, 5.96e-8, 7.62e-8, 5.96e-8],
+    ],
+    // millisecond pulsar
+    [
+        [1.92e-14, 5.65e-14, 9.06e-14, 1.07e-13, 4.46e-15, 2.84e-14, 1.11e-14, 4.13e-15],
+        [3.02e-6, 9.96e-6, 9.69e-6, 9.29e-6, 9.25e-7, 5.28e-6, 6.16e-7, 6.83e-7],
+    ],
+    // millisecond pulsar, 1e5 km
+    [
+        [2.15e-13, 1.60e-14, 6.30e-14, 1.12e-13, 4.97e-15, 5.54e-15, 2.26e-16, 4.13e-15],
+        [9.81e-9, 3.26e-6, 9.45e-6, 1.11e-5, 9.46e-7, 9.88e-7, 7.03e-8, 6.83e-7],
+    ],
+    // R = 1.6 r_g
+    [
+        [2.98e-14, 2.66e-14, 2.89e-13, 1.44e-13, 1.55e-15, 8.61e-15, 5.02e-15, 4.13e-15],
+        [1.45e-6, 5.05e-6, 7.05e-6, 1.41e-5, 7.50e-7, 2.01e-6, 3.53e-7, 6.83e-7],
+    ],
+    // 1.2 cm above the surface
+    [
+        [3.20e-14, 1.14e-13, 4.24e-13, 9.17e-14, 1.35e-13, 1.44e-15, 2.48e-14, 4.13e-15],
+        [3.20e-14, 1.14e-13, 5.96e-8, 1.87e-7, 5.96e-8, 5.96e-8, 1.44e-10, 5.96e-8],
+    ],
+];
 
 #[test]
-fn certificates_are_small_for_all_scenes() {
+fn certificates_of_the_scenes() {
     println!("{:30}   shift star (radii), sky, direction, angles (rad), cos_em, g, delay (r/c), pol", "");
-    for (name, star, cam) in scenes() {
+    for ((name, star, cam), want) in scenes().into_iter().zip(PINNED) {
         let f = Frame::new(&star, &cam);
-        for (tier, c, limit) in [("f64", f.certificate(), F64), ("f32", f.certificate32(), F32)] {
+        for (tier, c, want) in [("f64", f.certificate(), want[0]), ("f32", f.certificate32(), want[1])] {
             let unit = cam.event().r / ns_gr::exact::C_CGS;
             let x = [c.shift_star / f.limb().radius.max(1e-2), c.shift_sky, c.direction, c.angles, c.cos_em, c.g_rel, c.delay / unit, c.pol];
-            println!("{tier} {name:26} {}", x.map(|v| format!("{v:.1e}")).join(" "));
-            assert!(x.iter().zip(limit).all(|(x, l)| *x > 0.0 && *x <= l), "limits {limit:?}");
+            println!("{tier} {name:26} [{}],", x.map(|v| format!("{v:.2e}")).join(", "));
+            assert!(x.iter().zip(want).all(|(x, w)| (x / w - 1.0).abs() < 0.03), "pinned: {}", want.map(|v| format!("{v:.2e}")).join(", "));
         }
     }
 }
