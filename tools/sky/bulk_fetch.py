@@ -9,7 +9,7 @@ already in the manifest are skipped, so the script can be stopped (touch
 big/sky/STOP) and restarted at any time.  At most `connections` at a time.
 
 usage: python3 -I tools/sky/bulk_fetch.py [connections=2] [max_files]
-Twice as many niced parsers as connections: parsing takes longer than the download.
+Three niced parsers: parsing takes longer than the download.
 """
 import concurrent.futures as cf, hashlib, json, pathlib, subprocess, sys, threading, time
 
@@ -65,7 +65,7 @@ def main():
     todo = [f for f in files if f[0] not in done]
     if len(sys.argv) > 2: todo = todo[:int(sys.argv[2])]
     t0, rows, bad = time.time(), 0, 0
-    with cf.ThreadPoolExecutor(workers) as net, cf.ThreadPoolExecutor(2 * workers) as cpu:
+    with cf.ThreadPoolExecutor(workers) as net, cf.ThreadPoolExecutor(3) as cpu:
         futs = [cpu.submit(ingest, n, m, binary, net.submit(fetch, n, m)) for n, m in todo]
         for i, fu in enumerate(cf.as_completed(futs), 1):
             try: rec = fu.result()
