@@ -27,7 +27,7 @@ fn main() {
     let (mut run, mut run32) = (Run::new(), Run32::new());
     let mut hits = 0;
     for k in 0..n {
-        let (i, j) = ((k % 60 * 64) as u32, (k / 60 * 7 % 2160) as u32);
+        let (i, j) = ((k % (3840 / RUN) * RUN) as u32, (k / (3840 / RUN) * 7 % 2160) as u32);
         hits += if single {
             fr.trace_run32(i, j, RUN, &mut run32);
             black_box(&run32).hits

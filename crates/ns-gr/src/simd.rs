@@ -1,6 +1,7 @@
 //! Short vectors. One kernel source, four instantiations: `f64x4` and `f32x8`,
 //! each with AVX2+FMA and as a portable array that uses the same operation
 //! order (with `mul_add`), so both give identical bits.
+use crate::maps::LogMap;
 use std::fmt::Debug;
 
 /// Storage format of a kernel.
@@ -169,6 +170,17 @@ pub trait Vector: Copy {
     fn bits(self) -> u32;
     /// `bits(lane) >> shift` when it is the same in every lane of both vectors.
     fn equal_keys(self, o: Self, shift: u32) -> Option<i64>;
+    /// Smallest and largest lane (no NaN).
+    fn range(self) -> (Self::S, Self::S);
+    /// Evaluate a map. A vector made of several splits here, so that lanes in
+    /// different pieces cost only the hardware vector they are in.
+    #[inline(always)]
+    fn eval_map<const F: usize, const N: usize>(self, map: &LogMap<Self::S, F, N>) -> [Self; F] {
+        match map.eval_common(self) {
+            Some(y) => y,
+            None => map.eval_mixed(self),
+        }
+    }
     /// The same for one vector.
     #[inline(always)]
     fn common_key(self, shift: u32) -> Option<i64> {
@@ -290,6 +302,25 @@ impl<V: Vector> Vector for Twin<V> {
         (o.0.equal_keys(o.1, shift)? == a).then_some(a)
     }
     #[inline(always)]
+    fn range(self) -> (V::S, V::S) {
+        let (a, b) = (self.0.range(), self.1.range());
+        (if b.0 < a.0 { b.0 } else { a.0 }, if b.1 > a.1 { b.1 } else { a.1 })
+    }
+    #[inline(always)]
+    fn eval_map<const F: usize, const N: usize>(self, map: &LogMap<V::S, F, N>) -> [Self; F] {
+        if let Some(y) = map.eval_common(self) {
+            return y;
+        }
+        let (a, b) = (self.0.eval_map(map), self.1.eval_map(map));
+        let mut y = [self; F];
+        let mut f = 0;
+        while f < F {
+            y[f] = Twin(a[f], b[f]);
+            f += 1;
+        }
+        y
+    }
+    #[inline(always)]
     fn common_key(self, shift: u32) -> Option<i64> {
         self.0.equal_keys(self.1, shift)
     }
@@ -377,6 +408,10 @@ impl<S: Scalar, const N: usize> Vector for Portable<S, N> {
     fn bits(self) -> u32 {
         (0..N).map(|i| (self.0[i].negative() as u32) << i).sum()
     }
+    #[inline(always)]
+    fn range(self) -> (S, S) {
+        self.0.iter().fold((self.0[0], self.0[0]), |r, &x| (if x < r.0 { x } else { r.0 }, if x > r.1 { x } else { r.1 }))
+    }
     fn equal_keys(self, o: Self, shift: u32) -> Option<i64> {
         let k = self.0[0].key(shift);
         self.0.iter().chain(&o.0).all(|x| x.key(shift) == k).then_some(k)
@@ -393,7 +428,7 @@ pub mod avx {
         ($name:ident, $s:ty, $v:ty, $n:expr, $round:ident, $set1:ident, $ramp:expr, $loadu:ident, $storeu:ident, $add:ident, $sub:ident,
          $mul:ident, $div:ident, $fma:ident, $fnma:ident, $fms:ident, $sqrt:ident, $min:ident, $max:ident, $cmp:ident,
          $and:ident, $andnot:ident, $xor:ident, $blend:ident, $movemask:ident, $last:expr, $cast:ident, $castback:ident,
-         $srl:ident, $first:expr, $eq:ident, $low:expr) => {
+         $srl:ident, $first:expr, $eq:ident, $low:expr, $range:expr) => {
             /// Only constructed inside functions compiled with `avx2,fma` and entered
             /// after a runtime check (`frame.rs`), which is what makes the intrinsics sound.
             #[derive(Copy, Clone)]
@@ -501,6 +536,10 @@ pub mod avx {
                     unsafe { $movemask(self.0) as u32 }
                 }
                 #[inline(always)]
+                fn range(self) -> ($s, $s) {
+                    unsafe { $range(self.0) }
+                }
+                #[inline(always)]
                 fn equal_keys(self, o: Self, shift: u32) -> Option<i64> {
                     unsafe {
                         let n = _mm_cvtsi32_si128(shift as i32);
@@ -523,15 +562,34 @@ pub mod avx {
         _mm256_add_pd, _mm256_sub_pd, _mm256_mul_pd, _mm256_div_pd, _mm256_fmadd_pd, _mm256_fnmadd_pd, _mm256_fmsub_pd,
         _mm256_sqrt_pd, _mm256_min_pd, _mm256_max_pd, _mm256_cmp_pd, _mm256_and_pd, _mm256_andnot_pd, _mm256_xor_pd,
         _mm256_blendv_pd, _mm256_movemask_pd, _mm256_permute4x64_pd::<0xff>, _mm256_castpd_si256, _mm256_castsi256_pd,
-        _mm256_srl_epi64, _mm256_permute4x64_epi64::<0>, _mm256_cmpeq_epi64, _mm_cvtsi128_si64
+        _mm256_srl_epi64, _mm256_permute4x64_epi64::<0>, _mm256_cmpeq_epi64, _mm_cvtsi128_si64, range_pd
     );
     avx_vector!(
         F32x8, f32, __m256, 8, _mm256_round_ps, _mm256_set1_ps, _mm256_setr_ps(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0), _mm256_loadu_ps,
         _mm256_storeu_ps, _mm256_add_ps, _mm256_sub_ps, _mm256_mul_ps, _mm256_div_ps, _mm256_fmadd_ps, _mm256_fnmadd_ps,
         _mm256_fmsub_ps, _mm256_sqrt_ps, _mm256_min_ps, _mm256_max_ps, _mm256_cmp_ps, _mm256_and_ps, _mm256_andnot_ps,
         _mm256_xor_ps, _mm256_blendv_ps, _mm256_movemask_ps, last_ps, _mm256_castps_si256, _mm256_castsi256_ps,
-        _mm256_srl_epi32, first_epi32, _mm256_cmpeq_epi32, _mm_cvtsi128_si32
+        _mm256_srl_epi32, first_epi32, _mm256_cmpeq_epi32, _mm_cvtsi128_si32, range_ps
     );
+    #[inline(always)]
+    unsafe fn range_pd(x: __m256d) -> (f64, f64) {
+        unsafe {
+            let (a, b) = (_mm256_castpd256_pd128(x), _mm256_extractf128_pd::<1>(x));
+            let (lo, hi) = (_mm_min_pd(a, b), _mm_max_pd(a, b));
+            let (lo, hi) = (_mm_min_sd(lo, _mm_unpackhi_pd(lo, lo)), _mm_max_sd(hi, _mm_unpackhi_pd(hi, hi)));
+            (_mm_cvtsd_f64(lo), _mm_cvtsd_f64(hi))
+        }
+    }
+    #[inline(always)]
+    unsafe fn range_ps(x: __m256) -> (f32, f32) {
+        unsafe {
+            let (a, b) = (_mm256_castps256_ps128(x), _mm256_extractf128_ps::<1>(x));
+            let (lo, hi) = (_mm_min_ps(a, b), _mm_max_ps(a, b));
+            let (lo, hi) = (_mm_min_ps(lo, _mm_movehl_ps(lo, lo)), _mm_max_ps(hi, _mm_movehl_ps(hi, hi)));
+            let (lo, hi) = (_mm_min_ss(lo, _mm_movehdup_ps(lo)), _mm_max_ss(hi, _mm_movehdup_ps(hi)));
+            (_mm_cvtss_f32(lo), _mm_cvtss_f32(hi))
+        }
+    }
     #[inline(always)]
     unsafe fn last_ps(x: __m256) -> __m256 {
         unsafe { _mm256_permutevar8x32_ps(x, _mm256_set1_epi32(7)) }

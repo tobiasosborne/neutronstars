@@ -15,7 +15,7 @@ static FITTER64: LazyLock<Fitter<N64>> = LazyLock::new(Fitter::new);
 static FITTER32: LazyLock<Fitter<N32>> = LazyLock::new(Fitter::new);
 
 type Lanes64 = Portable<f64, 8>;
-type Lanes32 = Portable<f32, 16>;
+type Lanes32 = Portable<f32, 32>;
 
 pub struct Frame {
     pub(crate) cam: Camera,
@@ -115,6 +115,7 @@ impl Frame {
         let span = (star.omega * unit_t).abs() * (exact::light_time_rg(&ends, 1.0, 0.0) - t0);
         assert!(span < 0.8, "the star turns by {span} rad during the light-time spread of its disc");
         let lk = ev.r / star.radius * kappa;
+        let er = ((1.0 - vc) / (1.0 - vr)).sqrt();
         let c = Consts {
             form: [form(r_hat, -1.0), form(e1, 1.0 / kappa), form(e2, 1.0 / kappa), m[3]],
             // cos^2 alpha = 1 - sin^2 xi/kappa^2 = (cos^2 xi - delta^2)/kappa^2:
@@ -130,7 +131,9 @@ impl Frame {
             lk,
             lk_st: lk * st,
             lk_ct: lk * ct,
-            er: ((1.0 - vc) / (1.0 - vr)).sqrt(),
+            er,
+            er_s: er * s,
+            er_s_st: er * s * st,
             s,
             s_lk_st: s * lk * st,
             sq: s * s,
@@ -178,8 +181,7 @@ impl Frame {
             vectors: true,
             equidistant,
             near: kappa2 > 0.5,
-            // |n|^2 changes by at most d + d^2 relatively, d = half a run
-            narrow: half_run * (1.0 + half_run) <= ROW32_MAX,
+            narrow: half_run <= ROW32_MAX,
         }
     }
 
@@ -354,7 +356,7 @@ mod x86 {
     use super::*;
     use crate::simd::{Twin, avx};
     type F64x4 = Twin<avx::F64x4>;
-    type F32x8 = Twin<avx::F32x8>;
+    type F32x8 = Twin<Twin<avx::F32x8>>;
 
     #[target_feature(enable = "avx2,fma")]
     pub unsafe fn row<const VECTORS: bool>(m: &Maps<f64, N64>, src: &Row, len: usize, out: &mut Run) {

@@ -13,11 +13,15 @@ use crate::simd::{Scalar, Vector, Wide};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 use std::sync::LazyLock;
 
-pub const RUN: usize = 64;
+pub const RUN: usize = 128;
 
-/// `atan(sqrt z)/sqrt z` on `[0, tan^2(pi/8)]`, degree 11, highest first.
-static ATAN: LazyLock<[f64; ATAN_N]> = LazyLock::new(atan_coefficients);
-const ATAN_N: usize = 12;
+/// `atan(sqrt z)/sqrt z` on `[0, tan^2(pi/8)]`, highest power first: twelve
+/// coefficients for `f64` and seven for `f32`.
+pub(crate) struct Atan {
+    double: [f64; 12],
+    single: [f64; 7],
+}
+static ATAN: LazyLock<Atan> = LazyLock::new(|| Atan { double: atan_coefficients(), single: atan_coefficients() });
 
 /// Results of one run of pixels, structure of arrays. See API.md. Hand the same
 /// `RunOf` back for the next run unmodified: the kernel remembers which arrays
@@ -100,6 +104,9 @@ pub(crate) struct Consts<T> {
     pub s: T,
     /// `s lk sin Theta`, `s^2`, `s^2/2`
     pub s_lk_st: T,
+    /// `E_R/E s`, and that times `sin Theta`
+    pub er_s: T,
+    pub er_s_st: T,
     pub sq: T,
     pub half_sq: T,
     /// phase per unit of map delay (omega r_g / c)
@@ -121,8 +128,6 @@ pub(crate) struct Consts<T> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Literals<T> {
     pub one: T,
-    /// `sqrt(1 + t) = 1 + t (bin[0] + t (bin[1] + ...))`
-    pub bin: [T; 6],
     /// `atan t = t + t^3 (atan[0] + t^2 (atan[1] + ...))`
     pub atan: [T; 4],
     pub anchor_tan: T,
@@ -131,7 +136,6 @@ pub(crate) struct Literals<T> {
 }
 pub(crate) const LITERALS: Literals<f64> = Literals {
     one: 1.0,
-    bin: [0.5, -0.125, 1.0 / 16.0, -5.0 / 128.0, 7.0 / 256.0, -21.0 / 1024.0],
     atan: [-1.0 / 3.0, 0.2, -1.0 / 7.0, 1.0 / 9.0],
     anchor_tan: ANCHOR_TAN,
     tau: TAU,
@@ -163,6 +167,8 @@ impl Consts<f64> {
             er: f(self.er),
             s: f(self.s),
             s_lk_st: f(self.s_lk_st),
+            er_s: f(self.er_s),
+            er_s_st: f(self.er_s_st),
             sq: f(self.sq),
             half_sq: f(self.half_sq),
             phase: f(self.phase),
@@ -177,9 +183,8 @@ impl Consts<f64> {
             invf: f(self.invf),
             lit: Literals {
                 one: f(l.one),
-                bin: l.bin.map(f),
                 atan: l.atan.map(f),
-                anchor_tan: f(l.anchor_tan),
+                anchor_tan: f(if S::FRACTION == 52 { l.anchor_tan } else { ANCHOR_TAN32 }),
                 tau: f(l.tau),
                 inv_tau: f(l.inv_tau),
             },
@@ -221,17 +226,15 @@ pub(crate) struct Mode {
 /// One vector of sight directions and what the kernel needs of them.
 #[derive(Clone, Copy)]
 pub(crate) struct Sight<V> {
-    /// `n_right` and `|n|`
-    pub x: V,
+    /// `|n|`
     pub l: V,
     /// `K_in, q_1, q_2, E`
     pub k: [V; 4],
-    /// `n_up^2 + n_fwd^2`
-    pub h2: V,
-    /// coefficients on `(q_2, -q_1)` of `n_up l_u + n_fwd l_f` and `n_fwd l_u - n_up l_f`,
-    /// `l` the camera components of the orbit-plane normal
-    pub along: [V; 2],
-    pub across: [V; 2],
+    /// Coefficients on `(q_2, -q_1)` of the camera components of the
+    /// orbit-plane normal `l`: `(n_up^2 + n_fwd^2) l_r - n_right (n_up l_u +
+    /// n_fwd l_f)` and `n_fwd l_u - n_up l_f`.
+    pub az: [V; 2],
+    pub bz: [V; 2],
 }
 
 pub(crate) trait Source<V: Vector> {
@@ -239,16 +242,27 @@ pub(crate) trait Source<V: Vector> {
     fn sight(&self, i: usize, pos: V, c: &Wides<V>) -> Sight<V>;
 }
 
-/// What a row of pinhole pixels has in common.
+/// What a row of pinhole pixels has in common: the constant parts of `K` and
+/// of the polarisation coefficients (see [`Sight`]).
+struct RowParts {
+    k: [f64; 4],
+    h2: f64,
+    /// `az = legs + n_right slope`
+    legs: [f64; 2],
+    slope: [f64; 2],
+    bz: [f64; 2],
+}
 #[inline(always)]
-fn row_constants(c: &Consts<f64>, y: f64) -> ([f64; 4], f64, [f64; 2], [f64; 2]) {
+fn row_parts(c: &Consts<f64>, y: f64) -> RowParts {
     let (m, g) = (&c.form, &c.legs);
-    (
-        [m[0][1] * y + m[0][2], m[1][1] * y + m[1][2], m[2][1] * y + m[2][2], m[3][1] * y + m[3][2]],
-        y * y + 1.0,
-        [g[1][0] * y + g[2][0], g[1][1] * y + g[2][1]],
-        [g[1][0] - g[2][0] * y, g[1][1] - g[2][1] * y],
-    )
+    let h2 = y * y + 1.0;
+    RowParts {
+        k: [m[0][1] * y + m[0][2], m[1][1] * y + m[1][2], m[2][1] * y + m[2][2], m[3][1] * y + m[3][2]],
+        h2,
+        legs: [h2 * g[0][0], h2 * g[0][1]],
+        slope: [-(g[1][0] * y + g[2][0]), -(g[1][1] * y + g[2][1])],
+        bz: [g[1][0] - g[2][0] * y, g[1][1] - g[2][1] * y],
+    }
 }
 /// `q_1` is moved off zero by an amount far below its rounding: a ray through
 /// the exact centre then has a plane, the one the reference uses.
@@ -259,17 +273,13 @@ const NUDGE32: f64 = 1e-8;
 /// A row of pinhole pixels in `f64`.
 pub(crate) struct Row {
     x0: f64,
-    c: [f64; 4],
-    h2: f64,
-    along: [f64; 2],
-    across: [f64; 2],
+    p: RowParts,
 }
 impl Row {
     /// `x0`, `y`: image position of the first pixel in focal lengths.
     #[inline(always)]
     pub fn new(c: &Consts<f64>, x0: f64, y: f64) -> Row {
-        let (c, h2, along, across) = row_constants(c, y);
-        Row { x0, c, h2, along, across }
+        Row { x0, p: row_parts(c, y) }
     }
 }
 impl<V: Vector<S = f64>> Source<V> for Row {
@@ -277,16 +287,17 @@ impl<V: Vector<S = f64>> Source<V> for Row {
     fn sight(&self, _: usize, pos: V, c: &Wides<V>) -> Sight<V> {
         let (s, w) = (V::splat, V::wide);
         let x = pos.fma(w(&c.invf), s(self.x0));
-        let l = x.fma(x, s(self.h2)).sqrt();
-        let (m, r) = (&c.form, &self.c);
+        let RowParts { k: r, h2, legs, slope, bz } = &self.p;
+        let l = x.fma(x, s(*h2)).sqrt();
+        let m = &c.form;
         let k = [
             x.fma(w(&m[0][0]), l.fma(w(&m[0][3]), s(r[0]))),
             x.fma(w(&m[1][0]), l.fma(w(&m[1][3]), s(r[1]))).add(V::lit(NUDGE)),
             x.fma(w(&m[2][0]), l.fma(w(&m[2][3]), s(r[2]))),
             x.fma(w(&m[3][0]), l.fma(w(&m[3][3]), s(r[3]))),
         ];
-        let (a, b) = (self.along, self.across);
-        Sight { x, l, k, h2: s(self.h2), along: [s(a[0]), s(a[1])], across: [s(b[0]), s(b[1])] }
+        let az = [x.fma(s(slope[0]), s(legs[0])), x.fma(s(slope[1]), s(legs[1]))];
+        Sight { l, k, az, bz: [s(bz[0]), s(bz[1])] }
     }
 }
 
@@ -295,46 +306,66 @@ impl<V: Vector<S = f64>> Source<V> for Row {
 /// position on the star's disc keeps the relative precision of `f32` however
 /// small the star is on the sky.
 pub(crate) struct Row32 {
-    /// position, `|n|`, `2 x`, `1/|n|^2` in the middle of the run
+    /// `n_right` and `|n|` in the middle of the run
     x: f32,
     l: f32,
-    x2: f32,
-    il2: f32,
     /// half a run in focal lengths
     half: f32,
+    /// `|n| - l` in powers of the distance from the middle
+    dl: [f32; 6],
     k: [f32; 4],
-    h2: f32,
-    along: [f32; 2],
-    across: [f32; 2],
+    legs: [f32; 2],
+    slope: [f32; 2],
+    bz: [f32; 2],
 }
-/// Largest relative change of `|n|^2` between the middle and the end of a run
-/// that the series of [`Row32`] takes: the first omitted term is below 1e-9.
-pub(crate) const ROW32_MAX: f64 = 0.1;
+/// Largest half length of a run in focal lengths that [`Row32`] takes: the
+/// first omitted term of `|n|` is below `2/13 0.092^7 = 9e-9`.
+pub(crate) const ROW32_MAX: f64 = 0.092;
 impl Row32 {
     #[inline(always)]
     pub fn new(c: &Consts<f64>, x0: f64, y: f64) -> Row32 {
-        let (r, h2, along, across) = row_constants(c, y);
+        let RowParts { k: r, h2, legs, slope, bz } = row_parts(c, y);
         // the lanes subtract the rounded product, so the middle is where that puts it
         let half = ((RUN / 2) as f64 * c.invf) as f32;
         let x = x0 + half as f64;
-        let l2 = x * x + h2;
-        let l = l2.sqrt();
+        let l = (x * x + h2).sqrt();
+        // sqrt(1 + 2 u s + s^2) = 1 + sum (-1)^n (P_{n-2}(u) - P_n(u))/(2n - 1) s^n
+        let i = 1.0 / l;
+        let u = x * i;
+        let (u2, w) = (u * u, h2 * i * i);
+        let mut dl = [
+            u,
+            0.5 * w,
+            -0.5 * u * w,
+            0.125 * w * (5.0 * u2 - 1.0),
+            -0.125 * u * w * (7.0 * u2 - 3.0),
+            0.0625 * w * ((21.0 * u2 - 14.0) * u2 + 1.0),
+        ];
+        let mut q = i;
+        let mut n = 1;
+        while n < 6 {
+            dl[n] *= q;
+            q *= i;
+            n += 1;
+        }
         let m = &c.form;
         let mut k = [0.0f32; 4];
-        for j in 0..4 {
+        let mut j = 0;
+        while j < 4 {
             k[j] = (m[j][0] * x + r[j] + m[j][3] * l) as f32;
+            j += 1;
         }
         k[1] += NUDGE32 as f32;
+        let f = |a: [f64; 2]| [a[0] as f32, a[1] as f32];
         Row32 {
             x: x as f32,
             l: l as f32,
-            x2: (2.0 * x) as f32,
             half,
-            il2: (1.0 / l2) as f32,
+            dl: [dl[0] as f32, dl[1] as f32, dl[2] as f32, dl[3] as f32, dl[4] as f32, dl[5] as f32],
             k,
-            h2: h2 as f32,
-            along: [along[0] as f32, along[1] as f32],
-            across: [across[0] as f32, across[1] as f32],
+            legs: f(legs),
+            slope: f(slope),
+            bz: f(bz),
         }
     }
 }
@@ -343,11 +374,9 @@ impl<V: Vector<S = f32>> Source<V> for Row32 {
     fn sight(&self, _: usize, pos: V, c: &Wides<V>) -> Sight<V> {
         let (s, w) = (V::splat, V::wide);
         let d = pos.fms(w(&c.invf), s(self.half));
-        // |n| = l sqrt(1 + t), binomial series to t^6
-        let t = d.mul(d.add(s(self.x2))).mul(s(self.il2));
-        let b = &c.lit.bin;
-        let p = t.fma(w(&b[5]), w(&b[4])).fma(t, w(&b[3])).fma(t, w(&b[2])).fma(t, w(&b[1])).fma(t, w(&b[0]));
-        let dl = p.mul(t).mul(s(self.l));
+        let q = &self.dl;
+        let p = d.fma(s(q[5]), s(q[4])).fma(d, s(q[3])).fma(d, s(q[2])).fma(d, s(q[1])).fma(d, s(q[0]));
+        let dl = p.mul(d);
         let (m, k) = (&c.form, &self.k);
         let k = [
             d.fma(w(&m[0][0]), dl.fma(w(&m[0][3]), s(k[0]))),
@@ -355,15 +384,9 @@ impl<V: Vector<S = f32>> Source<V> for Row32 {
             d.fma(w(&m[2][0]), dl.fma(w(&m[2][3]), s(k[2]))),
             d.fma(w(&m[3][0]), dl.fma(w(&m[3][3]), s(k[3]))),
         ];
-        let (a, b) = (self.along, self.across);
-        Sight {
-            x: d.add(s(self.x)),
-            l: dl.add(s(self.l)),
-            k,
-            h2: s(self.h2),
-            along: [s(a[0]), s(a[1])],
-            across: [s(b[0]), s(b[1])],
-        }
+        let (x, g, r) = (d.add(s(self.x)), &self.slope, &self.legs);
+        let az = [x.fma(s(g[0]), s(r[0])), x.fma(s(g[1]), s(r[1]))];
+        Sight { l: dl.add(s(self.l)), k, az, bz: [s(self.bz[0]), s(self.bz[1])] }
     }
 }
 
@@ -382,13 +405,13 @@ impl<V: Vector<S = f64>> Source<V> for Sights {
             x.fma(w(&m[3][0]), y.fma(w(&m[3][1]), f.fma(w(&m[3][2]), w(&m[3][3])))),
         ];
         let g = &c.legs;
+        let h2 = y.fma(y, f.mul(f));
+        let along = [y.fma(w(&g[1][0]), f.mul(w(&g[2][0]))), y.fma(w(&g[1][1]), f.mul(w(&g[2][1])))];
         Sight {
-            x,
             l: V::lit(1.0),
             k,
-            h2: y.fma(y, f.mul(f)),
-            along: [y.fma(w(&g[1][0]), f.mul(w(&g[2][0]))), y.fma(w(&g[1][1]), f.mul(w(&g[2][1])))],
-            across: [y.fnma(w(&g[2][0]), f.mul(w(&g[1][0]))), y.fnma(w(&g[2][1]), f.mul(w(&g[1][1])))],
+            az: [h2.fms(w(&g[0][0]), x.mul(along[0])), h2.fms(w(&g[0][1]), x.mul(along[1]))],
+            bz: [y.fnma(w(&g[2][0]), f.mul(w(&g[1][0]))), y.fnma(w(&g[2][1]), f.mul(w(&g[1][1])))],
         }
     }
 }
@@ -426,8 +449,8 @@ pub(crate) struct Star4<V> {
     pub y: V,
     pub z: V,
     pub rho: V,
-    /// `phase x delay`
-    pub turn: V,
+    /// delay after the radial ray, `r_g/c`
+    pub late: V,
     /// co-rotating direction, primed axes (when wanted)
     pub k: [V; 3],
 }
@@ -454,14 +477,14 @@ pub(crate) fn classify<V: Vector>(p: &Sight<V>, c: &Wides<V>, near: bool) -> (V,
     (num, kk)
 }
 
-/// `cos alpha`, `1/E`, `1/G`; `E_em = gamma_s G`.
+/// `E cos alpha`, `1/E`, `1/G`; `E_em = gamma_s G`.
 #[inline(always)]
 pub(crate) fn emission<V: Vector>(p: &Sight<V>, num: V, c: &Wides<V>) -> [V; 3] {
     let [_, _, q2, e] = p.k;
     let g = e.fma(V::wide(&c.er), q2.mul(V::wide(&c.s_lk_st)));
     let inv = V::wide(&c.lit.one).div(e.mul(g));
     let ie = inv.mul(g);
-    [num.sqrt().mul(ie), ie, inv.mul(e)]
+    [num.sqrt(), ie, inv.mul(e)]
 }
 
 #[inline(always)]
@@ -470,7 +493,7 @@ fn star_group<V: Vector, const N: usize, const CLAMP: bool>(m: &Maps<V::S, N>, m
     let num = if CLAMP { num.max(V::lit(0.0)) } else { num };
     let a = emission(p, num, c);
     let u0 = V::wide(&c.u_star0);
-    let mut u = a[0].add(u0);
+    let mut u = a[0].fma(a[1], u0);
     if CLAMP {
         // sky lanes carry anything, even E < 0
         u = u.max(u0).min(V::wide(&c.u_star_max));
@@ -481,10 +504,10 @@ fn star_group<V: Vector, const N: usize, const CLAMP: bool>(m: &Maps<V::S, N>, m
 /// Everything about the emitting point but the angles.
 #[inline(always)]
 pub(crate) fn star<V: Vector>(
-    c: &Wides<V>, mode: Mode, p: &Sight<V>, kk: V, [w, ie, ig]: [V; 3], [cp, sp, tt]: [V; 3],
+    c: &Wides<V>, mode: Mode, p: &Sight<V>, kk: V, [ew, ie, ig]: [V; 3], [cp, sp, tt]: [V; 3],
 ) -> Star4<V> {
     let s = V::wide;
-    let Sight { x: nx, l, k: [_, q1, q2, e], h2, along, across } = *p;
+    let Sight { l, k: [_, q1, q2, e], az, bz } = *p;
     // emitting point, primed axes
     let se = sp.mul(ie);
     let a = se.mul(q1);
@@ -503,17 +526,15 @@ pub(crate) fn star<V: Vector>(
         Spin::Fast => rho2.fnma(s(&c.sq), V::lit(1.0)).sqrt(),
     };
     let rg = rt.mul(ig);
-    let er = e.mul(s(&c.er));
-    let wr = er.mul(w);
+    // E_R cos alpha
+    let wr = ew.mul(s(&c.er));
 
     // polarisation: e_perp = ce L + sn L x p at the surface, L appears at
     // angle zeta on the camera sky; chi = zeta - eta
-    let es = er.mul(s(&c.s));
-    let ce = kk.fma(s(&c.lk), es.mul(q2).mul(s(&c.st)));
-    let sn = wr.mul(s(&c.s)).mul(cp.mul(q1).fma(s(&c.st), se.mul(kk).mul(s(&c.ct))));
-    let lr = q2.fms(s(&c.legs[0][0]), q1.mul(s(&c.legs[0][1])));
-    let az = h2.fms(lr, nx.mul(q2.fms(along[0], q1.mul(along[1]))));
-    let bz = l.mul(q2.fms(across[0], q1.mul(across[1])));
+    let ce = kk.fma(s(&c.lk), e.mul(q2).mul(s(&c.er_s_st)));
+    let sn = wr.mul(s(&c.s)).mul(q1.fma(x, y.mul(q2).mul(s(&c.ct))));
+    let az = q2.fms(az[0], q1.mul(az[1]));
+    let bz = l.mul(q2.fms(bz[0], q1.mul(bz[1])));
     let pa = az.fms(ce, bz.mul(sn));
     let pb = az.fma(sn, bz.mul(ce));
 
@@ -525,7 +546,7 @@ pub(crate) fn star<V: Vector>(
             Spin::Slow => s(&c.half_sq),
             _ => s(&c.sq).div(rt.add(V::lit(1.0))),
         };
-        let f2 = lz.fma(f1, es).mul(ig);
+        let f2 = lz.fma(f1, e.mul(s(&c.er_s))).mul(ig);
         [
             wr.fma(x, lz.fms(y, ly.mul(z))).fma(rg, y.mul(f2)),
             wr.fma(y, lz.fma(x, lx.mul(z)).xor(V::lit(-0.0))).fms(rg, x.mul(f2)),
@@ -538,6 +559,7 @@ pub(crate) fn star<V: Vector>(
         g: l.mul(rg),
         cos_em: wr.mul(rg),
         delay: tt.fma(s(&c.delay1), s(&c.delay0)),
+        late: tt,
         pa,
         pb,
         pn: pa.fma(pa, pb.mul(pb)).max(V::lit(1e-37)),
@@ -545,7 +567,6 @@ pub(crate) fn star<V: Vector>(
         y,
         z,
         rho: rho2.sqrt(),
-        turn: tt.mul(s(&c.phase)),
         k,
     }
 }
@@ -555,6 +576,7 @@ pub(crate) fn star<V: Vector>(
 type Anchor<V> = [V; 6];
 /// Largest tangent of the angle to the anchor on the short path.
 pub(crate) const ANCHOR_TAN: f64 = 0.05;
+pub(crate) const ANCHOR_TAN32: f64 = 0.15;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Angles<V> {
@@ -600,7 +622,7 @@ pub(crate) fn short_angles<V: Vector>(pn: V, [d1, n1, d2, n2]: [V; 4], anchor: &
     Angles { azimuth: atan_short(t1, anchor[2], c), colat: atan_short(t2, anchor[5], c), ip }
 }
 #[inline(always)]
-pub(crate) fn any_angles<V: Vector>(p: &Star4<V>, atan: &[f64; ATAN_N], c: &Wides<V>) -> Angles<V> {
+pub(crate) fn any_angles<V: Vector>(p: &Star4<V>, atan: &Atan, c: &Wides<V>) -> Angles<V> {
     let (n1, d1, f1) = atan_reduce(p.rho, p.z);
     let (n2, d2, f2) = atan_reduce(p.y, p.x);
     let [t1, t2, ip] = quotients(n1, d1, n2, d2, p.pn, c);
@@ -612,7 +634,7 @@ fn anchor_at<V: Vector>(p: &Star4<V>, a: &Angles<V>) -> Anchor<V> {
 }
 
 #[inline(always)]
-fn angles<V: Vector>(p: &Star4<V>, anchor: &mut Option<Anchor<V>>, atan: &[f64; ATAN_N], c: &Wides<V>) -> Angles<V> {
+fn angles<V: Vector>(p: &Star4<V>, anchor: &mut Option<Anchor<V>>, atan: &Atan, c: &Wides<V>) -> Angles<V> {
     if let Some(a) = *anchor {
         let r = from_anchor(p, a);
         if slack(&r, c).bits() == 0 {
@@ -626,7 +648,7 @@ fn angles<V: Vector>(p: &Star4<V>, anchor: &mut Option<Anchor<V>>, atan: &[f64; 
     out
 }
 /// `a + atan t`, `|t| <= 0.05`: the first omitted term is `t^11/11 < 5e-16 t`
-/// in `f64`, `t^7/7 < 3e-9 t` in `f32`.
+/// in `f64`; `f32` goes to 0.15, where it is `t^9/9 < 3e-8 t`.
 #[inline(always)]
 fn atan_short<V: Vector>(t: V, a: V, c: &Wides<V>) -> V {
     let (s, k) = (V::wide, &c.lit.atan);
@@ -634,7 +656,7 @@ fn atan_short<V: Vector>(t: V, a: V, c: &Wides<V>) -> V {
     let p = if V::S::FRACTION == 52 {
         z.fma(s(&k[3]), s(&k[2])).fma(z, s(&k[1])).fma(z, s(&k[0]))
     } else {
-        z.fma(s(&k[1]), s(&k[0]))
+        z.fma(s(&k[2]), s(&k[1])).fma(z, s(&k[0]))
     };
     p.mul(z).fma(t, t.add(a))
 }
@@ -783,19 +805,21 @@ fn put_star<V: Vector>(
 /// `(cos 2 chi, sin 2 chi)`
 #[inline(always)]
 pub(crate) fn polarisation<V: Vector>(r: &Star4<V>, ip: V) -> [V; 2] {
-    [r.pa.sub(r.pb).mul(r.pa.add(r.pb)).mul(ip), r.pa.add(r.pa).mul(r.pb).mul(ip)]
+    // (pa^2 - pb^2, 2 pa pb)/(pa^2 + pb^2)
+    let h = r.pa.add(r.pa).mul(ip);
+    [h.fms(r.pa, V::lit(1.0)), h.mul(r.pb)]
 }
 /// Body longitude = primed longitude + offset + spin during the extra delay,
 /// wrapped to `[-pi, pi]`.
 #[inline(always)]
 pub(crate) fn longitude<V: Vector>(c: &Wides<V>, r: &Star4<V>, a: &Angles<V>) -> V {
-    let lon = a.azimuth.add(r.turn.add(V::wide(&c.lon0)));
+    let lon = r.late.fma(V::wide(&c.phase), a.azimuth.add(V::wide(&c.lon0)));
     lon.mul(V::wide(&c.lit.inv_tau)).round().fnma(V::wide(&c.lit.tau), lon)
 }
 /// `dir` and `k_body`: the primed axes turned by `lon0 + turn`.
 #[inline(always)]
 pub(crate) fn vectors<V: Vector>(c: &Wides<V>, mode: Mode, r: &Star4<V>) -> [[V; 3]; 2] {
-    let (sd, cd) = sin_cos_small(r.turn, mode.spin);
+    let (sd, cd) = sin_cos_small(r.late.mul(V::wide(&c.phase)), mode.spin);
     let (s0, c0) = (V::wide(&c.lon0_sc[0]), V::wide(&c.lon0_sc[1]));
     let (sn, cs) = (sd.fma(c0, cd.mul(s0)), sd.fnma(s0, cd.mul(c0)));
     let [kx, ky, kz] = r.k;
@@ -881,26 +905,32 @@ fn atan_reduce<V: Vector>(y: V, x: V) -> (V, V, AtanFlags<V>) {
     (num, den, AtanFlags { big, swap, neg_x: x.and(sgn), sign: y.and(sgn) })
 }
 #[inline(always)]
-fn atan_finish<V: Vector>(t: V, f: AtanFlags<V>, c: &[f64; ATAN_N]) -> V {
+fn atan_finish<V: Vector>(t: V, f: AtanFlags<V>, c: &Atan) -> V {
     let s = V::lit;
     let z = t.mul(t);
-    let mut p = s(c[0]);
-    let mut i = 1;
-    while i < ATAN_N {
-        p = p.fma(z, s(c[i]));
-        i += 1;
-    }
+    let p = if V::S::FRACTION == 52 { horner(z, &c.double) } else { horner(z, &c.single) };
     let a = t.fma(p, s(FRAC_PI_4).and(f.big));
     let a = s(FRAC_PI_2).sub(a).select(f.swap, a);
     let a = s(PI).sub(a).select(f.neg_x, a);
     a.xor(f.sign)
 }
 
-fn atan_coefficients() -> [f64; ATAN_N] {
+#[inline(always)]
+fn horner<V: Vector, const N: usize>(z: V, c: &[f64; N]) -> V {
+    let mut p = V::lit(c[0]);
+    let mut i = 1;
+    while i < N {
+        p = p.fma(z, V::lit(c[i]));
+        i += 1;
+    }
+    p
+}
+
+fn atan_coefficients<const N: usize>() -> [f64; N] {
     // interpolate atan(sqrt z)/sqrt z at Chebyshev points of [0, tan^2(pi/8)]
-    // in double-double; DERIVATION.md bounds the error by 2.4e-15
+    // in double-double; DERIVATION.md bounds the error by 2.4e-15 (N = 12) and 4e-9 (N = 7)
     let top = TAN_PI_8 * TAN_PI_8;
-    let n = ATAN_N;
+    let n = N;
     let x: Vec<Dd> = (0..n)
         .map(|j| Dd::new(0.5 * top * (1.0 + (std::f64::consts::PI * (j as f64 + 0.5) / n as f64).cos())))
         .collect();
