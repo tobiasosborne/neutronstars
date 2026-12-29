@@ -158,3 +158,37 @@ impl PixelPsf {
         self.direct * (1.0 - j0 * j0 - j1 * j1) + halo
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The scattered light within `r` is the integral of the halo's surface brightness, edge term included.
+    #[test]
+    fn encircled_halo_is_the_integral_of_the_halo() {
+        let mut p = PixelPsf::new(&Camera::standard(720), 550e-7);
+        p.direct = 0.0;
+        for r in [0.5, 3.0, 20.0, 400.0] {
+            let n = 200_000;
+            let sum: f64 = (0..n)
+                .map(|k| {
+                    // s = r t^2: fine steps where the halo is bright.
+                    let t = (k as f64 + 0.5) / n as f64;
+                    let s = r * t * t;
+                    let light: f64 = p
+                        .halo
+                        .iter()
+                        .map(|&(c, a)| {
+                            let q = a.hypot(s);
+                            c * (a / q.powi(3) + p.edge * (s * s - 2.0 * a * a) / q.powi(5))
+                        })
+                        .sum();
+                    light * s * 2.0 * r * t / n as f64
+                })
+                .sum();
+            let (got, edge) = (p.encircled(r), p.edge);
+            println!("r = {r} px: integral {sum:.12e}, closed form {got:.12e}, error {:+.1e} (limit 1e-8, edge {edge:.1e} px)", got / sum - 1.0);
+            assert!((got / sum - 1.0).abs() < 1e-8);
+        }
+    }
+}

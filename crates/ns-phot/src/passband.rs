@@ -408,3 +408,72 @@ pub(crate) fn check_a_v(a_v: f64) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2.5/ln 10: magnitudes per relative error.
+    const K: f64 = 1.085_736_204_758_129_4;
+
+    fn close(what: &str, want: f64, got: f64) {
+        println!("{what}: expected {want:.12e}, computed {got:.12e}, tolerance 1e-9 relative");
+        assert!((got / want - 1.0).abs() < 1e-9, "{what}");
+    }
+
+    /// Errors far above rounding, put in by hand, must come out as the sum of the relative errors.
+    #[test]
+    fn error_bounds_propagate() {
+        let refs = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../refs"));
+        let vega = Vega::load(refs).unwrap();
+        let ext = Extinction::ccm89(3.1).unwrap();
+        let mut b = Passband::load(refs, BandId::Wfpc2F606w).unwrap();
+        let clean = b.clone();
+        b.norm.error = 0.010 * b.norm.value;
+        b.norm_ab.error = 0.003 * b.norm_ab.value;
+        // F_nu = 2e-28: a signal error of 2 % on top of the norm.
+        let s = Integral { value: 50.0, error: 1.0, abs: 50.0 };
+        let m = b.mean(s, b.norm);
+        close("mean", 50.0 / b.norm.value, m.value);
+        close("its relative error", 0.02 + 0.010, m.error / m.value);
+        close("AB zero point", K * 0.013, b.zero_point(MagSystem::Ab, &vega).error);
+        close("Vega zero point", K * 0.010, b.zero_point(MagSystem::Vega, &vega).error);
+        assert_eq!(b.zero_point(MagSystem::St, &vega).error, 0.0);
+        let mag = |b: &Passband, s| b.magnitude(&|_| 2e-28, &ext, 0.0, s, &vega).unwrap();
+        close("ST magnitude", K * 0.010, mag(&b, MagSystem::St).error);
+        close("AB magnitude", K * (0.010 + 0.013), mag(&b, MagSystem::Ab).error);
+        close("Vega magnitude", K * (0.010 + 0.010), mag(&b, MagSystem::Vega).error);
+        // The bound covers what a norm wrong by that much does, and values do not depend on it.
+        let mut moved = clean.clone();
+        moved.norm.value *= 1.0 - 0.0099;
+        moved.norm_ab.value *= 1.0 + 0.0029;
+        for s in [MagSystem::St, MagSystem::Ab, MagSystem::Vega] {
+            assert_eq!(mag(&clean, s).value, mag(&b, s).value);
+            let shift = (mag(&moved, s).value - mag(&clean, s).value).abs();
+            println!("{s:?}: a moved norm shifts the magnitude by {shift:.5}, bound {:.5}", mag(&b, s).error);
+            assert!(shift <= mag(&b, s).error);
+        }
+    }
+
+    #[test]
+    fn vega_brings_its_own_rows() {
+        let refs = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../refs"));
+        let v = Vega::load(refs).unwrap();
+        let k = v.knots();
+        println!("Vega: {} rows from {} A to {} A", k.len(), k[0], k[k.len() - 1]);
+        assert!(k.len() > 1000 && k[0] < 1200.0 && k[k.len() - 1] > 10_000.0);
+        assert!(k.windows(2).all(|w| w[0] < w[1]));
+        // Between two rows the flux is a straight line, so its middle is the mean of the rows.
+        let i = k.partition_point(|x| *x < 5500.0);
+        let mid = v.f_lambda(0.5 * (k[i] + k[i + 1]));
+        close("middle of a row", 0.5 * (v.f_lambda(k[i]) + v.f_lambda(k[i + 1])), mid);
+    }
+
+    #[test]
+    fn a_band_without_light_is_refused() {
+        let dark = Linear::new(vec![4000.0, 5000.0, 6000.0], vec![0.0; 3], "dark").unwrap();
+        let e = Passband::from_parts(BandId::Wfpc2F606w, vec![dark]).unwrap_err().to_string();
+        println!("{e}");
+        assert!(e.contains("zero throughput"));
+    }
+}
