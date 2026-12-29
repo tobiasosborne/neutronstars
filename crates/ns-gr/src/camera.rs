@@ -101,6 +101,17 @@ impl Camera {
         Camera { ev, legs, projection, width, height, cx, cy }
     }
 
+    /// The same camera with its axis on the sight direction `n` (camera axes);
+    /// `up` stays as close as it can.
+    pub fn turned(mut self, n: V3) -> Camera {
+        let l = self.legs;
+        let fwd = unit(combine(n[0], l[0], n[1], l[1], n[2], l[2]), "new axis");
+        let hint = if n[1].abs() < 0.9 * norm(n) { l[1] } else { l[2] };
+        let up = unit_orthogonal(hint, fwd, "camera up");
+        self.legs = [cross(fwd, up), up, fwd];
+        self
+    }
+
     pub fn event(&self) -> &CameraEvent {
         &self.ev
     }
@@ -224,7 +235,7 @@ mod tests {
         // legs e_x, e_y = velocity, e_z: right = x, up = y, forward = -z
         let cam = Camera::from_event(&s, ev, x, y, Projection::Pinhole { f_px: 1.0 }, 2, 2);
         let mut worst = 0f64;
-        for (t, p) in [(0.4f64, 0.3f64), (1.2, 2.0), (2.5, 4.4), (1.5707, 1.5707)] {
+        for (t, p) in [(0.4f64, 0.3f64), (1.2, 2.0), (2.5, 4.4), (1.57, 1.57)] {
             let n = [t.sin() * p.cos(), t.sin() * p.sin(), t.cos()];
             let m = cam.static_matrix();
             let v = [n[0], n[1], -n[2], 1.0];

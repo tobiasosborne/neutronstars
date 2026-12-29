@@ -58,6 +58,19 @@ impl<const N: usize> Fitter<N> {
         c[0] += f0;
         c
     }
+    /// Bound of `max |p| / max_j |p(t_j)|` on `[-1, 1]`. In `t = cos a` the sum
+    /// of the `|l_j|` changes by at most `N - 1` times its maximum per radian
+    /// (Bernstein), so a fine grid is enough.
+    pub fn lebesgue(&self) -> f64 {
+        const GRID: usize = 2000;
+        let step = PI / GRID as f64;
+        let at = |i: usize| -> f64 {
+            let a = i as f64 * step;
+            (0..N).map(|j| (0..N).map(|k| self.cheb[k][j] * (k as f64 * a).cos()).sum::<f64>().abs()).sum()
+        };
+        // the last factor allows arguments a few ulp of f32 outside
+        (0..=GRID).map(at).fold(0.0, f64::max) / (1.0 - 0.5 * (N - 1) as f64 * step) * (1.0 + 1e-4)
+    }
     /// `(int_{t_j}^1 p dt, int_{-1}^1 p dt, p(-1), p(1))` of the interpolant `p`.
     pub fn integrals(&self, f: &[f64; N]) -> ([f64; N], f64, f64, f64) {
         let (f0, a) = self.chebyshev(f);

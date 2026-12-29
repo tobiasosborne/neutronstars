@@ -111,7 +111,8 @@ fn compare(what: &str, all: &[Case], forward: f64, backward: f64, f: impl Fn(&Ca
 
 #[test]
 fn reference_pixel_matches_the_oracle() {
-    compare("reference", &cases(), 2e-15, 2e-15, |c| reference::trace_sight(&c.star, &c.cam, c.sight));
+    // the camera axes of the test cases are rounded to f64
+    compare("reference", &cases(), 5e-16, 5e-16, |c| reference::trace_sight(&c.star, &c.cam, c.sight));
 }
 
 #[test]

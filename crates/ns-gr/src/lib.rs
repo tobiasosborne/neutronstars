@@ -1,4 +1,5 @@
 //! Exact Schwarzschild optics. See API.md and DERIVATION.md.
+pub mod audit;
 pub mod bound;
 pub mod camera;
 pub mod disc;

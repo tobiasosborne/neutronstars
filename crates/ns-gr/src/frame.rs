@@ -5,6 +5,7 @@ use crate::camera::{Camera, Projection};
 use crate::exact::{self, Ends};
 use crate::maps::{Fitter, LogMap};
 use crate::pixel::{Consts, Maps, Mode, ROW32_MAX, SPAN_MAX, Row, Row32, Sights, Source, kernel, project};
+pub use crate::audit::Certificate;
 pub use crate::pixel::{RUN, Run, Run32, Spin};
 use crate::setup::{Starts, constants};
 use crate::simd::{Portable, Scalar};
@@ -14,8 +15,8 @@ use crate::star::Star;
 use crate::vec3::*;
 use std::sync::{LazyLock, OnceLock};
 
-static FITTER64: LazyLock<Fitter<N64>> = LazyLock::new(Fitter::new);
-static FITTER32: LazyLock<Fitter<N32>> = LazyLock::new(Fitter::new);
+pub(crate) static FITTER64: LazyLock<Fitter<N64>> = LazyLock::new(Fitter::new);
+pub(crate) static FITTER32: LazyLock<Fitter<N32>> = LazyLock::new(Fitter::new);
 
 type Lanes64 = Portable<f64, 8>;
 type Lanes32 = Portable<f32, 32>;
@@ -26,13 +27,13 @@ pub struct Frame {
     pub(crate) ends: Ends<f64>,
     /// `1 - kappa^2`, without cancellation
     pub(crate) delta2: f64,
-    x_r: f64,
+    pub(crate) x_r: f64,
     pub(crate) kappa: f64,
     pub(crate) c: Consts<f64>,
     /// phase the star turns during the light-time spread of its disc
     span: f64,
     /// where the maps start, see `Frame::new`
-    u0: f64,
+    pub(crate) u0: f64,
     g0: f64,
     maps64: OnceLock<Maps<f64, N64>>,
     maps32: OnceLock<Maps<f32, N32>>,
@@ -44,10 +45,10 @@ pub struct Frame {
     pub(crate) a_limb: f64,
     avx: bool,
     vectors: bool,
-    equidistant: bool,
-    near: bool,
+    pub(crate) equidistant: bool,
+    pub(crate) near: bool,
     /// the `f32` rows converge for this focal length
-    narrow: bool,
+    pub(crate) narrow: bool,
 }
 
 /// `psi/sin alpha` at `w = cos alpha`, and `sin alpha`.

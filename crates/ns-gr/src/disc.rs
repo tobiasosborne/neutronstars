@@ -164,7 +164,7 @@ pub fn disc_at_infinity(star: &Star, obs: V3, t: f64, n_radial: usize, n_azimuth
         let sa = ((Dd::new(1.0) - ca) * (Dd::new(1.0) + ca)).sqrt();
         let (sp, cp) = exact::psi(&ends, sa, ca).sin_cos();
         let late = exact::late_rg(&ends, sa, ca) * Dd::new(star.rg) / Dd::new(C_CGS);
-        let (delay, phase) = (late.hi, reference::phase(star, t, late));
+        let (delay, phase) = (late.hi, reference::phase(star, t, late).hi);
         for j in 0..n_azimuth {
             let (s, c) = (TAU * (j as f64 + 0.5) / n_azimuth as f64).sin_cos();
             let side = combine(c, right, s, up, 0.0, up);

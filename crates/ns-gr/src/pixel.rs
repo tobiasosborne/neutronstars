@@ -18,8 +18,8 @@ pub const RUN: usize = 128;
 /// `atan(sqrt z)/sqrt z` on `[0, tan^2(pi/8)]`, highest power first: twelve
 /// coefficients for `f64` and seven for `f32`.
 pub(crate) struct Atan {
-    double: [f64; 12],
-    single: [f64; 7],
+    pub double: [f64; 12],
+    pub single: [f64; 7],
 }
 pub(crate) static ATAN: LazyLock<Atan> = LazyLock::new(|| Atan { double: atan_coefficients(), single: atan_coefficients() });
 
@@ -275,9 +275,9 @@ fn row_parts<T: Scalar>(c: &Consts<T>, y: T) -> RowParts<T> {
 }
 /// `q_1` is moved off zero by an amount far below its rounding: a ray through
 /// the exact centre then has a plane, the one the reference uses.
-const NUDGE: f64 = 1e-30;
+pub(crate) const NUDGE: f64 = 1e-30;
 /// The same for `f32`, a hundred-millionth of the star's radius.
-const NUDGE32: f64 = 1e-8;
+pub(crate) const NUDGE32: f64 = 1e-8;
 
 /// A row of pinhole pixels in `f64`.
 pub(crate) struct Row<T> {
