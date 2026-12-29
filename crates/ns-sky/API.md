@@ -97,7 +97,8 @@ where HST did not observe, a Planck tail).
 
 ## Routes (`Star::route`)
 
-`XpOwn` individual spectrum reconstructed by us from Gaia XP coefficients;
+`XpOwn` reserved for a spectrum of the star's own from Gaia XP coefficients (no star
+has it: our calibration did not beat `Bands`, see `oracle/xp_trial.py`);
 `Bands` an HST-measured mean spectrum for the star's two colours, bent to its own
 G, BP, RP; `HipBV` the same from Hipparcos Hp and V-I, through a relation measured
 on common stars; `GOnly` only G is known (colour from the prior of its

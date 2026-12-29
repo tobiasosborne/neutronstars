@@ -62,7 +62,7 @@ class Headroom(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside window"):
             pace.headroom(fresh, after)
         with self.assertRaisesRegex(ValueError, "stale"):
-            pace.headroom(SNAP, datetime(2026, 12, 28, 22, 40, 0, tzinfo=timezone.utc))
+            pace.headroom(SNAP, datetime(2026, 12, 29, 0, 14, 46, tzinfo=timezone.utc))
         with self.assertRaisesRegex(ValueError, "claude"):
             pace.headroom(SNAP[1:], NOW)
         locked = copy.deepcopy(SNAP)
@@ -74,11 +74,80 @@ class Headroom(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "used"):
             pace.headroom(bad, NOW)
 
+    def test_old_snapshot_is_penalised(self):
+        # A snapshot 30 min old is still evidence, but the unseen burn is assumed
+        # to be the worst case, DRIFT_PTS_PER_H, so the gate errs towards HOLD.
+        later = datetime(2026, 12, 28, 22, 44, 45, tzinfo=timezone.utc)
+        h = pace.headroom(SNAP, later)
+        self.check("drift pts/h", pace.DRIFT_PTS_PER_H, 4.0, 0.0)
+        self.check("used % with 30 min drift", h["used"], 80.0 + 4.0 * 0.5, 1e-9)
+        self.check("pace % at later time", h["pace"], 100 * 542685 / 604800, 1e-9)
+        self.check("age s", h["age_s"], 1800.0, 1e-9)
+
     def test_decide(self):
         self.assertEqual(pace.decide(9.43, 3.0), "GO")
         self.assertEqual(pace.decide(3.0, 3.0), "GO")
         self.assertEqual(pace.decide(2.99, 3.0), "HOLD")
         self.assertEqual(pace.decide(-0.1, 0.0), "HOLD")
+
+
+class Snapshot(unittest.TestCase):
+    """read_snapshot: one live poll per TTL, back off after a failure, and fall
+    back to the last good answer (the vendor endpoint returned HTTP 429 on
+    2026-12-28T23:45Z after polls every 150 s)."""
+
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.TemporaryDirectory()
+        self.cache = Path(self.dir.name) / "pace-v2.json"
+        self.calls = 0
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def good(self):
+        self.calls += 1
+        return copy.deepcopy(SNAP)
+
+    def bad(self):
+        self.calls += 1
+        raise ValueError("quota CLI returned no claude block")
+
+    def at(self, seconds):
+        from datetime import timedelta
+        return NOW + timedelta(seconds=seconds)
+
+    def test_poll_then_cache(self):
+        a = pace.read_snapshot(self.at(0), poll=self.good, cache=self.cache)
+        b = pace.read_snapshot(self.at(pace.TTL_S - 1), poll=self.good, cache=self.cache)
+        print(f"polls within one TTL: expected 1, computed {self.calls}")
+        self.assertEqual(self.calls, 1)
+        self.assertEqual(a[0]["fetched_at"], b[0]["fetched_at"])
+        pace.read_snapshot(self.at(pace.TTL_S + 1), poll=self.good, cache=self.cache)
+        self.assertEqual(self.calls, 2)
+
+    def test_failure_falls_back_and_backs_off(self):
+        pace.read_snapshot(self.at(0), poll=self.good, cache=self.cache)
+        got = pace.read_snapshot(self.at(pace.TTL_S + 1), poll=self.bad, cache=self.cache)
+        self.assertEqual(got[0]["fetched_at"], SNAP[0]["fetched_at"])
+        self.assertEqual(self.calls, 2)
+        # inside the failure backoff nobody polls again
+        pace.read_snapshot(self.at(pace.TTL_S + pace.FAIL_BACKOFF_S - 1), poll=self.bad, cache=self.cache)
+        print(f"polls during backoff: expected 2, computed {self.calls}")
+        self.assertEqual(self.calls, 2)
+        pace.read_snapshot(self.at(pace.TTL_S + pace.FAIL_BACKOFF_S + 2), poll=self.good, cache=self.cache)
+        self.assertEqual(self.calls, 3)
+
+    def test_no_evidence_raises(self):
+        with self.assertRaisesRegex(ValueError, "no claude block"):
+            pace.read_snapshot(self.at(0), poll=self.bad, cache=self.cache)
+        with self.assertRaisesRegex(ValueError, "no good snapshot"):
+            pace.read_snapshot(self.at(5), poll=self.bad, cache=self.cache)
+        self.assertEqual(self.calls, 1)
+
+    def test_sanitise_rejects_missing_vendor(self):
+        with self.assertRaisesRegex(ValueError, "no claude block"):
+            pace._sanitise(SNAP[1:])
 
 
 if __name__ == "__main__":
