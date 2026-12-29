@@ -497,6 +497,42 @@ impl FastPhot {
 mod tests {
     use super::*;
 
+    /// 2 e^z sum_{m >= 10} I_m(z), from scipy.special.iv.
+    #[test]
+    fn extinction_tail_matches_scipy() {
+        for (z, want) in [(0.3, 4.358240502480234e-15), (1.0, 1.567496432683019e-09), (2.5, 8.102709566564225e-05)] {
+            let got = extinction_tail(z);
+            println!("tail({z}) = {got:e}, expected {want:e}");
+            assert!((got / want - 1.0).abs() < 1e-12);
+        }
+    }
+
+    /// Both kernels, on integers, where they must agree exactly; 11 nodes leave a remainder of 3.
+    #[test]
+    fn moment_kernels_agree_with_the_definition() {
+        let (n, stride, bands) = (11, 12, 2);
+        let w: Vec<f64> = (0..bands * TERMS * stride).map(|i| ((i * 37) % 101) as f64 - 50.0).collect();
+        let f: Vec<f64> = (0..n).map(|i| ((i * 7) % 13) as f64).collect();
+        let mut want = vec![[0.0; TERMS]; bands];
+        for b in 0..bands {
+            for m in 0..TERMS {
+                for i in 0..n {
+                    want[b][m] += w[(b * TERMS + m) * stride + i] * f[i];
+                }
+            }
+        }
+        let mut got = vec![[0.0; TERMS]; bands];
+        moments_plain(&w, &f, stride, &mut got);
+        assert_eq!(got, want);
+        #[cfg(target_arch = "x86_64")]
+        if has_wide() {
+            let mut got = vec![[0.0; TERMS]; bands];
+            // SAFETY: the features were just detected.
+            unsafe { moments_wide(&w, &f, stride, &mut got) };
+            assert_eq!(got, want);
+        }
+    }
+
     #[test]
     fn bessel_series_reproduces_the_exponential() {
         let mut worst: f64 = 0.0;

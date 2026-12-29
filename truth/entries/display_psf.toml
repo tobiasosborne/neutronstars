@@ -39,9 +39,11 @@ notes = "Convention fixed by this project; no photographic source is claimed (th
 
 [[entry]]
 id = "rt.airy-intensity-pattern"
+impl = "crates/ns-display/src/psf.rs"
+verified_by = "crates/ns-display/tests/psf.rs"
 kind = "equation"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
 domain = "rt"
 name = "Airy diffraction pattern of a circular aperture (normalised PSF)"
 statement = "The intensity PSF of an ideal incoherent imaging system with a circular aperture of diameter D_ap, focal length f_foc and wavelength lambda is the Airy function PSF(r') = (2 J_1(r')/r')^2 (normalised to 1 at the centre) with r' = pi D_ap r_fp/(f_foc lambda), r_fp being the radial distance in the focal plane. Under the paraxial substitution r_fp = f_foc theta_psf (theta_psf the small angle off the optical axis) this is I_psf(theta_psf) = I_peak [2 J_1(x_psf)/x_psf]^2 with x_psf = pi D_ap theta_psf/lambda, I_peak the central intensity."
@@ -67,9 +69,11 @@ notes = "Source prints PSF(r') = (2J_1(r')/r')^2 with r' = pi D r/(f lambda), fo
 
 [[entry]]
 id = "rt.airy-first-zero"
+impl = "crates/ns-display/src/bessel.rs"
+verified_by = "crates/ns-display/tests/psf.rs"
 kind = "equation"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
 domain = "rt"
 name = "First zero of the Airy pattern, 1.22 lambda/D"
 statement = "The first minimum of the Airy function is found at 1.22 lambda/D, where lambda is the wavelength and D the aperture diameter. Derivation from Eqs. 4-5 (rt.airy-intensity-pattern): with x_psf = pi D_ap theta_psf/lambda, the pattern vanishes where J_1(x_psf) = 0 and x_psf != 0, so the first minimum is at x_1, the first positive root of J_1, giving theta_{1,psf} = (x_{1,psf}/pi) lambda/D_ap, and x_{1,psf}/pi = 1.21966989... is approximately 1.22 (the paper's three-digit rounding)."
@@ -100,3 +104,40 @@ status = "blessed"
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "applied: normalisation stated as K_lambda = A_lambda / integral of A_lambda over the sky (over the stated support when truncated), A_lambda = [2 J_1(x_psf)/x_psf]^2 peak-normalised; no longer claims the printed kernel is unit-normalised; effective-wavelength option labelled an approximation; truncation logged. Blessed as pipeline entry on applied fix." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "fix", note = "applied: Use “\\(K_\\lambda=\\mathbf1_S A_\\lambda/\\int_S A_\\lambda\\,d\\Omega\\), on a logged support \\(S\\) restricted to the paraxial regime; \\(K_\\lambda=0\\) outside \\(S\\).” “over the sky” extends the dependency’s explicitly paraxial angular pattern beyond its stated regime; the source supplies the focal-plane pattern ([text:109–118](/home/tobias/Projects/neutronstars/refs/norton_2025_hmi_stray_light.txt:109)), not a full-sky angular response." }]
 depends_on = ["rt.airy-intensity-pattern"]
 notes = "Convention only. The PRD asks for a point-with-PSF treatment; the choice of an ideal unobscured Airy PSF (no obstruction, no aberrations, no scattering, in contrast with the HMI PSF of the source which adds a Lorentzian) is ours, as is D_ap being a free parameter. Per-wavelength vs effective-wavelength PSF is left to the implementation but must be logged. Truncating the Airy tail at finite radius loses flux: any truncation must be stated and renormalised over the retained support, never silent. Blessed as kind = pipeline under the SCHEMA rule that an applied gpt fix suffices; the fix is applied here. Symbols renamed 2026-10-23 to the dictionary spelling (notation merge)."
+
+[[entry]]
+id = "rt.psf-random-screen"
+kind = "equation"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-display/src/psf.rs"
+verified_by = "crates/ns-display/tests/psf.rs"
+domain = "rt"
+name = "Diffraction and scattering of a camera with rough surfaces"
+statement = "DERIVED HERE. A Gaussian random path error with rms delta_{sc} and correlation exp(-s/l_{sc}) across the pupil multiplies the aperture's transfer function at pupil separation s by <exp(i(phi_1 - phi_2))> = exp(-sigma_{sc}^2 (1 - exp(-s/l_{sc}))), sigma_{sc} = 2 pi delta_{sc}/lambda. Expanding the exponential, the pattern is exp(-sigma_{sc}^2) times the Airy pattern plus halos of weight exp(-sigma_{sc}^2) sigma_{sc}^{2n}/n! and profile (1/(2 pi theta_n^2))(1 + theta^2/theta_n^2)^(-3/2), theta_n = n lambda/(2 pi l_{sc}), each convolved with the Airy pattern, here to first order in l_{sc}/D_ap: the transfer function 1 - (4/pi) s/D_ap adds (4/pi)(lambda/(2 pi D_ap)) d/d theta_n of the halo. The source states the same construction with a fitted exponential: an Airy pattern convolved with a Lorentzian. The wavelength dependence, which a fit at one wavelength cannot give, follows from the path error."
+latex = 'T(s)=T_{ap}(s)\,\exp\left[-\sigma_{sc}^2\left(1-e^{-s/l_{sc}}\right)\right],\quad \sigma_{sc}=\frac{2\pi\delta_{sc}}{\lambda}'
+source = "norton_2025_hmi_stray_light"
+locator = "Sec. 2.1, eqs. 6-9"
+anchor = "The Fourier transform of an exponential is a Lorentzian, so the form in Equation 9 represents the Fourier transform"
+anchor_tex = 'MTF(\rho^{\prime}) &=& |OTF(\rho^{\prime})| \times e^\frac{ -\pi\rho^\prime} {\gamma}  \label{Eq-9}'
+ocr = "good"
+status = "proposed"
+depends_on = ["rt.airy-intensity-pattern", "rt.psf-aperture-convention"]
+notes = "Pixel integrals checked against scipy quadrature of the transfer function at nine offsets up to 65 px: direct light to 1e-12, scattered light to 2.1e-8. Energy: 1 - 4.5e-7 inside 1e6 px, the rest is the Airy tail. delta_{sc} = 14 nm and l_{sc} = 20 um are choices of the stated camera (2.5 % scattered at 550 nm), not measurements."
+
+[[entry]]
+id = "rt.glare-operator"
+kind = "pipeline"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-display/src/glare.rs"
+verified_by = "crates/ns-display/tests/glare.rs"
+domain = "rt"
+name = "Veiling glare over the whole frame"
+statement = "XYZ on the sensor at pixel a = sum over all pixels b of the spectral light of b times the pixel-integrated pattern of rt.psf-random-screen at a - b, integrated with the CIE functions. Computed as a sum of Gaussians on a stack of binomially decimated grids plus a 7 x 7 stencil, with weights per spectral plane. Every element of the implemented operator is compared with the exact kernel (36 million at 4k, every offset below 64 px at all 4096 source phases, self-similar strides beyond). Because each element is right to a relative error and light is not negative, every pixel is right to the same relative error at any contrast. Certified for 3840 x 2160: 5.1e-3 sampled + 6.4e-4 between samples + 3.8e-3 bound on f32 rounding = 9.5e-3. Left out: light from outside the frame, ghosts, field dependence of the pattern."
+source = "PRD"
+locator = "Scope"
+anchor = "starless diffuse Milky Way; explicit exposure and veiling-glare model."
+ocr = "good"
+status = "proposed"
+depends_on = ["rt.psf-random-screen", "colour.xyz-absolute", "colour.spectral-nodes"]

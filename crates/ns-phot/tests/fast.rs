@@ -117,6 +117,35 @@ fn the_tail_estimate_sees_a_rough_spectrum() {
 }
 
 #[test]
+fn frequency_grids_are_checked() {
+    let h = R5Harness::load(&refs()).unwrap();
+    let nu: Vec<f64> = h.fast_smooth().unwrap().nodes_hz().to_vec();
+    let (lo, hi) = (nu[0] * 0.98, nu[nu.len() - 1] * 1.02);
+    let says = |g: &[f64], what: &str| {
+        let e = h.fast_on_grid(g).map(|_| ()).unwrap_err().to_string();
+        println!("{g:?}: {e}");
+        assert!(e.contains(what), "{e}");
+    };
+    says(&[], "needs 2 points");
+    says(&[lo], "needs 2 points");
+    says(&[lo, lo, hi], "not ascending at 0");
+    says(&[lo, 1e15, 0.9e15, hi], "not ascending at 1");
+    says(&[0.0, lo, hi], "not ascending at 0");
+    says(&[lo, hi, f64::INFINITY], "not ascending at 1");
+    says(&[lo, f64::NAN, hi], "not ascending at 0");
+    says(&[lo * 1.1, hi], "the bands need");
+    says(&[lo, hi / 1.1], "the bands need");
+    // Two points are a spectrum: a power law with F_nu/nu^2 linear in ln nu.
+    assert!(h.fast_on_grid(&[lo, hi]).is_ok());
+}
+
+#[test]
+fn certificate_adds_up() {
+    let c = ns_phot::fast::Certificate { spectrum: 0.5, extinction: 0.25, quadrature: 0.125, rounding: 0.0625 };
+    assert_eq!(c.total(), 1.5 * 1.25 - 1.0 + 0.125 + 0.0625);
+}
+
+#[test]
 fn domain_errors() {
     let h = R5Harness::load(&refs()).unwrap();
     let fast = h.fast_smooth().unwrap();

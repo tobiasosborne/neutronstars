@@ -742,3 +742,14 @@ Merged from `truth/harvest/notation_additions_<lane>.md` for the lanes geodesic,
 3. `K_{cd}` keeps SI units (lm W^-1), as the CODATA rows do. The Gaia rows are in CGS, with the printed SI units in the entries' `units_source`.
 4. The blessed pipeline entry surface.field-colatitude-from-geometry writes `\chi`, `i` and `\alpha_B` in its own latex, which is not a paper spelling. The dictionary spellings are `\theta_B`, `\theta_{los}` and `\Psi_{pole}`.
 5. Of the r1 cross-row list, these still have no row: the camera image-plane triad u_x, u_y (gr.camera-projection-convention, statement only), the photon four-momentum p^mu, the Stokes parameters `Q_\nu, U_\nu, V_\nu`, `I_\lambda`, `F_\nu`, the WS83 surface field components B^r-hat and B^theta-hat, the Sommerfeld parameters, a solar-mass unit, the pixel pitch, and the glare kernel.
+
+### Display instrument (lane phot, 2026-12-29)
+
+| Symbol | Meaning | Note |
+|---|---|---|
+| `\delta_{sc}`, `l_{sc}`, `\sigma_{sc}` | rms path error, its correlation length across the pupil, phase error `2\pi\delta_{sc}/\lambda` | rt.psf-random-screen; `sc` for scattering keeps them apart from cross sections and optical depths |
+| `m`, `m_{toe}`, `m_{peak}`, `v` | largest linear channel, ends of the exposure policy, display signal | colour.display-tone-curve only; `m_{toe}`, `m_{peak}` are `toe` and `peak` in code |
+| `p_{max}`, `v_{max}` | full scale of the polarisation panels | colour.stokes-hue-code |
+
+Stokes frames on the image plane: Q > 0 has the electric vector along image up; the angle grows counter-clockwise as
+seen on the screen. The renderer uses the same rule.
