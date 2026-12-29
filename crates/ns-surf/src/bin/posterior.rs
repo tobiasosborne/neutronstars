@@ -1,5 +1,6 @@
 //! Posterior of each ensemble family and the committed ensemble table.
-//! Usage: posterior STEPS DRAWS SPEC/MAP[@timing]... writes data/ensemble.tsv
+//! Usage: posterior STEPS DRAWS SPEC/MAP[@timing]... prints the rows that
+//! `oracle/ensemble.py` turns into data/ensemble.tsv
 use ns_surf::consts::*;
 use ns_surf::infer::*;
 use ns_surf::joint::*;
@@ -37,13 +38,15 @@ fn main() {
             W.with(|w| {
                 let mut w = w.borrow_mut();
                 let w = w.get_or_insert_with(|| pr.work());
-                pr.eval(&pr.expand(&best, &free, x), w, false).map_or(f64::NEG_INFINITY, |v| -0.5 * v.0)
+                let p = pr.expand(&best, &free, x);
+                // both axes point anywhere with equal probability
+                pr.eval(&p, w, false).map_or(f64::NEG_INFINITY, |v| -0.5 * v.0 + (p[9].sin() * p[10].sin()).ln())
             })
         };
         let t = std::time::Instant::now();
         let (chain, acc) = stretch_sampler(&logp, walkers, steps, steps / 3, 10, 7);
         let n = chain.len();
-        println!("== {fam}: {} | best chi^2 {c0:.1}, mean {:.1}; {} likelihoods in {:.0} s, acceptance {acc:.2}", grid.label, -2.0 * chain.iter().map(|c| c.1).sum::<f64>() / n as f64, steps * nw, t.elapsed().as_secs_f64());
+        println!("== {fam}: {} | best chi^2 {c0:.1}, mean {:.1}; {} likelihoods in {:.0} s, acceptance {acc:.2}", grid.label, chain.iter().step_by(7).map(|c| pr.eval(&pr.expand(&best, &free, &c.0), &mut w, false).unwrap().0).sum::<f64>() / n.div_ceil(7) as f64, steps * nw, t.elapsed().as_secs_f64());
         println!("{}", pr.report(&best));
         // split-chain check: first against second half
         let show = |name: &str, f: &dyn Fn(&[f64]) -> f64| {
@@ -61,18 +64,26 @@ fn main() {
         // draws for the table
         for d in 0..draws {
             let c = &chain[(d * 2 + 1) * n / (2 * draws)];
-            let p = pr.expand(&best, &free, &c.0);
-            let (_, o) = pr.eval(&p, &mut w, false).unwrap();
+            let mut p = pr.expand(&best, &free, &c.0);
+            // the data see only cos(zeta), which is symmetric in inclination and
+            // obliquity: the chain sits in one of two equal modes, the draws take both
+            if d % 2 == 1 {
+                p.swap(9, 10);
+            }
+            let (chi, o) = pr.eval(&p, &mut w, false).unwrap();
             let (m, p1, p2) = match pr.map_kind(&p) {
                 MapKind::Uniform => ("uniform", 0.0, 0.0),
                 MapKind::Slab { chi } => ("slab", 0.0, chi),
                 MapKind::FluxTube { depth, chi } => ("tube", depth, chi),
                 MapKind::Caps { edge, cold } => ("caps", edge, cold),
             };
-            let (surf, y) = spec.split_once('@').map_or((spec.to_string(), 0.0), |(b, k)| (format!("{b}+H"), COLUMNS[k.parse::<usize>().unwrap()]));
+            let (surf, y) = spec.split_once('@').map_or((spec.to_string(), 0.0), |(b, k)| {
+                let k: usize = k.parse().unwrap();
+                b.strip_prefix("re-").map_or_else(|| (format!("{b}+H"), COLUMNS[k]), |b| (format!("{b}+HRE"), ns_surf::atmos::TABLE_Y[k]))
+            });
             println!(
                 "ROW\t{spec}-{m}-{d:02}\t{c0:.2}\t{}\t{:.5}\t{:.4}\t{:.3}\t{:.5e}\t{:.6e}\t{m}\t{p1:.6}\t{p2:.6e}\t{:.5}\t{:.5}\t{surf}\t1\t{y:.3e}\t{:.4e}\t{:.4}\t{:.2}\t{:.2}",
-                free.len(), p[1], p[2], p[3], p[4].exp() * 1e12, p[0].exp(), p[9], p[10], p[7] * 1e20, p[8], -2.0 * c.1, o.chi.hst
+                free.len(), p[1], p[2], p[3], p[4].exp() * 1e12, p[0].exp(), p[9], p[10], p[7] * 1e20, p[8], chi, o.chi.hst
             );
         }
     }

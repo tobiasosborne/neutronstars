@@ -860,7 +860,7 @@ id = "rt.cond-isothermal-layer"
 kind = "equation"
 domain = "rt"
 name = "Emission of an isothermal absorbing layer on a reflecting base (derived here)"
-statement = '''Layer and base in LTE at one temperature emit as one body. By Kirchhoff's law J = 1 minus the reflectivity of the whole, with each mode weakened on the way in and on the way out. The surface of an atmosphere in radiative equilibrium is cooler than its base, so at given base temperature this is an upper bound on the optical flux.'''
+statement = '''Layer and base in LTE at one temperature emit as one body. By Kirchhoff's law J = 1 minus the reflectivity of the whole, with each mode weakened on the way in and on the way out. The surface of an atmosphere in radiative equilibrium is cooler than its base, so at given base temperature this is an upper bound on the optical flux. It is not a bound on the optical excess at a given X-ray spectrum.'''
 latex = '''J=1-\tfrac12\sum_{jj'}e^{-\tau_j(\mathbf k)/\mu}R_{jj'}\,e^{-\tau_{j'}(\mathbf k')/\mu}'''
 source = "van_adelsberg_2005_condensed_surface"
 locator = "eqs. 7a, 7b, 8 (p. 4-5)"
@@ -873,3 +873,21 @@ impl = "crates/ns-surf/src/layer.rs"
 verified_by = "crates/ns-surf/src/layer.rs"
 depends_on = ["rt.cond-kirchhoff-law", "rt.cond-bc-mode-reflection", "pipeline.mode-opacities"]
 notes = '''tau_j from the ionised opacities of ns-micro with vacuum polarisation. Scattering, bound species and conversion at the vacuum resonance are left out.'''
+
+[[entry]]
+id = "rt.cond-equilibrium-layer"
+kind = "result"
+domain = "rt"
+name = "Hydrogen layers in radiative equilibrium over condensed iron (computed here)"
+statement = '''Two-mode transfer with an exact Newton solution of radiative equilibrium (lane atm) over the reflecting surface of rt.cond-bc-mode-reflection, tabulated in field, inclination, effective temperature and column. The tabulated quantity is I_j/B_nu(eta T_eff); its flux is the transfer solution's at every energy, its direction dependence a formal solution with specular reflection. Free-free depth scales as g y^2, so the column is quoted at gravity 1.6e14 cm/s^2.'''
+source = "potekhin_2012_condensed_surface"
+locator = "eqs. 29-30 (p. 7)"
+anchor = '''IEX (θk , ϕ) = 12 JX (θk , ϕ)BE (T ) + RXX (θk , ϕ) IEX (π − θk , ϕ)'''
+ocr = "poor"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-surf/src/atmos.rs"
+verified_by = "crates/ns-surf/src/atmos.rs"
+depends_on = ["rt.cond-inner-bc", "rt.cond-bc-mode-reflection", "pipeline.mode-opacities"]
+notes = '''Fully ionised hydrogen. Isothermal column against the closed form of rt.cond-isothermal-layer: 0.0045 of pi B. Formal solution against the transfer: fluxes 0.5 %, directional intensities 1.1 %. The inner 1.2 % of the proton-cyclotron line is bridged.'''

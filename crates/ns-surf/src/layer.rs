@@ -14,7 +14,9 @@
 //! What this leaves out, and which way it moves the optical excess:
 //! * the temperature gradient. In radiative equilibrium the outer layer is
 //!   cooler than the base, so the real optical flux is lower: this is an upper
-//!   bound for a given base temperature;
+//!   bound at given base temperature. It is no bound on the optical excess at a
+//!   given X-ray spectrum, because a thick layer also hardens the X-rays. The
+//!   solved layers in `atmos` decide that; this module is their analytic limit;
 //! * scattering, tau_es = 0.4 y at most, which matters only for the O mode
 //!   above 1 keV;
 //! * bound species, which add opacity below 1 keV at these fields;

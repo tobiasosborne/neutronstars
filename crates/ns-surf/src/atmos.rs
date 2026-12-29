@@ -237,6 +237,8 @@ fn azimuth(phi: f64) -> [f64; NPHI] {
 /// equilibrium over one condensed base.
 pub struct LayerTable {
     pub base: String,
+    /// field nodes present: (first field, ratio, count)
+    pub axis_b: (f64, f64, usize),
     v: Vec<f32>,
 }
 
@@ -263,9 +265,10 @@ impl LayerTable {
         assert!(v.iter().all(|x| x.is_finite()), "LayerTable: non-finite value at B = {b:.3e}");
         v
     }
-    pub fn from_slabs(base: String, slabs: Vec<Vec<f32>>) -> LayerTable {
-        assert!(slabs.len() == TABLE_B.2 && slabs.iter().all(|s| s.len() == TABLE_THETA * MU.len() * NPHI * BLOCK), "LayerTable: slab shapes");
-        LayerTable { base, v: slabs.concat() }
+    /// `first`: index of the first slab on the field axis `TABLE_B`.
+    pub fn from_slabs(base: String, first: usize, slabs: Vec<Vec<f32>>) -> LayerTable {
+        assert!(slabs.len() >= 4 && first + slabs.len() <= TABLE_B.2 && slabs.iter().all(|s| s.len() == TABLE_THETA * MU.len() * NPHI * BLOCK), "LayerTable: slab shapes");
+        LayerTable { base, axis_b: (TABLE_B.0 * TABLE_B.1.powi(first as i32), TABLE_B.1, slabs.len()), v: slabs.concat() }
     }
     /// Solve every model of one field node with lane atm's transfer code.
     /// Columns are followed in T_eff, each solution starting the next.
@@ -300,14 +303,16 @@ impl LayerTable {
         let tmp = path.with_extension("tmp");
         std::fs::write(&tmp, b).and_then(|_| std::fs::rename(&tmp, path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     }
-    /// The whole table from `dir`, as written by the bin `layer_table`.
+    /// The longest run of field nodes solved so far in `dir` by the bin
+    /// `layer_table`. Fields outside the run are refused by the interpolation.
     pub fn load(dir: &Path, name: &str) -> LayerTable {
         let ions = match name { "free" => Ions::Free, "fixed" => Ions::Fixed, _ => panic!("LayerTable: base {name}") };
-        let slab = |i: usize| {
-            let f = dir.join(format!("{name}_{i:02}.slab"));
-            LayerTable::load_slab(&f).unwrap_or_else(|| panic!("no layer table {}: run bin layer_table", f.display()))
-        };
-        LayerTable::from_slabs(Condensed::iron(ions, 1.0).label_text(), (0..TABLE_B.2).map(slab).collect())
+        let have: Vec<Option<Vec<f32>>> = (0..TABLE_B.2).map(|i| LayerTable::load_slab(&dir.join(format!("{name}_{i:02}.slab")))).collect();
+        let run = |i: usize| have[i..].iter().take_while(|s| s.is_some()).count();
+        let first = (0..TABLE_B.2).max_by_key(|i| (run(*i), TABLE_B.2 - i)).unwrap();
+        let n = run(first);
+        assert!(n >= 4, "no layer table {name} in {}: run bin layer_table", dir.display());
+        LayerTable::from_slabs(Condensed::iron(ions, 1.0).label_text(), first, have.into_iter().skip(first).take(n).flatten().collect())
     }
     pub fn load_slab(path: &Path) -> Option<Vec<f32>> {
         let b = std::fs::read(path).ok()?;
@@ -321,7 +326,7 @@ impl LayerTable {
         assert!((MU[0]..=1.0).contains(&mu), "LayerTable: mu = {mu}");
         // the field axis has no sign: Theta > pi/2 is the reversed field
         let (th, ph) = if theta_bn > 0.5 * PI { (PI - theta_bn, phi + PI) } else { (theta_bn, phi) };
-        let (ib, wb) = geometric4(TABLE_B, b, "B");
+        let (ib, wb) = geometric4(self.axis_b, b, "B");
         let nodes: Vec<f64> = (0..TABLE_THETA).map(|i| 0.5 * PI * i as f64 / (TABLE_THETA - 1) as f64).collect();
         let wt = lagrange(&nodes, th);
         let im = MU.partition_point(|m| *m <= mu).saturating_sub(2).min(MU.len() - 4);
@@ -506,7 +511,7 @@ mod tests {
                 })
             })
             .collect();
-        let tab = LayerTable::from_slabs("test".into(), slabs);
+        let tab = LayerTable::from_slabs("test".into(), 0, slabs);
         let mut worst = 0.0f64;
         let nu: Vec<f64> = [0.0021, 0.0079, 0.05, 0.119, 0.131, 0.44, 1.9].iter().map(|e| kev_to_hz(*e)).collect();
         for (b, th, mu, phi) in [(2.0e13, 0.35, 0.52, 0.9), (3.3e12, 1.2, 0.93, 2.4), (7.7e13, 2.2, 0.13, 1.7)] {

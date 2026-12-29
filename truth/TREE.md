@@ -1,6 +1,6 @@
 # Recomputation tree (rendered by truth/check.py; do not edit)
 
-roots: 76; nodes: 515; green: 241, yellow: 274, red: 0
+roots: 77; nodes: 516; green: 241, yellow: 275, red: 0
 
 - 🟡 **colour.reinhard-lwhite-limits** [stub/derivable] Limits of the Lwhite operator — 1 stub(s) below
   - 🟢 **colour.reinhard-white-operator** [leaf/convention] Global operator with burn-out Lwhite, Reinhard eq. 4
@@ -1570,6 +1570,223 @@ roots: 76; nodes: 515; green: 241, yellow: 274, red: 0
 
 - 🟡 **rt.airy-first-zero** [stub/derivable] First zero of the Airy pattern, 1.22 lambda/D — 2 stub(s) below
   - 🟡 **rt.airy-intensity-pattern** [stub/derivable] Airy diffraction pattern of a circular aperture (normalised PSF)
+
+- 🟡 **rt.cond-equilibrium-layer** [owned/derivable] Hydrogen layers in radiative equilibrium over condensed iron (computed here) — 21 stub(s) below
+  - 🟢 **rt.cond-inner-bc** [owned/derivable] Inner boundary condition of a thin atmosphere on a condensed surface, Potekhin 2012 eqs. 29-30
+    - 🟢 **rt.cond-emissivity-definition** [leaf/convention] Normal-mode intensity emitted by the condensed surface, Potekhin 2012 eq. 6
+      - 🟢 **rt.notation-cond-emissivity-fit** [?/?] Notation: emissivities, reflectivities and fit functions
+    - 🟢 **rt.notation-cond-emissivity-fit** [?/?] Notation: emissivities, reflectivities and fit functions
+      - (see above)
+  - 🟢 **rt.cond-bc-mode-reflection** [owned/derivable] Normal-mode reflectivities R_MM' from the r_mj amplitudes, Potekhin 2012 eqs. B.5-B.7
+    - 🟢 **rt.cond-inner-bc** [owned/derivable] Inner boundary condition of a thin atmosphere on a condensed surface, Potekhin 2012 eqs. 29-30
+      - (see above)
+    - 🟢 **rt.cond-reflectivity-from-amplitudes** [leaf/convention] Effective mode reflectivity from reflected-wave amplitudes, Potekhin 2012 eq. A.2
+      - 🟢 **rt.cond-emissivity-definition** [leaf/convention] Normal-mode intensity emitted by the condensed surface, Potekhin 2012 eq. 6
+        - (see above)
+  - 🟡 **pipeline.mode-opacities** [stub/derivable] Normal-mode absorption and scattering opacities
+    - 🟡 **opacity.mode-absorption-opacity** [owned/derivable] Absorption opacity in a normal mode
+      - 🟢 **opacity.mode-polarization-vector** [owned/derivable] Normal-mode polarisation vector
+        - 🟢 **opacity.mode-parameters-k** [owned/derivable] Mode parameters K_j and K_{z,j}
+          - 🟢 **opacity.mode-parameter-beta** [owned/derivable] Polarisation parameter beta (exact form)
+            - 🟢 **opacity.dielectric-tensor-polarizability** [owned/derivable] Plasma plus vacuum dielectric tensor and cyclic polarisabilities
+              - 🟢 **opacity.notation-modes-polarization** [?/?] Normal-mode and dielectric-tensor symbols
+              - 🟢 **opacity.notation-vacuum** [?/?] Vacuum-polarisation symbols
+          - 🟢 **opacity.dielectric-tensor-polarizability** [owned/derivable] Plasma plus vacuum dielectric tensor and cyclic polarisabilities
+            - (see above)
+        - 🟢 **opacity.notation-modes-polarization** [?/?] Normal-mode and dielectric-tensor symbols
+          - (see above)
+      - 🟡 **opacity.ff-cross-section-finite-proton-mass** [owned/derivable] Free-free cross section with finite proton mass (PC03 main result)
+        - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
+          - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
+            - 🟢 **opacity.quantisation-parameter-beta-e** [owned/derivable] Electron quantisation parameter beta_e
+              - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+              - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
+                - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
+                - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+                  - (see above)
+            - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+              - 🟢 **opacity.notation-opacity-symbols** [?/?] Opacity, cross-section and collision-frequency symbols
+          - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+            - (see above)
+        - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
+          - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
+            - (see above)
+        - 🟡 **opacity.approx-ff-non-born-correction** [stub/fit] Born free-free Coulomb logarithm rescaled to the non-Born Gaunt factor
+          - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+            - (see above)
+          - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
+            - (see above)
+    - 🟡 **opacity.mode-scattering-opacity** [owned/derivable] Scattering opacity between normal modes
+      - 🟢 **opacity.mode-polarization-vector** [owned/derivable] Normal-mode polarisation vector
+        - (see above)
+      - 🟢 **opacity.scattering-electron-magnetic** [owned/derivable] Magnetic electron scattering cross section
+        - 🟢 **opacity.thomson-cross-section** [owned/derivable] Nonmagnetic Thomson cross section
+          - 🟢 **opacity.notation-opacity-symbols** [?/?] Opacity, cross-section and collision-frequency symbols
+            - (see above)
+        - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
+          - (see above)
+        - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+          - (see above)
+      - 🟢 **opacity.scattering-proton-magnetic** [owned/derivable] Magnetic proton scattering cross section
+        - 🟢 **opacity.thomson-cross-section** [owned/derivable] Nonmagnetic Thomson cross section
+          - (see above)
+        - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
+          - (see above)
+      - 🟡 **opacity.approx-isotropic-scattering** [stub/derivable] Isotropic scattering in magnetic radiative transfer
+    - 🟡 **pipeline.free-free-opacity** [stub/derivable] Free-free absorption (B = 0 and magnetic)
+      - 🟢 **opacity.ff-cross-section-cold-plasma** [owned/derivable] Free-free cross section in the cold-plasma, infinite-proton-mass form
+        - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
+          - (see above)
+        - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
+          - (see above)
+      - 🟡 **opacity.ff-cross-section-finite-proton-mass** [owned/derivable] Free-free cross section with finite proton mass (PC03 main result)
+        - (see above)
+      - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+        - (see above)
+      - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
+        - (see above)
+      - 🟡 **opacity.approx-ff-non-born-correction** [stub/fit] Born free-free Coulomb logarithm rescaled to the non-Born Gaunt factor
+        - (see above)
+      - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
+        - (see above)
+      - 🟢 **opacity.quantisation-parameter-beta-e** [owned/derivable] Electron quantisation parameter beta_e
+        - (see above)
+      - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
+        - (see above)
+      - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
+        - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
+          - (see above)
+      - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
+        - (see above)
+      - 🟢 **opacity.ff-opacity-kramers-gaunt-mcphac** [owned/derivable] B = 0 free-free opacity, Kramers form with Gaunt factor (McPHAC)
+        - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+          - (see above)
+        - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
+          - (see above)
+        - 🟢 **opacity.notation-opacity-symbols** [?/?] Opacity, cross-section and collision-frequency symbols
+          - (see above)
+      - 🟡 **opacity.approx-ff-proton-collisions-negligible** [stub/derivable] Proton-proton collision absorption neglected
+        - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
+          - (see above)
+      - 🟡 **pipeline.gaunt-factor** [stub/derivable] Thermally averaged free-free Gaunt factor from Coulomb wavefunctions
+        - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+          - (see above)
+        - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
+          - 🟢 **const.speed-of-light** [leaf/measured] Speed of light in vacuum
+          - 🟢 **const.newtonian-gravitation** [leaf/measured] Newtonian constant of gravitation
+          - 🟢 **const.planck** [leaf/measured] Planck constant
+          - 🟢 **const.hbar** [leaf/measured] Reduced Planck constant
+          - 🟢 **const.elementary-charge** [leaf/measured] Elementary charge
+          - 🟢 **const.boltzmann** [leaf/measured] Boltzmann constant
+          - 🟢 **const.electron-mass** [leaf/measured] Electron mass
+          - 🟢 **const.electron-mass-energy-mev** [leaf/measured] Electron mass energy equivalent in MeV
+          - 🟢 **const.proton-mass** [leaf/measured] Proton mass
+          - 🟢 **const.proton-electron-mass-ratio** [leaf/measured] Proton-electron mass ratio
+          - 🟢 **const.atomic-mass-constant** [leaf/measured] Atomic mass constant (unified atomic mass unit)
+          - 🟢 **const.unified-atomic-mass-unit** [leaf/measured] Unified atomic mass unit u
+          - 🟢 **const.electron-volt** [leaf/measured] Electron volt in joules
+          - 🟢 **const.stefan-boltzmann** [leaf/measured] Stefan-Boltzmann constant
+          - 🟢 **const.first-radiation-constant** [leaf/measured] First radiation constant
+          - 🟢 **const.second-radiation-constant** [leaf/measured] Second radiation constant
+          - 🟢 **const.vacuum-permeability** [leaf/measured] Vacuum magnetic permeability
+          - 🟢 **const.vacuum-permittivity** [leaf/measured] Vacuum electric permittivity
+          - 🟢 **const.fine-structure** [leaf/measured] Fine-structure constant
+          - 🟢 **const.classical-electron-radius** [leaf/measured] Classical electron radius
+          - 🟢 **const.thomson-cross-section** [leaf/measured] Thomson cross section
+          - 🟢 **const.bohr-radius** [leaf/measured] Bohr radius
+          - 🟢 **const.rydberg-constant** [leaf/measured] Rydberg constant
+          - 🟢 **const.rydberg-frequency** [leaf/measured] Rydberg frequency
+          - 🟢 **const.rydberg-energy-joule** [leaf/measured] Rydberg energy in joules
+          - 🟢 **const.rydberg-energy-ev** [leaf/measured] Rydberg energy in electronvolts
+          - 🟢 **const.hartree-energy** [leaf/measured] Hartree energy in joules
+          - 🟢 **const.bohr-magneton** [leaf/measured] Bohr magneton
+          - 🟢 **const.au** [leaf/convention] Astronomical unit (IAU 2012 B2, exact)
+          - 🟢 **const.parsec** [leaf/convention] Parsec (IAU 2015 B2, exact 648000/pi au)
+            - 🟢 **const.au** [leaf/convention] Astronomical unit (IAU 2012 B2, exact)
+              - (see above)
+          - 🟢 **const.gm-sun-nominal** [leaf/convention] Nominal solar mass parameter (GM)^N_sun
+          - 🟢 **const.gm-sun-nominal-cgs** [owned/derivable] (GM)^N_sun in CGS
+            - 🟢 **const.gm-sun-nominal** [leaf/convention] Nominal solar mass parameter (GM)^N_sun
+              - (see above)
+          - 🟢 **const.m-sun-nominal-cgs** [owned/derivable] Solar mass from (GM)^N_sun / G in grams
+            - 🟢 **const.gm-sun-nominal** [leaf/convention] Nominal solar mass parameter (GM)^N_sun
+              - (see above)
+            - 🟢 **const.newtonian-gravitation** [leaf/measured] Newtonian constant of gravitation
+              - (see above)
+          - 🟢 **const.erg-joule** [leaf/convention] Erg in joules (CGS energy unit)
+          - 🟢 **const.gauss-tesla** [leaf/convention] Gauss in tesla (CGS magnetic flux density)
+          - 🟢 **const.notation-atomic** [leaf/measured] Notation: atomic and electromagnetic constants (CODATA 2018)
+      - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
+        - (see above)
+    - 🟡 **pipeline.scattering-opacity** [stub/derivable] Electron and proton scattering cross sections
+      - 🟢 **opacity.thomson-cross-section** [owned/derivable] Nonmagnetic Thomson cross section
+        - (see above)
+      - 🟢 **opacity.thomson-opacity-mcphac** [owned/derivable] Reduced Thomson scattering opacity (McPHAC)
+        - 🟢 **opacity.thomson-cross-section** [owned/derivable] Nonmagnetic Thomson cross section
+          - (see above)
+        - 🟢 **opacity.notation-opacity-symbols** [?/?] Opacity, cross-section and collision-frequency symbols
+          - (see above)
+      - 🟢 **opacity.scattering-electron-magnetic** [owned/derivable] Magnetic electron scattering cross section
+        - (see above)
+      - 🟢 **opacity.scattering-proton-magnetic** [owned/derivable] Magnetic proton scattering cross section
+        - (see above)
+      - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
+        - (see above)
+      - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
+        - (see above)
+      - 🟢 **opacity.plasma-frequency** [owned/derivable] Electron plasma frequency
+        - 🟢 **opacity.notation-particles-plasma** [?/?] Particle, thermodynamic and plasma symbols
+      - 🟢 **rt.cond-ion-cyclotron-energy** [owned/derivable] Ion cyclotron energy, Potekhin 2012 eq. 8
+        - 🟢 **rt.notation-cond-energies-geometry** [?/?] Notation: energies, field and angle geometry of the condensed surface
+      - 🟡 **rt.dipole-phase-function-mcphac** [stub/derivable] Dipole (Rayleigh) and isotropic Thomson scattering kernels (McPHAC)
+        - 🟡 **rt.source-function-mcphac** [stub/derivable] Source function with anisotropic Thomson scattering (McPHAC)
+          - 🟡 **rt.feautrier-second-order-mcphac** [stub/derivable] Feautrier second-order transfer equation (McPHAC)
+            - 🟢 **rt.notation-mcphac** [?/?] McPHAC plane-parallel RT notation (Haakonsen 2012)
+          - 🟡 **rt.approx-coherent-scattering-mcphac** [stub/derivable] Coherent (non-Compton) scattering (McPHAC)
+      - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
+        - (see above)
+    - 🟡 **pipeline.polarisation-modes** [stub/derivable] Normal modes of the magnetised plasma plus vacuum
+      - 🟢 **opacity.dielectric-tensor-polarizability** [owned/derivable] Plasma plus vacuum dielectric tensor and cyclic polarisabilities
+        - (see above)
+      - 🟢 **opacity.mode-polarization-vector** [owned/derivable] Normal-mode polarisation vector
+        - (see above)
+      - 🟢 **opacity.mode-parameters-k** [owned/derivable] Mode parameters K_j and K_{z,j}
+        - (see above)
+      - 🟢 **opacity.mode-parameter-beta** [owned/derivable] Polarisation parameter beta (exact form)
+        - (see above)
+      - 🟡 **opacity.approx-mode-beta-small-polarizability** [stub/derivable] Small-polarisability form of beta
+        - 🟢 **opacity.mode-parameter-beta** [owned/derivable] Polarisation parameter beta (exact form)
+          - (see above)
+      - 🟢 **opacity.plasma-frequency** [owned/derivable] Electron plasma frequency
+        - (see above)
+      - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
+        - (see above)
+      - 🟡 **rt.mode-stokes-relations-val** [stub/derivable] Mode intensities from Stokes parameters and back (VAL06)
+        - 🟡 **rt.two-mode-transfer-val** [stub/derivable] Mode transfer equation in Thomson optical depth (VAL06)
+          - 🟢 **rt.notation-val** [?/?] Two-mode RT with vacuum conversion notation (van Adelsberg & Lai 2006)
+      - 🟡 **pipeline.vacuum-polarisation** [stub/derivable] QED vacuum-polarisation coefficients
+        - 🟡 **opacity.vacuum-coeffs-heyl-hernquist** [owned/derivable] Vacuum polarisation coefficients for arbitrary field (Heyl-Hernquist form)
+          - 🟢 **opacity.notation-vacuum** [?/?] Vacuum-polarisation symbols
+            - (see above)
+          - 🟡 **opacity.approx-vacuum-low-energy** [stub/derivable] Vacuum polarisation from the Euler-Heisenberg Lagrangian, added linearly
+            - 🟢 **opacity.dielectric-tensor-polarizability** [owned/derivable] Plasma plus vacuum dielectric tensor and cyclic polarisabilities
+              - (see above)
+        - 🟡 **opacity.vacuum-coeffs-weak-field** [owned/derivable] Vacuum polarisation coefficients, weak-field limit
+          - 🟢 **opacity.notation-vacuum** [?/?] Vacuum-polarisation symbols
+            - (see above)
+          - 🟢 **opacity.field-qed-bq** [owned/derivable] QED critical field B_Q
+            - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
+              - (see above)
+          - 🟡 **opacity.approx-vacuum-low-energy** [stub/derivable] Vacuum polarisation from the Euler-Heisenberg Lagrangian, added linearly
+            - (see above)
+        - 🟡 **opacity.approx-vacuum-low-energy** [stub/derivable] Vacuum polarisation from the Euler-Heisenberg Lagrangian, added linearly
+          - (see above)
+        - 🟢 **opacity.field-qed-bq** [owned/derivable] QED critical field B_Q
+          - (see above)
+        - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
+          - (see above)
+      - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
+        - (see above)
 
 - 🟡 **rt.cond-isothermal-layer** [owned/derivable] Emission of an isothermal absorbing layer on a reflecting base (derived here) — 21 stub(s) below
   - 🟢 **rt.cond-kirchhoff-law** [owned/derivable] Kirchhoff emission of a macroscopic body, van Adelsberg 2005 eqs. 7-8

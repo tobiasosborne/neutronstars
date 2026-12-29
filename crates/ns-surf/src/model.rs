@@ -89,8 +89,9 @@ pub fn grid(name: &str, j: &Joint, cache: &Path) -> KernelGrid {
         use crate::atmos::*;
         let table = LayerTable::load(&cache.join("layers"), base);
         let zs: Vec<f64> = (0..4).map(|i| 1.08 + 0.16 * i as f64).collect();
-        let top = TABLE_B.0 * TABLE_B.1.powi(TABLE_B.2 as i32 - 1);
-        let bs: Vec<f64> = b_grid().into_iter().filter(|b| *b < top).collect();
+        // every field of the star, from the pole to the equator (>= a B_pole, a >= 1/2)
+        let (lo, ratio, n) = table.axis_b;
+        let bs: Vec<f64> = b_grid().into_iter().filter(|b| *b < lo * ratio.powi(n as i32 - 1) && 0.5 * b > lo).collect();
         for (i, g) in KernelGrid::family(&zs, &bs, &j.nu, &table, 12, 16).into_iter().enumerate() {
             g.save(&cache_file(&format!("re-{base}@{i}"), cache));
         }
@@ -326,6 +327,48 @@ mod tests {
         println!("equatorial spin-down field: expected {want:.3e} [3.2e19 sqrt(P Pdot)], computed {equatorial:.3e}, tol 1 %");
         assert!((equatorial / want - 1.0).abs() < 0.01);
         println!("polar field for 1.4 Msun, 13 km: {:.2e} G", spin_down_field(1.4 * GM_SUN / G_NEWTON, 1.3e6).0);
+    }
+
+    /// Injected blackbody stars come back from synthetic LETG, pn and HST data
+    /// with counting noise and calibration errors.
+    #[test]
+    fn injected_blackbody_parameters_are_recovered() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let j = Joint::load(&root.join("data"), &root.join("../../refs"));
+        let grid = KernelGrid::new(&opz_grid(), &[1e13], &j.nu, &BlackbodySurface, 4, 4);
+        fn problem<'a>(j: &'a Joint, grid: &'a KernelGrid) -> Problem<'a> {
+            Problem { j, grid, map: MapChoice::Uniform, optical: Optical::Same, xray_only: false, pins: vec![], timing: false }
+        }
+        let pr = problem(&j, &grid);
+        let truth = [13.55, 1.4, 12.0, 123.0, 2.5, -2.0, -2.5, 1.2, 0.08, 0.5, 0.2, 1.0];
+        let (m, v) = pr.star(&truth);
+        // what the data can see: kT at infinity, R_inf/d, N_H, A_V
+        let seen = |p: &[f64]| {
+            let opz = (1.0 - 2.0 * p[1] * GM_SUN / (p[2] * 1e5 * C_LIGHT * C_LIGHT)).powf(-0.5);
+            [p[0].exp() * K_B / EV / opz, p[2] * opz / p[3], p[7], p[8]]
+        };
+        let n = 8u64;
+        let runs: Vec<([f64; 4], f64, f64)> = (0..n)
+            .into_par_iter()
+            .map(|s| {
+                let syn = j.synthetic(&m, &v, &mut Rng::new(900 + s));
+                let q = problem(&syn, &grid);
+                let (p, c) = q.best_from(2, &[]);
+                (seen(&p), c, q.eval(&truth, &mut q.work(), false).unwrap().0)
+            })
+            .collect();
+        let data = (j.letg.bins + j.pn.bins + 4) as f64;
+        let mean = |f: &dyn Fn(&([f64; 4], f64, f64)) -> f64| runs.iter().map(f).sum::<f64>() / n as f64;
+        let (at_truth, sd) = (mean(&|r| r.2), (2.0 * data / n as f64).sqrt());
+        println!("chi^2 at the injected star: expected {data} +- {sd:.1} [number of data], computed {at_truth:.1}, tol 4 sigma; at the blind fit {:.1}", mean(&|r| r.1));
+        assert!((at_truth - data).abs() < 4.0 * sd);
+        assert!(runs.iter().all(|r| r.1 < r.2 + 0.5), "a blind fit is worse than the truth");
+        for (k, name) in ["kT_inf/eV", "R_inf/d km/pc", "N_H/1e20", "A_V"].iter().enumerate() {
+            let (mu, t) = (mean(&|r| r.0[k]), seen(&truth)[k]);
+            let s = (runs.iter().map(|r| (r.0[k] - mu).powi(2)).sum::<f64>() / (n as f64 - 1.0) / n as f64).sqrt();
+            println!("{name}: injected {t:.4}, recovered {mu:.4} +- {s:.4}, {:+.1} sigma, tol 4 sigma", (mu - t) / s);
+            assert!((mu - t).abs() < 4.0 * s);
+        }
     }
 
     #[test]

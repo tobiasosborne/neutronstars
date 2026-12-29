@@ -2,7 +2,7 @@
 //! Usage: re_layer base=black|free|fixed b=G theta=deg y=a,b,.. teff=K g=cm/s2
 //! For every column: temperature profile, and the local spectrum seen as an
 //! X-ray blackbody (T_x, dilution A) with its optical excess.
-use ns_atm::ionised::IonisedMicro;
+use ns_atm::ionised::{IonisedMicro, Rates};
 use ns_atm::solver::*;
 use ns_atm::transfer::{BlackBase, LowerBoundary};
 use ns_surf::atmos::CondensedBase;
@@ -25,7 +25,9 @@ fn main() {
         "fixed" => Box::new(CondensedBase::new(&Condensed::iron(Ions::Fixed, 1.0), b)),
         o => panic!("base={o}"),
     };
-    let med = IonisedMicro::new(b, f("vac", 1.0) != 0.0);
+    // rates=1: fixed ion, Born, as in the published models (verification only)
+    let rates = if f("rates", 0.0) != 0.0 { Rates::FixedIonBorn } else { Rates::Exact };
+    let med = IonisedMicro::with_rates(b, f("vac", 1.0) != 0.0, rates);
     // rest-frame energies for 1+z = 1.2: 2.6 to 7.3 eV and 0.15 to 0.7 keV at Earth
     let opt = [0.0031, 0.0045, 0.0062, 0.0088];
     let xr: Vec<f64> = (0..23).map(|i| 0.18 + 0.03 * i as f64).collect();

@@ -82,6 +82,12 @@ fn normal_incidence_reduces_to_the_two_circular_indices() {
             let want = 1.0 - 0.5 * (rf(d.plus) + rf(d.minus));
             let got = emissivity(&s.reflect(kev_to_hz(e_kev), 1.0, 0.0, 0.0));
             check(&format!("J_normal {ions:?} {e_kev} keV"), want, got, 1e-11, "vA05 eq. 16");
+            // The eigenwave of eps + g has E_y = -i E_x, so with s = y, p = x it
+            // has C_sp = -i |E_p|^2 and V = -2 Im C_sp = +I: V is the difference
+            // of the two circular emissivities, and there is no linear part.
+            let st = emissivity_stokes(&s.reflect(kev_to_hz(e_kev), 1.0, 0.0, 0.0));
+            check(&format!("V_normal {ions:?} {e_kev} keV"), 0.5 * (rf(d.minus) - rf(d.plus)), st.v, 1e-11, "circular eigenwaves");
+            assert!(st.q.abs() < 1e-12 && st.u.abs() < 1e-12, "linear polarisation along the axis: {st:?}");
         }
     }
 }
@@ -191,4 +197,34 @@ fn mode_reflectivities_conserve_energy_and_match_the_stokes_emissivity() {
     let m = mode_reflectivity(&r, 0.5, 0.0, 0.0);
     println!("B along n: R_XX = |r_ss|^2 {:.6} {:.6}, R_OO = |r_pp|^2 {:.6} {:.6}", m[0][0], r[0][0].norm2(), m[1][1], r[1][1].norm2());
     assert!((m[0][0] - r[0][0].norm2()).abs() < 1e-14 && (m[1][1] - r[1][1].norm2()).abs() < 1e-14);
+}
+
+#[test]
+fn infinitely_heavy_free_ions_are_fixed_ions() {
+    // same electron density, ion mass times 1e9: component by component, so that
+    // the sense of rotation of the electrons is the same in both limits
+    let free = CondensedSurface::new(1e13, 26.0, 55.845e9, 7e4 * 1e9, 4e17, 2e18, Ions::Free);
+    let fixed = CondensedSurface::new(1e13, 26.0, 55.845, 7e4, 4e17, 2e18, Ions::Fixed);
+    for e in [0.002, 0.03, 0.6] {
+        let (a, b) = (free.dielectric(kev_to_hz(e)), fixed.dielectric(kev_to_hz(e)));
+        for (name, x, y) in [("plus", a.plus, b.plus), ("minus", a.minus, b.minus), ("par", a.par, b.par)] {
+            let d = (x - y).abs() / y.abs();
+            println!("{e} keV, {name}: relative difference {d:.1e}, tolerance 1e-5");
+            assert!(d < 1e-5);
+        }
+        // electrons turn one way: the two circular components differ
+        assert!((b.plus - b.minus).abs() > 1e-3 * b.plus.abs());
+    }
+}
+
+#[test]
+fn modes_along_the_field_are_degenerate_but_defined() {
+    // k, n and B parallel: no projected field, any basis will do; the sum over
+    // incident modes must still be the reflectivity
+    let c = CondensedSurface::new(1e13, 26.0, 55.845, 7e4, 4e17, 2e18, Ions::Free);
+    let r = c.reflect(kev_to_hz(0.05), 1.0, 0.0, 0.0);
+    let m = mode_reflectivity(&r, 1.0, 0.0, 0.0);
+    let (got, want) = (0.5 * m.iter().flatten().sum::<f64>(), 1.0 - emissivity(&r));
+    println!("k along B along n: mean reflectivity expected {want:.12} [Stokes emissivity], computed {got:.12}, tol 1e-12");
+    assert!((got - want).abs() < 1e-12);
 }
