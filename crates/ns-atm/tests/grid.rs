@@ -7,6 +7,14 @@ use ns_atm::solver::*;
 use proptest::prelude::*;
 use std::f64::consts::FRAC_PI_2;
 
+#[test]
+fn an_axis_of_one_node_admits_only_that_value() {
+    let a = Axis::log(1.6e14, 1.6e14, 1);
+    assert_eq!((a.nodes.clone(), a.weights(1.6e14).unwrap()), (vec![1.6e14], vec![1.0]));
+    assert!(a.weights(1.601e14).is_err() && a.weights(1.599e14).is_err());
+    assert!(std::panic::catch_unwind(|| Axis::log(1.0, 2.0, 1)).is_err());
+}
+
 proptest! {
     #[test]
     fn chebyshev_axis_reproduces_polynomials_of_the_logarithm(n in 2usize..9, f in 0.0f64..1.0, c in proptest::collection::vec(-1.0f64..1.0, 9)) {
@@ -40,9 +48,10 @@ fn a_small_grid_reproduces_models_between_its_nodes() {
     let medium = |b: f64| -> Box<dyn ns_atm::medium::Medium> { Box::new(IonisedStub::new(b, true)) };
     let build = Build { axes, layout: layout.clone(), config: cfg.clone(), label: "test".into() };
     let raw = build.compute(&medium, None, None).unwrap();
-    let grid = AtmGrid::compress(&build, &raw, 1e-2);
-    println!("{} models, {} basis tables, residual {:.1e} (tol 1e-2)", raw.len(), grid.rank(), grid.truncation());
-    assert!(grid.truncation() <= 1e-2 && grid.rank() < raw.len());
+    let models = raw.len();
+    let grid = AtmGrid::compress(&build, raw, 1e-2);
+    println!("{} models, {} basis tables, residual {:.1e} (tol 1e-2)", models, grid.rank(), grid.truncation());
+    assert!(grid.truncation() <= 1e-2 && grid.rank() < models);
 
     // the file format is exact, and notices damage
     let file = std::env::temp_dir().join(format!("ns-atm-grid-test-{}", std::process::id()));
@@ -92,4 +101,31 @@ fn a_small_grid_reproduces_models_between_its_nodes() {
         assert!(grid.bind(&ModelPoint { teff: bad.0, b: bad.1, theta_bn: bad.2, gravity: bad.3, column: Extent::SemiInfinite }).is_err(), "{bad:?}");
     }
     assert!(grid.bind(&ModelPoint { teff: 4.5e5, b: 1.4e13, theta_bn: 0.1, gravity: 1.5e14, column: Extent::Finite(1.0) }).is_err());
+}
+
+/// Tables kept on disk are found again by what they contain, never by their place in the grid.
+#[test]
+fn an_interrupted_build_continues_and_a_changed_build_starts_afresh() {
+    let layout = Layout { below: 36, above: 40, angles: 16, mus: 4, ..Layout::default() };
+    let cfg = SolverConfig { elements: 10, rings: 4, azimuths: 4, nu_panels: 1.0, coarse_nu: (2, 1.0), tol: 1e-3, ..SolverConfig::default() };
+    let axes = |t: f64| Axes { teff: Axis::log(4e5, t, 2), b: Axis::log(1.5e13, 1.5e13, 1), theta: 2, gravity: Axis::log(1.6e14, 1.6e14, 1), column: None };
+    let medium = |b: f64| -> Box<dyn ns_atm::medium::Medium> { Box::new(IonisedStub::new(b, true)) };
+    let build = |t: f64, c: &SolverConfig| Build { axes: axes(t), layout: layout.clone(), config: c.clone(), label: "test".into() };
+    let dir = std::env::temp_dir().join(format!("ns-atm-store-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let files = || std::fs::read_dir(&dir).unwrap().count();
+    let same = |a: &[Raw], b: &[Raw]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.up == b.up && a.profile == b.profile);
+    let first = build(5e5, &cfg).compute(&medium, None, Some(&dir)).unwrap();
+    assert_eq!(files(), 4);
+    let again = build(5e5, &cfg).compute(&medium, None, Some(&dir)).unwrap();
+    assert!(same(&first, &again) && files() == 4, "continued build differs");
+    // half of the models are shared, the other half have another T_eff
+    let other = build(4.5e5, &cfg).compute(&medium, None, Some(&dir)).unwrap();
+    let fresh = build(4.5e5, &cfg).compute(&medium, None, None).unwrap();
+    println!("4 models, then 2 more: {} files (expected 6)", files());
+    assert!(same(&other, &fresh) && files() == 6, "tables of another grid were taken over");
+    // another resolution shares nothing
+    build(5e5, &SolverConfig { elements: 11, ..cfg.clone() }).compute(&medium, None, Some(&dir)).unwrap();
+    assert_eq!(files(), 10);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

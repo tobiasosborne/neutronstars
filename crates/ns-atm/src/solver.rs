@@ -623,8 +623,8 @@ impl<'a> Problem<'a> {
                 *lu = Some(Lu::new(coarse.jacobian(theta, &cs, &coarse.balance(theta, &cs).totals, 0), theta.len()));
                 lap("coarse jacobian");
             }
-            // forcing term: quadratic convergence needs a linear residual ~ err
-            let eta = (0.1 * err).clamp(1e-9, 1e-2);
+            // forcing term: quadratic convergence needs a linear residual ~ err, the last step no more than tol
+            let eta = (0.1 * err).max(0.05 * tol / err).clamp(1e-9, 1e-2);
             let (mut d, _lr, its) = gmres(
                 |v| self.jvp(theta, &sys, &bal.totals, v, (0.1 * eta).max(1e-11)),
                 lu.as_ref().unwrap(),

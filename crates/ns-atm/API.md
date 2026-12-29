@@ -62,7 +62,9 @@ atmosphere uses the diffusion condition and no `LowerBoundary`.
 ## 3. Solving one model
 
 ```rust
-let medium = IonisedMicro::with_rates(b, true, Rates::Exact);      // fully ionised hydrogen from ns-micro
+let medium = IonisedMicro::new(b, true);      // fully ionised hydrogen from ns-micro
+// Collision rates are computed when first needed and shared by all fields of the process. To keep them:
+CoulombTable::shared(Rates::Exact).save(path)?;   // and .load(path)? at the next start
 let spec = ModelSpec { teff, gravity, theta_bn, column: Extent::SemiInfinite /* or Finite(y in g/cm^2) */ };
 let atm  = solve(&medium, None /* or Some(&base) */, &spec, &SolverConfig::default())?;   // Err if not converged
 atm.m, atm.temperature, atm.density       // column mass g/cm^2, K, g/cm^3 at the depth nodes

@@ -33,6 +33,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 
 /// Panel width of the blocked elimination.
 const NB: usize = 32;
+const _: () = assert!(NB % 4 == 0);
 
 impl Lu {
     /// Factor the row-major n x n matrix `a`.
@@ -80,8 +81,8 @@ impl Lu {
             }
             for r in lo.chunks_exact_mut(n) {
                 let (l, t) = r.split_at_mut(k1);
-                let mut k = k0;
-                while k + 4 <= k1 {
+                // rows below the panel exist only if it is full, so its width is a multiple of four
+                for k in (k0..k1).step_by(4) {
                     let [f0, f1, f2, f3] = [l[k], l[k + 1], l[k + 2], l[k + 3]];
                     let row = |i: usize| &up[(k + i) * n + k1..][..n - k1];
                     let (x0, x1, x2, x3) = (row(0), row(1), row(2), row(3));
@@ -89,11 +90,6 @@ impl Lu {
                     for j in 0..n - k1 {
                         t[j] = (-f3).mul_add(x3[j], (-f2).mul_add(x2[j], (-f1).mul_add(x1[j], (-f0).mul_add(x0[j], t[j]))));
                     }
-                    k += 4;
-                }
-                while k < k1 {
-                    axpy(t, l[k], &up[k * n + k1..][..n - k1]);
-                    k += 1;
                 }
             }
         }
@@ -133,6 +129,12 @@ mod tests {
             let x: Vec<f64> = (0..n).map(|_| r()).collect();
             let b: Vec<f64> = (0..n).map(|i| (0..n).map(|j| a[i * n + j] * x[j]).sum()).collect();
             let lu = Lu::new(a.clone(), n);
+            // the pivot is the largest entry of its column: no multiplier exceeds one
+            for i in 0..n {
+                for j in 0..i {
+                    prop_assert!(lu.a[i * n + j].abs() <= 1.0, "multiplier {i} {j} = {}", lu.a[i * n + j]);
+                }
+            }
             let y = lu.solve(&b);
             // backward stable: the residual is small whatever the condition number
             let yn = y.iter().fold(0.0f64, |m, v| m.max(v.abs()));

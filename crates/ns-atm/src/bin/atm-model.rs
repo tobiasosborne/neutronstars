@@ -1,7 +1,7 @@
 //! Solve one model and print it. Usage: atm-model key=value ...
 //! keys: teff g b theta(deg) column vac conv(partial|none|complete) elements rings azimuths order panels mtop mbot tol spec=1 prof=1 serial=1 opac(micro|fixedion|stub) flux=FILE (photon energies in keV: prints E, F_E in erg/s/cm^2/keV)
 use ns_atm::consts::*;
-use ns_atm::ionised::{IonisedMicro, Rates};
+use ns_atm::ionised::{CoulombTable, IonisedMicro, Rates};
 use ns_atm::medium::{IonisedStub, Medium};
 use ns_atm::solver::*;
 use ns_atm::transfer::{BlackBase, Conversion, LowerBoundary};
@@ -20,19 +20,15 @@ fn main() {
     let f = |k: &str, d: f64| a.get(k).map(|v| v.parse::<f64>().unwrap_or_else(|_| panic!("bad number {k}={v}"))).unwrap_or(d);
     let d = SolverConfig::default();
     let (b, vac) = (f("b", 1.5e13), f("vac", 1.0) != 0.0);
-    // NS_ATM_CACHE=dir keeps the exact collision rates of each field between runs
-    let cache = std::env::var_os("NS_ATM_CACHE").map(|d| std::path::PathBuf::from(d).join(format!("rates-{}-{b:e}.bin", a.get("opac").map_or("micro", |s| s))));
-    let mut rates: Option<Arc<IonisedMicro>> = None;
-    let med: Arc<dyn Medium + Send + Sync> = match a.get("opac").map(|s| s.as_str()).unwrap_or("micro") {
-        o @ ("micro" | "fixedion") => {
-            let m = IonisedMicro::with_rates(b, vac, if o == "micro" { Rates::Exact } else { Rates::FixedIonBorn });
-            if let Some(f) = &cache {
-                if f.exists() {
-                    m.load(f).unwrap_or_else(|e| panic!("{e}"));
-                }
-            }
-            rates.insert(Arc::new(m)).clone()
-        }
+    // NS_ATM_CACHE=dir keeps the collision rates between runs
+    let opac = a.get("opac").map_or("micro", |s| s.as_str());
+    let rates = CoulombTable::shared(if opac == "fixedion" { Rates::FixedIonBorn } else { Rates::Exact });
+    let cache = std::env::var_os("NS_ATM_CACHE").map(|d| std::path::PathBuf::from(d).join(format!("rates-{opac}.bin")));
+    if let Some(f) = cache.as_ref().filter(|f| f.exists()) {
+        rates.load(f).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let med: Arc<dyn Medium + Send + Sync> = match opac {
+        "micro" | "fixedion" => Arc::new(IonisedMicro::with_table(b, vac, rates.clone())),
         "stub" => Arc::new(IonisedStub::new(b, vac)),
         o => panic!("opac={o}"),
     };
@@ -113,7 +109,7 @@ fn main() {
             println!("E {:.5e} F_X {:.5e} F_O {:.5e} bb {:.5e}", e, fl[0], fl[1], std::f64::consts::PI * planck(nu, spec.teff).0);
         }
     }
-    if let (Some(f), Some(m)) = (&cache, &rates) {
-        m.save(f).unwrap();
+    if let Some(f) = &cache {
+        rates.save(f).unwrap();
     }
 }
