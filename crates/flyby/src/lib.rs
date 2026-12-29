@@ -8,6 +8,7 @@ pub mod preview;
 pub mod session;
 pub mod shot;
 pub mod sky;
+pub mod surface;
 pub mod trace;
 
 pub use session::Session;

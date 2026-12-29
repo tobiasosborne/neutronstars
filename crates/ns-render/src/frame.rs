@@ -133,15 +133,13 @@ struct Ctx<'a, const NB: usize> {
     view: View,
     nb: usize,
     lens: LensTable,
-    disc: DiscImage,
+    disc: DiscImage<NB>,
     forms: RowForms,
     disc_box: Option<(f64, f64, f64, f64)>,
     /// Cloud points in pixels, and `nc` fluxes each.
     cloud: Option<(Vec<(f64, f64)>, Vec<f64>)>,
     diffuse: Option<(&'a dyn DiffuseSky, ShiftTable<NB>, BitTable<3>)>,
     stars: Option<(&'a PointCatalogue, ShiftTable<NB>, ImageTables)>,
-    /// Fluxes of the `Kind::Point`s, in units of 1/FLUX_SCALE.
-    point: Vec<[f32; NB]>,
 }
 
 struct Buf<const NB: usize> {
@@ -152,6 +150,8 @@ struct Buf<const NB: usize> {
     raster: Vec<[f32; NB]>,
     rows: Vec<[f32; NB]>,
     r2: Vec<f32>,
+    /// Pixels where a temperature map bends.
+    sharp: Vec<bool>,
     /// Half-pixel cells of the star's edge, valid where `stamp` == `epoch`.
     cells: Vec<[f32; NB]>,
     stamp: Vec<u32>,
@@ -169,9 +169,9 @@ struct Buf<const NB: usize> {
 impl<const NB: usize> Buf<NB> {
     fn new() -> Self {
         Buf {
-            pts: vec![], out: vec![], star: vec![], raster: vec![], rows: vec![], r2: vec![], cells: vec![], stamp: vec![], epoch: 0, nodes: vec![],
+            pts: vec![], out: vec![], star: vec![], raster: vec![], rows: vec![], r2: vec![], sharp: vec![], cells: vec![], stamp: vec![], epoch: 0, nodes: vec![],
             hidden: vec![], weights: vec![], quv: vec![], pack: vec![], batch: Batch::default(), prints: Default::default(),
-            geom: Box::new(RowGeom { r2: [0.0; ROW], q: [0.0; ROW], az: [0.0; ROW] }),
+            geom: Box::new(RowGeom { r2: [0.0; ROW], t: [0.0; ROW], az: [0.0; ROW], x: [0.0; ROW], y: [0.0; ROW], e: [0.0; ROW] }),
         }
     }
 }
@@ -255,7 +255,7 @@ fn run<const NB: usize>(scene: &Scene, cam: &Camera, tau_s: f64, nu_in: &[f64], 
     let radial = scene.optics.lens(ev.r_cm);
     let lens = LensTable::new(&*radial);
     let (disc, cloud) =
-        DiscImage::new(cam, &view, &ev, scene.optics, &*radial, &lens, scene.surface, &scene.pose, &nu, scene.disc_grid);
+        DiscImage::<NB>::new(cam, &view, &ev, scene.optics, &*radial, &lens, scene.surface, &scene.pose, &nu, scene.disc_grid);
     let cloud = cloud.map(|c| {
         // Directions the projection cannot show are placed far off the image.
         (c.dirs.iter().map(|n| cam.project(*n).unwrap_or((-1e6, -1e6))).collect::<Vec<_>>(), c.flux)
@@ -270,17 +270,23 @@ fn run<const NB: usize>(scene: &Scene, cam: &Camera, tau_s: f64, nu_in: &[f64], 
         cloud,
         diffuse: scene.diffuse.map(|d| (d, ShiftTable::new(d.components(), &nu, view.lapse, doppler), sky_table(&lens))),
         stars: scene.stars.map(|s| (s, ShiftTable::new(&s.library, &nu, view.lapse, doppler), ImageTables::new(&lens))),
-        point: vec![],
         disc,
         lens,
     };
     let (tw, th) = (cam.width.div_ceil(TILE_W), cam.height.div_ceil(TILE_H));
-    let (vis, lists, drawn, merged, spectra) = bin_stars(&ctx, tw, th);
-    let ctx = Ctx { point: spectra, ..ctx };
+    let bins = bin_stars(&ctx, tw, th);
+    // Scratch buffers, as many as tiles are ever in work at once. (`map_init`
+    // would make a new one for every tile.)
+    let pool = std::sync::Mutex::new(Vec::<Buf<NB>>::new());
     let stats: Vec<TileStats> = (0..tw * th)
         .into_par_iter()
         .with_max_len(1)
-        .map_init(Buf::<NB>::new, |buf, t| tile(&ctx, &vis, lists.of(t), t % tw, t / tw, buf, sink))
+        .map(|t| {
+            let mut buf = pool.lock().unwrap().pop().unwrap_or_else(Buf::new);
+            let s = tile(&ctx, &bins.jobs, bins.lists.of(t), t % tw, t / tw, &mut buf, sink);
+            pool.lock().unwrap().push(buf);
+            s
+        })
         .collect();
     let mut img = vec![0.0; ctx.disc.nc];
     for s in &stats {
@@ -297,8 +303,8 @@ fn run<const NB: usize>(scene: &Scene, cam: &Camera, tau_s: f64, nu_in: &[f64], 
         star_flux: trim(&ctx.disc.flux),
         star_flux_image: trim(&img),
         disc_grid_residual: ctx.disc.grid_residual,
-        sources_drawn: drawn,
-        sources_merged: merged,
+        sources_drawn: bins.jobs.iter().map(|j| j.drawn).sum(),
+        sources_merged: bins.jobs.iter().map(|j| j.merged).sum(),
         diffuse_negatives: stats.iter().fold((0, 0.0), |a, s| (a.0 + s.negative.0, f64::max(a.1, s.negative.1 as f64))),
         lens_residual_rad: ctx.lens.residual,
         doppler_range: doppler,
@@ -340,6 +346,7 @@ fn doppler_range(cam: &Camera, view: &View) -> (f64, f64) {
     (lo - pad, hi + pad)
 }
 
+/// What each tile has to draw: `job << 16 | index` into `Bins::jobs`.
 struct Lists {
     start: Vec<u32>,
     items: Vec<u32>,
@@ -350,27 +357,37 @@ impl Lists {
     }
 }
 
+/// Visible images of a run of `JOB` chunks: at most 2 * JOB * CHUNK < 2^16.
+struct Job<const NB: usize> {
+    vis: Vec<Vis>,
+    /// (tile, index in `vis`)
+    tiles: Vec<(u32, u32)>,
+    drawn: u64,
+    merged: u64,
+    /// Fluxes of the `Kind::Point`s, in units of 1/FLUX_SCALE.
+    spec: Vec<[f32; NB]>,
+}
+const JOB: usize = 8 * GROUP;
+const _: () = assert!(2 * JOB * CHUNK < 1 << 16);
+
+struct Bins<const NB: usize> {
+    jobs: Vec<Job<NB>>,
+    lists: Lists,
+}
+
 /// Classify every chunk for both images and list the tiles it touches.
-fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, tw: usize, th: usize) -> (Vec<Vis>, Lists, u64, u64, Vec<[f32; NB]>) {
+fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, tw: usize, th: usize) -> Bins<NB> {
     let Some((cat, shift, tables)) = &ctx.stars else {
-        return (vec![], Lists { start: vec![0; tw * th + 1], items: vec![] }, 0, 0, vec![]);
+        return Bins { jobs: vec![], lists: Lists { start: vec![0; tw * th + 1], items: vec![] } };
     };
     let sx = StarXform::new(cat, &ctx.lens, tables, &ctx.view, ctx.cam);
     let (w, h) = (ctx.cam.width as f32, ctx.cam.height as f32);
-    const JOB: usize = 8 * GROUP;
-    struct Out<const NB: usize> {
-        vis: Vec<Vis>,
-        tiles: Vec<(u32, u32)>,
-        drawn: u64,
-        merged: u64,
-        spec: Vec<[f32; NB]>,
-    }
-    let jobs: Vec<Out<NB>> = cat
+    let jobs: Vec<Job<NB>> = cat
         .chunks
         .par_chunks(JOB)
         .enumerate()
         .map_init(Batch::default, |batch, (j, chunks)| {
-            let mut o = Out { vis: vec![], tiles: vec![], drawn: 0, merged: 0, spec: vec![] };
+            let mut o = Job { vis: vec![], tiles: vec![], drawn: 0, merged: 0, spec: vec![] };
             let push = |tiles: &mut Vec<(u32, u32)>, v: usize, (x0, x1, y0, y1): (f32, f32, f32, f32)| {
                 let m = REACH;
                 let t = |v: f32, n: usize, size: usize| ((v / size as f32).floor().max(0.0) as usize).min(n - 1);
@@ -435,36 +452,26 @@ fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, tw: usize, th: usize) -> (Vec<Vis>,
             o
         })
         .collect();
+    // Lists per tile, in catalogue order. Only the lists are merged, never the
+    // entries: this part runs on one thread.
+    assert!(jobs.len() <= 1 << 16, "{} jobs of {JOB} chunks do not fit the tile lists", jobs.len());
     let mut start = vec![0u32; tw * th + 1];
-    for o in &jobs {
-        for t in &o.tiles {
-            start[t.0 as usize + 1] += 1;
-        }
+    for t in jobs.iter().flat_map(|o| &o.tiles) {
+        start[t.0 as usize + 1] += 1;
     }
     for t in 0..tw * th {
         start[t + 1] += start[t];
     }
     let mut items = vec![0u32; start[tw * th] as usize];
     let mut next = start.clone();
-    let (mut vis, mut spec, mut drawn, mut merged) = (Vec::new(), Vec::new(), 0, 0);
-    for o in jobs {
-        let v0 = vis.len() as u32;
-        for (t, v) in o.tiles {
-            items[next[t as usize] as usize] = v0 + v;
-            next[t as usize] += 1;
+    for (j, o) in jobs.iter().enumerate() {
+        for (t, v) in &o.tiles {
+            debug_assert!(*v < 1 << 16);
+            items[next[*t as usize] as usize] = (j as u32) << 16 | v;
+            next[*t as usize] += 1;
         }
-        let s0 = spec.len() as u32;
-        vis.extend(o.vis.into_iter().map(|mut v| {
-            if matches!(v.kind, Kind::Point(..)) {
-                v.chunk += s0;
-            }
-            v
-        }));
-        spec.extend(o.spec);
-        drawn += o.drawn;
-        merged += o.merged;
     }
-    (vis, Lists { start, items }, drawn, merged, spec)
+    Bins { lists: Lists { start, items }, jobs }
 }
 
 /// Positions of the set bits, lowest first.
@@ -513,7 +520,7 @@ fn add_footprint<const NB: usize, const N: usize>(
     }
 }
 
-fn tile<const NB: usize>(ctx: &Ctx<NB>, vis: &[Vis], list: &[u32], tx: usize, ty: usize, buf: &mut Buf<NB>, sink: &(dyn Fn(&Tile) + Sync)) -> TileStats {
+fn tile<const NB: usize>(ctx: &Ctx<NB>, jobs: &[Job<NB>], list: &[u32], tx: usize, ty: usize, buf: &mut Buf<NB>, sink: &(dyn Fn(&Tile) + Sync)) -> TileStats {
     let cam = ctx.cam;
     let (x0, y0) = (tx * TILE_W, ty * TILE_H);
     let (w, h) = (TILE_W.min(cam.width - x0), TILE_H.min(cam.height - y0));
@@ -524,7 +531,7 @@ fn tile<const NB: usize>(ctx: &Ctx<NB>, vis: &[Vis], list: &[u32], tx: usize, ty
     if list.is_empty() {
         size(&mut buf.out, w * h).as_flattened_mut().fill(0.0);
     } else {
-        points_tile(ctx, vis, list, x0, y0, w, h, buf);
+        points_tile(ctx, jobs, list, x0, y0, w, h, buf);
     }
     // 2. Diffuse light behind the star.
     if ctx.diffuse.is_some() {
@@ -588,7 +595,7 @@ fn tile<const NB: usize>(ctx: &Ctx<NB>, vis: &[Vis], list: &[u32], tx: usize, ty
 
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
-fn points_tile<const NB: usize>(ctx: &Ctx<NB>, vis: &[Vis], list: &[u32], x0: usize, y0: usize, w: usize, h: usize, buf: &mut Buf<NB>) {
+fn points_tile<const NB: usize>(ctx: &Ctx<NB>, jobs: &[Job<NB>], list: &[u32], x0: usize, y0: usize, w: usize, h: usize, buf: &mut Buf<NB>) {
     let (cat, shift, tables) = ctx.stars.as_ref().unwrap();
     let sx = StarXform::new(cat, &ctx.lens, tables, &ctx.view, ctx.cam);
     let stride = w + 2 * PAD;
@@ -597,11 +604,12 @@ fn points_tile<const NB: usize>(ctx: &Ctx<NB>, vis: &[Vis], list: &[u32], x0: us
     let (ox, oy) = (x0 as f32, y0 as f32);
     let (xm, ym) = (w as f32 + REACH, h as f32 + REACH);
     for &vi in list {
-        let v = &vis[vi as usize];
+        let job = &jobs[(vi >> 16) as usize];
+        let v = &job.vis[(vi & 0xffff) as usize];
         let path = match &v.kind {
             Kind::Point(px, py) => {
                 let ((ix, wx), (iy, wy)) = (psf::weights(px - ox), psf::weights(py - oy));
-                add_footprint(pts, stride, (ix, iy), &wx.map(|w| [w]), &wy.map(|w| [w]), 0, &ctx.point[v.chunk as usize]);
+                add_footprint(pts, stride, (ix, iy), &wx.map(|w| [w]), &wy.map(|w| [w]), 0, &job.spec[v.chunk as usize]);
                 continue;
             }
             Kind::Stars(path) => path,
@@ -862,6 +870,9 @@ fn raster_tile<const NB: usize, const NS: usize>(ctx: &Ctx<NB>, x0: usize, y0: u
     let raster = size(&mut buf.raster, rw * rh * NS);
     buf.r2.resize(buf.r2.len().max(rw * rh), 0.0);
     let r2 = &mut buf.r2[..rw * rh];
+    buf.sharp.clear();
+    buf.sharp.resize(rw * rh, false);
+    let sharp = &mut buf.sharp;
     let rg = &mut *buf.geom;
     let mut any = false;
     for y in 0..rh {
@@ -870,7 +881,16 @@ fn raster_tile<const NB: usize, const NS: usize>(ctx: &Ctx<NB>, x0: usize, y0: u
         for x in 0..rw {
             any |= rg.r2[x] < r_out;
             if rg.r2[x] < r_sample {
-                raster[(y * rw + x) * NS..][..NS].copy_from_slice(&ctx.disc.eval_blocks::<NB, NS>(rg.q[x], rg.az[x]));
+                let mut v = ctx.disc.eval_blocks::<NS>(rg.t[x], rg.az[x]);
+                if let Some(h) = &ctx.disc.heat {
+                    let c = h.cosine(rg.t[x], rg.x[x], rg.y[x]);
+                    let p = h.at(c, rg.e[x]);
+                    v.iter_mut().for_each(|v| *v = std::array::from_fn(|b| v[b] * p[b]));
+                    // The cosine turns by at most 1.3/mu radii per radius.
+                    let s = (1.0 - rg.t[x] * rg.t[x]) / (1.0 + rg.t[x] * rg.t[x]);
+                    sharp[y * rw + x] = c.abs() * s * s < (SHARP_PX * step) as f32;
+                }
+                raster[(y * rw + x) * NS..][..NS].copy_from_slice(&v);
             }
         }
     }
@@ -899,7 +919,7 @@ fn raster_tile<const NB: usize, const NS: usize>(ctx: &Ctx<NB>, x0: usize, y0: u
         for x in 0..w {
             let r = r2[(y + 1) * rw + x + 1];
             let o = &mut star[(y * w + x) * NS..][..NS];
-            if r < r_smooth {
+            if r < r_smooth && !sharp[(y + 1) * rw + x + 1] {
                 for (s, o) in o.iter_mut().enumerate() {
                     let p = |k: usize| &rows[(k * w + x) * NS + s];
                     *o = blend([p(y), p(y + 1), p(y + 2)], psf::SAMPLED);
@@ -921,7 +941,7 @@ fn raster_tile<const NB: usize, const NS: usize>(ctx: &Ctx<NB>, x0: usize, y0: u
                         let (cx, cy) = (0.5 * ci as f64 - 1.0, 0.5 * cj as f64 - 1.0);
                         let c = [at(cx, cy), at(cx + 0.5, cy), at(cx + 0.5, cy + 0.5), at(cx, cy + 0.5)];
                         let v = match c {
-                            [Some(a), Some(b), Some(c), Some(d)] => ctx.disc.limb_cell::<NB, NS>(&ctx.view, &[a, b, c, d], step),
+                            [Some(a), Some(b), Some(c), Some(d)] => ctx.disc.limb_cell::<NS>(&ctx.view, &[a, b, c, d], step),
                             _ => [[0.0; NB]; NS],
                         };
                         cells[k * NS..][..NS].copy_from_slice(&v);

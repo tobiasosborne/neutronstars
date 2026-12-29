@@ -11,6 +11,20 @@ pub trait SurfaceRadiance: Sync {
     /// both in star axes, n.k = mu in [0, 1]. Stokes (I, Q, U, V) on the basis
     /// s = n x k/|n x k| (Q > 0: E along s), p = s x k.
     fn radiance(&self, n_hat: V3, k_hat: V3, phi_rot: f64, nu: &[f64], out: &mut [[f64; 4]]);
+    /// The surface temperature, if the radiance is a smooth emissivity times
+    /// `B_nu(T)` of a map with sharp features. The renderer then interpolates
+    /// the emissivity and evaluates the temperature for each pixel.
+    fn heat(&self, _phi_rot: f64) -> Option<HeatMap<'_>> {
+        None
+    }
+}
+
+/// A temperature map symmetric about an axis.
+pub struct HeatMap<'a> {
+    /// Unit vector in star axes.
+    pub axis: V3,
+    /// T in K at n.axis = c. May have a cusp at c = 0, nowhere else.
+    pub t: Box<dyn Fn(f64) -> f64 + Sync + 'a>,
 }
 
 /// Isotropic, unpolarised black body at one temperature

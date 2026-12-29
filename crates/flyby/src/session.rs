@@ -49,15 +49,15 @@ impl Session {
         }
         camera.validate();
         let nu = shot.nu();
+        // Largest shifts anywhere on the path, for any direction: the camera is
+        // fastest and deepest at periastron. nu_static/nu_cam within these.
+        let p = optics.event(0.0);
+        let b = norm(p.beta);
+        let shift = ((1.0 - b) / (1.0 + b)).sqrt();
+        let (lo, hi) = (nu.iter().copied().fold(f64::MAX, f64::min) * shift, nu.iter().copied().fold(0.0, f64::max) / shift);
         let mut diffuse_dip = 0.0;
         if let Some(d) = sky.as_ref().and_then(|s| s.diffuse.as_ref()) {
-            // Largest shift anywhere on the path, for any direction: the
-            // camera is fastest and deepest at periastron.
-            let p = optics.event(0.0);
-            let b = norm(p.beta);
-            let up = ((1.0 + b) / (1.0 - b)).sqrt() / p.lapse;
-            let down = ((1.0 - b) / (1.0 + b)).sqrt();
-            let band = (nu.iter().copied().fold(f64::MAX, f64::min) / up, nu.iter().copied().fold(0.0, f64::max) / down);
+            let band = (lo * p.lapse, hi);
             let dip = d.deepest_dip(band);
             diffuse_dip = dip;
             // The frame itself refuses any negative pixel; this catches a
@@ -68,6 +68,11 @@ impl Session {
         }
         let surface: Box<dyn SurfaceRadiance> = match shot.star.surface {
             SurfaceSpec::BlackBody { t_k } => Box::new(BlackBody { t_k }),
+            SurfaceSpec::Magnetised { .. } => Box::new({
+                let star = (1.0 - optics.r_g_cm() / optics.star_radius_cm()).sqrt();
+                let nu = (lo * p.lapse / star * (1.0 - 1e-6), hi / star * (1.0 + 1e-6));
+                crate::surface::Magnetised::new(&shot.star, nu, Default::default()).unwrap()
+            }),
         };
         let star_axes = shot.star_axes(sky.as_ref().map_or(unit(SUN_DIR), |s| s.sun_dir));
         let truth = Truth::open(&repo().join("truth/entries"))?;
@@ -88,7 +93,7 @@ impl Session {
             stars: self.sky.as_ref().map(|s| &s.points),
             diffuse: self.sky.as_ref().and_then(|s| s.diffuse.as_ref()).map(|d| d as &dyn DiffuseSky),
             pose: self.pose(tau_s),
-            disc_grid: DiscGrid::default(),
+            disc_grid: DiscGrid { n_q: self.shot.disc_grid[0], n_az: self.shot.disc_grid[1] },
         }
     }
     pub fn render(&self, tau_s: f64) -> Frame {

@@ -5,6 +5,7 @@
 //! It is both the reviewer's trail and an oracle for the frame.
 
 use crate::session::Session;
+use ns_render::disc::StarPose;
 use ns_render::math::*;
 use ns_render::*;
 use serde_json::{Value, json};
@@ -40,10 +41,16 @@ impl Session {
     /// The centre of image position (x, y), pixel centres at integers + 0.5.
     /// Diffuse sky light only: catalogue stars are points and have no radiance.
     pub fn trace(&self, tau_s: f64, x: f64, y: f64) -> Traced {
+        self.follow(&self.optics.event(tau_s), self.pose(tau_s), x, y, true)
+    }
+    /// The same for many sight lines of one frame, without the log.
+    pub fn sight(&self, ev: &CameraEvent, pose: StarPose, x: f64, y: f64) -> Traced {
+        self.follow(ev, pose, x, y, false)
+    }
+    fn follow(&self, ev: &CameraEvent, pose: StarPose, x: f64, y: f64, log: bool) -> Traced {
         use std::f64::consts::PI;
-        let ev = self.optics.event(tau_s);
         let (rg, r, radius) = (self.optics.r_g_cm(), ev.r_cm, self.optics.star_radius_cm());
-        let v = camera::View::new(&self.camera, &ev);
+        let v = camera::View::new(&self.camera, ev);
         let nc = self.camera.ray(x, y);
         let n_cam = add(comb(v.triad[0], nc[0], v.triad[1], nc[1]), scale(v.triad[2], nc[2]));
         let (n, d_b) = aberrate(n_cam, ev.beta);
@@ -51,7 +58,7 @@ impl Session {
         let theta = norm(cross(n, inward)).atan2(dot(n, inward));
         let b = r * theta.sin() / (1.0 - rg / r).sqrt();
         let b_max = radius / (1.0 - rg / radius).sqrt();
-        let mut steps = vec![
+        let mut steps = if !log { vec![] } else { vec![
             step("camera proper time tau", ev.tau_s, "s", &["gr.timelike-proper-time-quadrature"]),
             step("camera radius r", r, "cm", &["gr.timelike-radial-equation-schwarzschild"]),
             step("camera velocity, static frame, ICRS axes", ev.beta, "c", &["gr.timelike-constants-schwarzschild", "gr.camera-four-velocity-static-frame"]),
@@ -62,7 +69,7 @@ impl Session {
             step("angle from the star's centre, static frame", theta, "rad", &["gr.static-tetrad"]),
             step("impact parameter b", b, "cm", &["gr.observer-sky-angle"]),
             step("largest impact parameter of the surface b_max", b_max, "cm", &["gr.impact-parameter-max"]),
-        ];
+        ] };
         // Azimuth of the sight line about the star's direction.
         let p = comb(n, 1.0, inward, -dot(n, inward));
         let p = if norm(p) > 0.0 { unit(p) } else { perp_basis(inward).0 };
@@ -73,9 +80,9 @@ impl Session {
             let phi = PI - ns_gr::exact::sweep_to_infinity(rg, r, theta);
             let dir = comb(inward, phi.cos(), p, phi.sin());
             let g = d_b / ev.lapse;
-            steps.push(step("signed angle of the source from the star's centre", phi, "rad", &["gr.bending-integral-finite-radius"]));
-            steps.push(step("direction of the source at infinity, ICRS", dir, "1", &["gr.bending-integral-finite-radius"]));
-            steps.push(step("frequency ratio nu_cam/nu_infinity", g, "1", &["gr.frequency-ratio-general", "gr.frequency-redshift"]));
+            if log { steps.push(step("signed angle of the source from the star's centre", phi, "rad", &["gr.bending-integral-finite-radius"])); }
+            if log { steps.push(step("direction of the source at infinity, ICRS", dir, "1", &["gr.bending-integral-finite-radius"])); }
+            if log { steps.push(step("frequency ratio nu_cam/nu_infinity", g, "1", &["gr.frequency-ratio-general", "gr.frequency-redshift"])); }
             if let Some(s) = self.sky.as_ref().and_then(|s| s.diffuse.as_ref()) {
                 let lib = s.components();
                 let mut w = vec![0f32; lib.len()];
@@ -94,7 +101,6 @@ impl Session {
             let k = comb(normal, alpha.cos(), comb(ev.r_hat, psi.sin(), p, -psi.cos()), sin_a);
             let g = d_b * ((1.0 - rg / radius) / (1.0 - rg / r)).sqrt();
             let nu_em: Vec<f64> = self.nu.iter().map(|n| n / g).collect();
-            let pose = self.pose(tau_s);
             let to = |v: V3| pose.axes.map(|a| dot(a, v));
             let mut st = vec![[0.0; 4]; nb];
             self.surface.radiance(to(normal), to(k), pose.phi_rot, &nu_em, &mut st);
@@ -117,17 +123,17 @@ impl Session {
             for (o, i) in stokes.iter_mut().zip(&st) {
                 *o = [g3 * i[0], g3 * (i[1] * c + i[2] * sn), g3 * (i[1] * sn - i[2] * c), g3 * i[3]];
             }
-            steps.push(step("emission angle alpha", alpha, "rad", &["gr.emission-angle-impact-parameter"]));
-            steps.push(step("swept angle psi from the point below the camera", psi, "rad", &["gr.bending-integral-finite-radius"]));
-            steps.push(step("surface point, star axes", to(normal), "1", &["gr.bending-integral-finite-radius"]));
-            steps.push(step("photon direction at the surface, star axes", to(k), "1", &["gr.emission-angle-impact-parameter"]));
-            steps.push(step("rotation phase", pose.phi_rot, "rad", &["gr.timelike-dt-dtau-schwarzschild"]));
-            steps.push(step("frequency ratio g = nu_cam/nu_em", g, "1", &["gr.frequency-ratio-general", "gr.frequency-redshift", "gr.doppler-factor-sr"]));
-            steps.push(step("emitted frequency", &nu_em, "Hz", &["gr.frequency-ratio-general"]));
+            if log { steps.push(step("emission angle alpha", alpha, "rad", &["gr.emission-angle-impact-parameter"])); }
+            if log { steps.push(step("swept angle psi from the point below the camera", psi, "rad", &["gr.bending-integral-finite-radius"])); }
+            if log { steps.push(step("surface point, star axes", to(normal), "1", &["gr.bending-integral-finite-radius"])); }
+            if log { steps.push(step("photon direction at the surface, star axes", to(k), "1", &["gr.emission-angle-impact-parameter"])); }
+            if log { steps.push(step("rotation phase", pose.phi_rot, "rad", &["gr.timelike-dt-dtau-schwarzschild"])); }
+            if log { steps.push(step("frequency ratio g = nu_cam/nu_em", g, "1", &["gr.frequency-ratio-general", "gr.frequency-redshift", "gr.doppler-factor-sr"])); }
+            if log { steps.push(step("emitted frequency", &nu_em, "Hz", &["gr.frequency-ratio-general"])); }
             let src = self.surface.source();
-            steps.push(json!({ "quantity": "emitted Stokes radiance (I, Q, U, V)", "value": st, "unit": "erg s^-1 cm^-2 Hz^-1 sr^-1", "truth": src.truth, "model": src.label }));
+            if log { steps.push(json!({ "quantity": "emitted Stokes radiance (I, Q, U, V)", "value": st, "unit": "erg s^-1 cm^-2 Hz^-1 sr^-1", "truth": src.truth, "model": src.label })); }
         }
-        steps.push(step("Stokes radiance at the camera (I, Q, U, V)", &stokes, "erg s^-1 cm^-2 Hz^-1 sr^-1", &["gr.invariant-inu-over-nu3", "gr.intensity-g-cubed"]));
+        if log { steps.push(step("Stokes radiance at the camera (I, Q, U, V)", &stokes, "erg s^-1 cm^-2 Hz^-1 sr^-1", &["gr.invariant-inu-over-nu3", "gr.intensity-g-cubed"])); }
         Traced { stokes, hit, steps }
     }
 }

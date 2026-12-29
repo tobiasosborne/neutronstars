@@ -395,10 +395,10 @@ roots: 87; nodes: 538; green: 261, yellow: 277, red: 0
     - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
   - 🟢 **const.fine-structure** [leaf/measured] Fine-structure constant
 
-- 🟡 **pipeline.rendered-frame** [stub/derivable] Rendered frame (HDR radiance plus derived display image) — 13194 stub(s) below
-  - 🟡 **pipeline.pixel-radiance** [stub/derivable] Pixel spectral radiance in the camera frame (unpolarised)
+- 🟡 **pipeline.rendered-frame** [stub/derivable] Rendered frame (HDR radiance plus derived display image) — 13144 stub(s) below
+  - 🟡 **pipeline.pixel-radiance** [owned/derivable] Pixel spectral radiance in the camera frame (unpolarised)
     - 🟡 **gr.approx-opaque-surface** [stub/derivable] Opaque star with transparent exterior
-    - 🟡 **pipeline.camera-tetrad-projection** [stub/derivable] Camera tetrad and pixel-to-photon-momentum projection
+    - 🟡 **pipeline.camera-tetrad-projection** [owned/derivable] Camera tetrad and pixel-to-photon-momentum projection
       - 🟡 **gr.static-tetrad** [stub/derivable] Static orthonormal tetrad in Schwarzschild coordinates
         - 🟢 **gr.schwarzschild-radius** [leaf/convention] Schwarzschild radius r_g
         - 🟡 **gr.schwarzschild-line-element** [stub/derivable] Schwarzschild line element (a = 0 reduction), exterior metric
@@ -663,7 +663,7 @@ roots: 87; nodes: 538; green: 261, yellow: 277, red: 0
           - (see above)
         - 🟡 **gr.bending-integral** [stub/derivable] Exact bending integral psi(b), Schwarzschild
           - (see above)
-      - 🟡 **pipeline.camera-tetrad-projection** [stub/derivable] Camera tetrad and pixel-to-photon-momentum projection
+      - 🟡 **pipeline.camera-tetrad-projection** [owned/derivable] Camera tetrad and pixel-to-photon-momentum projection
         - (see above)
       - 🟡 **pipeline.ns-exterior-spacetime** [stub/derivable] Schwarzschild exterior of RX J1856
         - (see above)
@@ -687,7 +687,7 @@ roots: 87; nodes: 538; green: 261, yellow: 277, red: 0
         - 🟢 **surface.field-colatitude-from-geometry** [owned/derivable] Magnetic colatitude of a surface point from obliquity and rotation phase
           - 🟢 **surface.notation-geometry** [?/?] Surface/viewing geometry symbols (GH83, PPP15, PHC16)
             - (see above)
-    - 🟡 **pipeline.frequency-shift** [stub/derivable] Gravitational, Doppler and aberration shift of I_nu
+    - 🟡 **pipeline.frequency-shift** [owned/derivable] Gravitational, Doppler and aberration shift of I_nu
       - 🟡 **gr.invariant-inu-over-nu3** [stub/derivable] Invariance of I_nu/nu^3 along a photon path
         - (see above)
       - 🟡 **gr.frequency-redshift** [stub/derivable] Gravitational frequency redshift
@@ -718,7 +718,7 @@ roots: 87; nodes: 538; green: 261, yellow: 277, red: 0
           - (see above)
       - 🟡 **gr.camera-blueshift-celestial** [stub/derivable] Camera blueshift of light from a source at rest at infinity
         - (see above)
-      - 🟡 **pipeline.camera-tetrad-projection** [stub/derivable] Camera tetrad and pixel-to-photon-momentum projection
+      - 🟡 **pipeline.camera-tetrad-projection** [owned/derivable] Camera tetrad and pixel-to-photon-momentum projection
         - (see above)
       - 🟡 **pipeline.ns-exterior-spacetime** [stub/derivable] Schwarzschild exterior of RX J1856
         - (see above)
@@ -730,7 +730,7 @@ roots: 87; nodes: 538; green: 261, yellow: 277, red: 0
           - 🟢 **rt.notation-val** [?/?] Two-mode RT with vacuum conversion notation (van Adelsberg & Lai 2006)
       - 🟡 **gr.emission-angle-definition** [leaf/convention] Emission angle alpha in terms of the photon four-velocity
         - (see above)
-      - 🟡 **pipeline.surface-radiance-blackbody** [stub/derivable] Blackbody surface radiance
+      - 🟡 **pipeline.surface-radiance-blackbody** [owned/derivable] Blackbody surface radiance
         - 🟢 **surface.gh83-approx-blackbody-emission** [owned/derivable] GH83 pure-blackbody surface emission
         - 🟡 **gr.disk-uniform-brightness** [stub/derivable] Uniform surface brightness of an isotropic stationary sphere
           - (see above)
@@ -1386,7 +1386,7 @@ roots: 87; nodes: 538; green: 261, yellow: 277, red: 0
       - 🟢 **obs.hipparcos-optical-realization-icrs** [leaf/convention] Hipparcos 1997 catalogue as the optical realization of the ICRS
       - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
         - (see above)
-    - 🟡 **pipeline.star-scale-adaptive** [stub/derivable] Scale-adaptive star rendering (point source to resolved disc)
+    - 🟡 **pipeline.star-scale-adaptive** [owned/derivable] Scale-adaptive star rendering (point source to resolved disc)
       - 🟡 **gr.disk-angular-radius** [stub/derivable] Angular radius of the observed stellar disk
         - (see above)
       - 🟡 **gr.image-plane-solid-angle** [stub/derivable] Observer-sky solid angle in terms of impact parameter
@@ -1399,7 +1399,7 @@ roots: 87; nodes: 538; green: 261, yellow: 277, red: 0
         - 🟢 **rt.airy-intensity-pattern** [owned/derivable] Airy diffraction pattern of a circular aperture (normalised PSF)
       - 🟡 **pipeline.null-geodesic-trace** [stub/derivable] Exact null geodesic from camera pixel to surface or sky
         - (see above)
-      - 🟡 **pipeline.frequency-shift** [stub/derivable] Gravitational, Doppler and aberration shift of I_nu
+      - 🟡 **pipeline.frequency-shift** [owned/derivable] Gravitational, Doppler and aberration shift of I_nu
         - (see above)
       - 🟡 **pipeline.surface-radiance** [stub/derivable] Surface radiance interface (three interchangeable models)
         - (see above)
@@ -1610,7 +1610,7 @@ roots: 87; nodes: 538; green: 261, yellow: 277, red: 0
       - 🟢 **colour.k-cd-luminous-efficacy** [leaf/convention] Luminous efficacy K_cd = 683 lm/W at 540e12 Hz (SI definition)
       - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
         - (see above)
-      - 🟡 **pipeline.pixel-radiance** [stub/derivable] Pixel spectral radiance in the camera frame (unpolarised)
+      - 🟡 **pipeline.pixel-radiance** [owned/derivable] Pixel spectral radiance in the camera frame (unpolarised)
         - (see above)
   - 🟡 **pipeline.display-colour** [stub/derivable] Spectral radiance to CIE XYZ to linear and encoded sRGB
     - (see above)
@@ -1645,11 +1645,11 @@ roots: 87; nodes: 538; green: 261, yellow: 277, red: 0
       - (see above)
     - 🟢 **surface.ppp15-redshifted-quantities** [owned/derivable] Redshifted (apparent) radius, temperature and luminosity (PPP15 eq. 40)
       - (see above)
-    - 🟡 **pipeline.star-scale-adaptive** [stub/derivable] Scale-adaptive star rendering (point source to resolved disc)
+    - 🟡 **pipeline.star-scale-adaptive** [owned/derivable] Scale-adaptive star rendering (point source to resolved disc)
       - (see above)
     - 🟡 **pipeline.null-geodesic-trace** [stub/derivable] Exact null geodesic from camera pixel to surface or sky
       - (see above)
-    - 🟡 **pipeline.frequency-shift** [stub/derivable] Gravitational, Doppler and aberration shift of I_nu
+    - 🟡 **pipeline.frequency-shift** [owned/derivable] Gravitational, Doppler and aberration shift of I_nu
       - (see above)
     - 🟡 **pipeline.surface-radiance** [stub/derivable] Surface radiance interface (three interchangeable models)
       - (see above)

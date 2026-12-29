@@ -21,6 +21,15 @@ pub struct Shot {
     pub spectrum: SpectrumSpec,
     pub sky: Option<SkySpec>,
     pub clock: ClockSpec,
+    /// Nodes of the surface image, limb to centre and in azimuth. More nodes
+    /// follow sharper surface patterns; the picture has every pixel either way.
+    #[serde(default = "default_grid")]
+    pub disc_grid: [usize; 2],
+}
+
+fn default_grid() -> [usize; 2] {
+    let g = ns_render::disc::DiscGrid::default();
+    [g.n_q, g.n_az]
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -43,7 +52,38 @@ pub struct StarSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "model", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SurfaceSpec {
+    /// One temperature, no field, isotropic.
     BlackBody { t_k: f64 },
+    /// The magnetised star of `ns-surf`: general-relativistic dipole,
+    /// temperature map and emitting matter. Mass, radius and inclination are
+    /// those of the star.
+    Magnetised { b_pole_g: f64, t_pole_k: f64, obliquity_deg: f64, map: MapSpec, matter: MatterSpec },
+}
+
+/// Shape of the surface temperature over the magnetic colatitude: `ns-surf`'s `MapKind`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum MapSpec {
+    Uniform,
+    Slab { chi: f64 },
+    FluxTube { depth: f64, chi: f64 },
+    Caps { edge: f64, cold: f64 },
+}
+
+/// What radiates: `ns-surf`'s `ModelKind`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum MatterSpec {
+    BlackBody,
+    CondensedIron { ions: IonSpec, eta_rho: f64 },
+    ThinHydrogen { ions: IonSpec, eta_rho: f64, y_g_cm2: f64 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IonSpec {
+    Free,
+    Fixed,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -115,6 +155,8 @@ impl Shot {
         err(l.is_empty() || l.windows(2).any(|w| !(w[0] < w[1])) || !(l[0] > 0.0), format!("lambda_nm must be positive and increasing: {l:?}"))?;
         err(!(self.star.radius_km > 0.0 && self.star.period_s > 0.0), format!("star radius {} km, period {} s", self.star.radius_km, self.star.period_s))?;
         err(!(self.orbit.periastron_km > self.star.radius_km), format!("periastron {} km is not outside the star, R = {} km", self.orbit.periastron_km, self.star.radius_km))?;
+        let [q, az] = self.disc_grid;
+        err(q < 5 || az < 8 || az % 2 == 1, format!("disc_grid = {:?} needs at least 5 rings and an even number, at least 8, of azimuths", self.disc_grid))?;
         err(!(self.clock.end_radius_px > 0.0), format!("end_radius_px = {}", self.clock.end_radius_px))?;
         err(norm(cross(self.orbit.look, self.orbit.up)) < 1e-3, format!("look {:?} and up {:?} are parallel", self.orbit.look, self.orbit.up))
     }
@@ -160,7 +202,7 @@ impl Shot {
 fn overlay(base: &mut toml::Value, over: &toml::Value) {
     match (base, over) {
         // A table with a tag names another variant: replace it whole.
-        (toml::Value::Table(b), toml::Value::Table(o)) if !o.contains_key("model") && !o.contains_key("mode") => {
+        (toml::Value::Table(b), toml::Value::Table(o)) if !["model", "mode", "kind"].iter().any(|k| o.contains_key(*k)) => {
             for (k, v) in o {
                 match b.get_mut(k) {
                     Some(x) => overlay(x, v),
@@ -176,14 +218,25 @@ fn overlay(base: &mut toml::Value, over: &toml::Value) {
 
 /// Labelled parameter sets of an ensemble file: `shot = "base.toml"`, then
 /// `[[member]]` tables with `label`, `weight` and the shot keys that differ.
+/// With `members = "ns-surf"` in place of the tables, the members are the
+/// posterior sample of `ns-surf`: mass, radius, inclination, field, map and
+/// matter are theirs, everything else is the base shot's.
 /// Weights must add up to one and labels must be unique.
 pub fn ensemble_members(text: &str, dir: &Path) -> Result<Vec<(String, f64, Shot)>, String> {
     let v: toml::Value = toml::from_str(text).map_err(|e| e.to_string())?;
-    if let Some(k) = v.as_table().unwrap().keys().find(|k| !["shot", "member"].contains(&k.as_str())) {
+    if let Some(k) = v.as_table().unwrap().keys().find(|k| !["shot", "member", "members"].contains(&k.as_str())) {
         return Err(format!("unknown key {k:?}"));
     }
     let base = dir.join(v.get("shot").and_then(|s| s.as_str()).ok_or("ensemble lacks shot = \"file\"")?);
     let base: toml::Value = toml::from_str(&std::fs::read_to_string(&base).map_err(|e| format!("{}: {e}", base.display()))?).map_err(|e| e.to_string())?;
+    match (v.get("members"), v.get("member")) {
+        (Some(m), None) if m.as_str() == Some("ns-surf") => {
+            let base: Shot = base.try_into().map_err(|e| e.to_string())?;
+            return posterior(&base, &ns_surf::ensemble::ensemble());
+        }
+        (Some(m), _) => return Err(format!("members = {m}: only \"ns-surf\", and no [[member]] beside it")),
+        _ => {}
+    }
     let mut out: Vec<(String, f64, Shot)> = vec![];
     for m in v.get("member").and_then(|m| m.as_array()).ok_or("ensemble lacks [[member]]")? {
         let mut o = m.clone();
@@ -199,6 +252,25 @@ pub fn ensemble_members(text: &str, dir: &Path) -> Result<Vec<(String, f64, Shot
         }
         out.push((label, weight, shot));
     }
+    weighed(out)
+}
+
+/// The members of `ns-surf`'s ensemble on a base shot.
+pub fn posterior(base: &Shot, stars: &[ns_surf::ensemble::StarParams]) -> Result<Vec<(String, f64, Shot)>, String> {
+    if stars.is_empty() {
+        return Err("ns-surf's ensemble table is empty in this build".into());
+    }
+    let sum: f64 = stars.iter().map(|p| p.weight).sum();
+    let member = |p: &ns_surf::ensemble::StarParams| {
+        let shot = Shot { label: format!("{}, {}", base.label, p.label), star: crate::surface::star_spec(p, &base.star), ..base.clone() };
+        shot.check().map_err(|e| format!("{}: {e}", p.label))?;
+        // The table prints weights with few digits; it checks their sum itself.
+        Ok((p.label.clone(), p.weight / sum, shot))
+    };
+    weighed(stars.iter().map(member).collect::<Result<_, String>>()?)
+}
+
+fn weighed(out: Vec<(String, f64, Shot)>) -> Result<Vec<(String, f64, Shot)>, String> {
     let sum: f64 = out.iter().map(|m| m.1).sum();
     if !((sum - 1.0).abs() < 1e-9) || out.iter().any(|m| !(m.1 >= 0.0)) {
         return Err(format!("ensemble weights add up to {sum}"));

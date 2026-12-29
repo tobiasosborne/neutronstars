@@ -1,4 +1,4 @@
-# ns-render API (v0, 2026-12-28)
+# ns-render API (v1, 2026-12-29)
 
 Turns (camera event, optics, star, sky) into spectral radiance. CGS, `nu` in Hz,
 `I_nu` in erg s^-1 cm^-2 Hz^-1 sr^-1 in the camera frame. Vectors are
@@ -60,28 +60,36 @@ the interpolation residual and writes it in the manifest.
 ### `sky`: `PointCatalogue` + `DiffuseSky`
 
 ```rust
-/// Spectra on a common ln(nu) grid, F_nu/F_nu(ref) or absolute, in the star's rest frame.
-pub struct SpectralLibrary { pub ln_nu0: f64, pub dln_nu: f64, pub n_nu: usize, pub spectra: Vec<f32> }
-PointCatalogue::build(dirs: &[[f64;3]], amplitude: &[f32], spectrum: &[u16], lib: SpectralLibrary, source: Provenance)
+/// Spectra on a common ln(nu) grid, rest frame of the star.
+SpectralLibrary::new(nu_lo, nu_hi, n_nu, spectra: Vec<f32>, interp)     // never negative
+SpectralLibrary::signed(..)                                            // basis functions
+pub enum Interp { Linear, Cubic }   // Linear is carried exactly at every Doppler shift
+PointCatalogue::build(dirs: &[[f64;3]], amplitude: &[f32], spectrum: &[u16], lib, source)
 //  F_nu of source i at infinity [erg/s/cm^2/Hz] = amplitude[i] * lib[spectrum[i]](nu)
+//  Stars are sorted in space, spectra by popularity.
 pub trait DiffuseSky: Sync {              // component maps times component spectra
     fn source(&self) -> Provenance;
     fn components(&self) -> &SpectralLibrary;          // I_nu per unit weight
-    fn weights(&self, dir: [f64;3], out: &mut [f32]);  // direction at infinity, ICRS
+    /// Direction at infinity (ICRS) and the angle the ray stands for, rad.
+    fn weights(&self, dir: [f64;3], width_rad: f64, out: &mut [f32]);
 }
 ```
 The grid must cover [nu_min/D_max, nu_max/D_min]; outside it the renderer raises.
+Sums of diffuse components may dip below zero by 1e-2 of their terms (counted in
+the report, set to zero); more raises.
 
 ### `phot` / `ns-display`: the consumer
 
-`render_frame` gives a `Frame` (below). `Frame::plane(p)` fills one
-`SpectralFrame` plane. For video, `render_tiles` streams finished tiles so that
-the consumer can integrate to XYZ without a full spectral frame in memory.
+`render_frame` gives a `Frame` (below); `SpectralFrame::from_interleaved` takes
+its `i` as it is. For video, `render_tiles` streams finished tiles. Up to 4
+bands run a path of their own, which costs about two thirds of 8 bands: give the
+renderer the four nodes of `ns_display::Projector`.
+**Point sources are already in the frame, through the core PSF. Do not add them
+again with `deposit_point`.**
 
 ## The frame
 
 ```rust
-pub struct Shot { /* serde: every parameter of a render, TOML or JSON */ }
 pub fn render_frame(scene: &Scene, cam: &Camera, tau_s: f64, nu: &[f64]) -> Frame;
 
 pub struct Frame {
@@ -96,9 +104,9 @@ pub struct Frame {
   convolution with the core PSF. Sum of `I_nu * Omega_pix` is flux.
 - **Omega_pix**: `cos^3(theta)/f^2` pinhole, `sin(theta)/(theta f^2)` equidistant
   (`f` in pixels). Use `Camera::omega_pix`.
-- **Core PSF**: unit-sum pixel-integrated Gaussian, `sigma` in pixels, a stated
-  camera parameter (default 0.5). It is a band limit, not the optics:
-  diffraction and glare belong to `ns-display`.
+- **Core PSF**: the cubic B-spline on the pixel grid (4 x 4 pixels, variance
+  1/3 px^2 per axis): unit sum, exact centroid, never negative. It is a band
+  limit, not the optics: diffraction and glare belong to `ns-display`.
 - **Q reference**: image up projected perpendicular to the pixel's line of
   sight; the angle grows counter-clockwise as seen on screen.
 - Stokes Q, U, V of all sky light are zero by assumption, and the manifest says so.
@@ -111,5 +119,21 @@ per frame, where `slow_motion = d(video)/d(tau)`.
 
 ## Files
 
-`.fits` through our writer: primary HDU = I_nu cube (f32, BUNIT in the
-header), extensions for the Stokes patch, the nu grid and the JSON manifest.
+`fits::write(path, &frame, manifest)` and `fits::read(path)` round-trip a `Frame` bit by bit: primary HDU
+`I_NU` (f32, axes x, y, band, BUNIT in the header), `STOKES_QUV` for the
+star's box, `NU` (f64) and `MANIFEST` (JSON).
+
+## How it works
+
+| part | scheme | error, measured |
+|---|---|---|
+| point sources | every star transformed; chunks of 64 share a quintic for the lens map; stars near the lens axis one by one | flux < 2e-7 of a frame's total, summed differences to an f64 star-by-star reference 3e-5 |
+| crowds of images below 0.05 px | a chunk's summed spectrum at its flux centroid | flux 4e-8 |
+| star, limb radius < 20 px | quadrature nodes through the PSF | flux 7e-8 |
+| star, larger | 33 x 64 polar grid in sqrt(1 - mu), cubic; limb in closed form | flux 4e-7, pixels 1.6e-5 of the peak |
+| diffuse light | exact rays on 8 px blocks, bilinear | invariance of I/nu^3 to 1e-6 |
+
+Every sum runs in a fixed order: frames are bit-identical for any number of threads.
+
+`flyby` (the binary) reads a shot, plugs in `ns-gr`, `ns-sky` and a surface, and
+writes frames with manifests: `flyby` without arguments prints its commands.

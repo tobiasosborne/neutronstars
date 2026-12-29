@@ -12,6 +12,7 @@ pub mod diffuse;
 pub mod disc;
 pub mod fits;
 pub mod frame;
+pub mod heat;
 pub mod lens;
 pub mod limb;
 pub mod math;
