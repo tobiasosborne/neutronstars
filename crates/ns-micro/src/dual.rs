@@ -14,6 +14,8 @@ pub struct D2 {
 pub trait Real:
     Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self> + Neg<Output = Self>
 {
+    /// Whether derivatives are carried.
+    const DUAL: bool;
     fn cst(x: f64) -> Self;
     fn val(self) -> f64;
     fn sqrt(self) -> Self;
@@ -26,6 +28,7 @@ pub trait Real:
 }
 
 impl Real for f64 {
+    const DUAL: bool = false;
     #[inline(always)]
     fn cst(x: f64) -> f64 {
         x
@@ -53,6 +56,7 @@ impl Real for f64 {
 }
 
 impl Real for D2 {
+    const DUAL: bool = true;
     #[inline(always)]
     fn cst(v: f64) -> D2 {
         D2 { v, r: 0.0, t: 0.0 }
@@ -116,5 +120,14 @@ impl Neg for D2 {
     #[inline(always)]
     fn neg(self) -> D2 {
         D2 { v: -self.v, r: -self.r, t: -self.t }
+    }
+}
+impl D2 {
+    pub fn exp(self) -> D2 {
+        let v = self.v.exp();
+        D2 { v, r: v * self.r, t: v * self.t }
+    }
+    pub fn ln(self) -> D2 {
+        D2 { v: self.v.ln(), r: self.r / self.v, t: self.t / self.v }
     }
 }

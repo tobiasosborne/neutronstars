@@ -1,4 +1,7 @@
-//! Equation of state of the atmosphere.
+//! Equation of state of fully ionised ideal hydrogen; `saha` has the partially
+//! ionised, non-ideal one.
+//!
+//! Truth: `eos.ideal-landau-gas`.
 
 use crate::constants::*;
 use crate::dual::D2;
@@ -18,9 +21,12 @@ pub struct Eos {
     pub s: D2,
 }
 
+/// Half the proton g-factor `2 mu_p/mu_N / 2`: spin splitting over Landau spacing, halved.
+pub(crate) const SPIN_P: f64 = 0.5 * 5.585_694_689_3 / 2.0;
+
 /// Thermal function of one species in Landau levels: `(ln Z_t, eps, deps/dlnT)`
 /// with `eps = E_t/kT` of transverse and spin motion above the ground state.
-fn transverse(zeta: f64, g_half: f64) -> (f64, f64, f64) {
+pub(crate) fn transverse(zeta: f64, g_half: f64) -> (f64, f64, f64) {
     // Z = 1/(1-e^{-z}) * (1 + e^{-2 g_half z}); electron: g_half = 1/2 gives coth(z/2)... with
     // spin splitting equal to the Landau spacing (g = 2).
     let (a, b) = ((-zeta).exp(), 2.0 * g_half * zeta);
@@ -42,7 +48,7 @@ impl Eos {
         let kt = KB * t;
         let (ze, zp) = (HBAR * omega_ce(b) / kt, HBAR * omega_cp(b) / kt);
         let (le, ee, de) = transverse(ze, 0.5);
-        let (lp, ep, dp) = transverse(zp, 0.5 * 5.585_694_689_3 / 2.0);
+        let (lp, ep, dp) = transverse(zp, SPIN_P);
         // 1-D motion along B plus transverse: u per pair in kT.
         let uk = 1.0 + ee + ep;
         let duk = de + dp;
