@@ -1,70 +1,90 @@
-//! How many nodes does each axis of the grid need? One axis at a time, the others fixed at a typical value;
-//! prints the largest and rms error at points between the nodes. Usage: axis_study [n ...]
+//! How many nodes does one axis of the grid need? Takes the tables of a line of models from a store (solving what
+//! is missing), drops every other node, and prints the error of the interpolant at the dropped ones, for every
+//! nested subset. Usage: axis_study STORE teff|b|g|column lo hi n [kind=black]; the other axes sit at the centre of
+//! the production grid. `dump=FILE` writes the tables: f32 [node][theta][cell][6 lanes], then [node][theta][depth].
 use ns_atm::consts::*;
 use ns_atm::grid::*;
-use ns_atm::ionised::{IonisedMicro, Rates};
+use ns_atm::ionised::{CoulombTable, IonisedMicro, Rates};
+use ns_atm::medium::Medium;
 use ns_atm::patch::*;
 use ns_atm::solver::*;
 use ns_atm::transfer::{BlackBase, LowerBoundary};
-use rayon::prelude::*;
-
-const HOME: [f64; 5] = [4e5, 1.5e13, 0.7, 1.6e14, 1.0];
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let axis: usize = args[0].parse().expect("axis: 0 T_eff, 1 B, 2 theta_Bn, 3 g, 4 column");
-    let finite = axis == 4 || args.get(1).is_some_and(|s| s == "finite");
-    let range = [(1e5, 1.2e6), (3e12, 1e14), (0.0, 0.0), (6e13, 6e14), (1e-2, 30.0)][axis];
-    let ns: Vec<usize> = args.iter().skip(2).map(|x| x.parse().unwrap()).collect();
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    let num = |i: usize| -> f64 { a[i].parse().unwrap_or_else(|_| panic!("bad number {}", a[i])) };
+    let (store, name) = (std::path::PathBuf::from(&a[0]), a[1].as_str());
+    let line = Axis::log(num(2), num(3), a[4].parse().unwrap());
+    let finite = a.iter().any(|s| s == "kind=black");
+    let mid = |lo: f64, hi: f64| { let x = Axis::log(lo, hi, 3).nodes[1]; Axis::log(x, x, 1) };
+    let pick = |n: &str, lo: f64, hi: f64| if n == name { line.clone() } else { mid(lo, hi) };
+    let axes = Axes { teff: pick("teff", 1e5, 1.2e6), b: pick("b", 3e12, 1e14), theta: 5, gravity: pick("g", 6e13, 6e14), column: finite.then(|| pick("column", 1e-2, 30.0)) };
+    let n = line.nodes.len();
+    assert_eq!(axes.count(), 5 * n, "axis {name}");
     let layout = Layout::default();
-    let table = |x: f64| -> Raw {
-        let mut h = HOME;
-        h[axis] = x;
-        let med = IonisedMicro::with_rates(h[1], true, Rates::Exact);
-        let cache = std::path::PathBuf::from("target/atm-cache").join(format!("rates-micro-{:e}.bin", h[1]));
-        if cache.exists() { med.load(&cache).unwrap(); }
-        let base: Option<&dyn LowerBoundary> = finite.then_some(&BlackBase);
-        let spec = ModelSpec { teff: h[0], gravity: h[3], theta_bn: h[2], column: if finite { Extent::Finite(h[4]) } else { Extent::SemiInfinite } };
-        let atm = solve(&med, base, &spec, &SolverConfig { parallel: false, ..Default::default() }).unwrap_or_else(|e| panic!("{spec:?} {e:?}"));
-        let r = atm.raw(&med, base, &layout).unwrap();
-        if axis != 1 && !cache.exists() { med.save(&cache).unwrap(); }
-        r
+    let label = format!("{}; {}", IonisedMicro::new(1.5e13, true).label(), if finite { "finite column over a black base" } else { "semi-infinite" });
+    let build = Build { axes: axes.clone(), layout: layout.clone(), config: SolverConfig { tol: 1e-5, ..Default::default() }, label };
+    let (table, rates) = (CoulombTable::shared(Rates::Exact), store.join("rates.bin"));
+    if rates.exists() {
+        table.load(&rates).unwrap();
+    }
+    let medium = |b: f64| -> Box<dyn Medium> {
+        table.save(&rates).unwrap();
+        Box::new(IonisedMicro::new(b, true))
     };
-    let checks: Vec<f64> = [0.07, 0.21, 0.38, 0.5, 0.64, 0.81, 0.95].iter().map(|f| if axis == 2 { f * std::f64::consts::FRAC_PI_2 } else { (f64::ln(range.0) + f * f64::ln(range.1 / range.0)).exp() }).collect();
-    let want: Vec<Raw> = checks.par_iter().map(|x| table(*x)).collect();
-    let nu = layout.lattice(1.5e13).nodes();
+    let black = |_: f64| -> Box<dyn LowerBoundary> { Box::new(BlackBase) };
+    let raw = build.compute(&medium, if finite { Some(&black) } else { None }, Some(&store.join("raw"))).unwrap_or_else(|e| panic!("{e:?}"));
+    // tab[node][theta]
+    let mut tab: Vec<Vec<&Raw>> = vec![vec![]; n];
+    for (m, r) in raw.iter().enumerate() {
+        let p = axes.point(m);
+        let v = match name { "teff" => p.teff, "b" => p.b, "g" => p.gravity, _ => if let Extent::Finite(y) = p.column { y } else { 0.0 } };
+        tab[line.nodes.iter().position(|x| *x == v).unwrap()].push(r);
+    }
+    if let Some(f) = a.iter().find_map(|s| s.strip_prefix("dump=")) {
+        let all = tab.iter().flatten().flat_map(|r| r.up.iter().flat_map(|c| c[..6].to_vec())).chain(tab.iter().flatten().flat_map(|r| r.profile.clone()));
+        std::fs::write(f, all.flat_map(f32::to_le_bytes).collect::<Vec<u8>>()).unwrap();
+    }
     let na = layout.angles * (layout.mus + 1);
-    for n in ns {
-        let nodes: Vec<f64> = if axis == 2 { (0..n).map(|i| std::f64::consts::FRAC_PI_2 * i as f64 / (n - 1) as f64).collect() } else { Axis::log(range.0, range.1, n).nodes };
-        let t = std::time::Instant::now();
-        let tab: Vec<Raw> = nodes.par_iter().map(|x| table(*x)).collect();
-        println!("axis {axis}, {n} nodes ({:.0} s):", t.elapsed().as_secs_f64());
-        for (x, w) in checks.iter().zip(&want) {
-            let (e, o) = if axis == 2 { inclination_weights(n, *x) } else { let w = Axis::log(range.0, range.1, n).weights(*x).unwrap(); (w.clone(), w) };
-            // per band: rms and largest error of the intensity (alpha > 0.01) and of the share
-            let mut s = vec![[0.0f64; 5]; 5];
-            for (k, v) in nu.iter().enumerate() {
-                let kev = v * H / KEV;
-                let ib = [0.01, 0.1, 1.0, 5.0, 21.0].iter().position(|b| kev < *b).unwrap();
-                let lat = layout.lattice(if axis == 1 { *x } else { HOME[1] });
-                let teff = if axis == 0 { *x } else { HOME[0] };
-                let xx = (H * lat.nodes()[k] / (KB * teff)).max(1.0);
-                let first = (0..layout.angles).find(|i| layout.angle(lat.ratio(lat.nodes()[k]), *i as f64) >= 0.01).unwrap();
-                for i in first * (layout.mus + 1)..na {
-                    let c = k * na + i;
-                    for l in 0..6 {
-                        let ww = if l == 2 || l == 3 { &o } else { &e };
-                        let g: f64 = ww.iter().zip(&tab).map(|(a, t)| a * t.up[c][l] as f64).sum::<f64>() - w.up[c][l] as f64;
-                        let g = if l == 0 { g * xx } else { g }.abs();
-                        let j = if l == 0 { 0 } else { 2 };
-                        s[ib][j] += g * g;
-                        s[ib][j + 1] = s[ib][j + 1].max(g);
+    let mut step = 2;
+    while (n - 1) % step == 0 && (n - 1) / step >= 2 {
+        let coarse = Axis { nodes: line.nodes.iter().step_by(step).copied().collect() };
+        println!("{} of {n} nodes; rms/largest error of ln I (of the shares) outside 0.01 rad, worst inclination", coarse.nodes.len());
+        println!("  {name:>9}  T(m)   2-10 eV            10-100 eV          0.1-1 keV          1-5 keV            5-20 keV");
+        for i in (step / 2..n).step_by(step) {
+            let p = axes.point(0);
+            let (b, teff) = (if name == "b" { line.nodes[i] } else { p.b }, if name == "teff" { line.nodes[i] } else { p.teff });
+            let w = coarse.weights(line.nodes[i]).unwrap();
+            let lat = layout.lattice(b);
+            let nu = lat.nodes();
+            let mut worst = [[0.0f64; 4]; 5];
+            let mut dt = 0.0f64;
+            for it in 0..5 {
+                let mut s = [[0.0f64; 5]; 5];
+                for (k, v) in nu.iter().enumerate() {
+                    let ib = [0.01, 0.1, 1.0, 5.0, 21.0].iter().position(|e| v * H / KEV < *e).unwrap();
+                    let x = (H * v / (KB * teff)).max(1.0);
+                    let first = (0..layout.angles).find(|i| layout.angle(lat.ratio(*v), *i as f64) >= 0.01).unwrap();
+                    for c in k * na + first * (layout.mus + 1)..(k + 1) * na {
+                        for l in 0..6 {
+                            let g = w.iter().enumerate().map(|(j, w)| w * tab[j * step][it].up[c][l] as f64).sum::<f64>() - tab[i][it].up[c][l] as f64;
+                            let (g, j) = if l == 0 { ((g * x).abs(), 0) } else { (g.abs(), 2) };
+                            s[ib][j] += g * g;
+                            s[ib][j + 1] = s[ib][j + 1].max(g);
+                        }
+                        s[ib][4] += 1.0;
                     }
-                    s[ib][4] += 1.0;
+                }
+                for (w, s) in worst.iter_mut().zip(&s) {
+                    let v = [(s[0] / s[4]).sqrt(), s[1], (s[2] / s[4] / 5.0).sqrt(), s[3]];
+                    (0..4).for_each(|j| w[j] = w[j].max(v[j]));
+                }
+                for d in 0..PROFILE {
+                    dt = dt.max((w.iter().enumerate().map(|(j, w)| w * tab[j * step][it].profile[d] as f64).sum::<f64>() - tab[i][it].profile[d] as f64).abs());
                 }
             }
-            let dt = (0..PROFILE).map(|i| (e.iter().zip(&tab).map(|(a, t)| a * t.profile[i] as f64).sum::<f64>() - w.profile[i] as f64).abs()).fold(0.0, f64::max);
-            println!("  at {x:9.3e}: T {dt:.0e}; I rms/max by band {}", s.iter().map(|s| format!("{:.0e}/{:.0e} ({:.0e}/{:.0e})", (s[0] / s[4]).sqrt(), s[1], (s[2] / s[4] / 5.0).sqrt(), s[3])).collect::<Vec<_>>().join("  "));
+            println!("  {:9.3e}  {dt:.0e}  {}", line.nodes[i], worst.iter().map(|w| format!("{:.0e}/{:.0e} ({:.0e}/{:.0e})", w[0], w[1], w[2], w[3])).collect::<Vec<_>>().join("  "));
         }
+        step *= 2;
     }
 }

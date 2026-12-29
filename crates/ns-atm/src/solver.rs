@@ -552,6 +552,11 @@ impl<'a> Problem<'a> {
 
     /// Explicit approximate Jacobian of the balanced equations (preconditioner, on a coarse problem).
     pub fn jacobian(&self, theta: &[f64], sys: &[AnySystem], t0: &Totals, sweeps: usize) -> Vec<f64> {
+        self.jacobian_and_slope(theta, sys, t0, sweeps).0
+    }
+    /// The same, and per node the slope of its net heating, in units of H_0, for a bump of ln T centred there and one
+    /// e-fold of m wide.
+    fn jacobian_and_slope(&self, theta: &[f64], sys: &[AnySystem], t0: &Totals, sweeps: usize) -> (Vec<f64>, Vec<f64>) {
         let n = theta.len();
         let new = || [vec![0.0; n * n], vec![0.0; n * n], vec![0.0; n * n]];
         let one = |mut a: [Vec<f64>; 3], i: usize| {
@@ -590,7 +595,21 @@ impl<'a> Problem<'a> {
                 a[(i + 1) * n + k] = if t0.em[i].abs() < h0 { (r + e) / (t0.rd[i] + t0.em[i]) - e / t0.em[i] } else { jc[k * n + i] / h0 };
             }
         }
-        a
+        let x = self.mesh.nodes();
+        let slope = (0..n).map(|i| if i + 1 == n { 0.0 } else { (0..n).map(|k| jr[k * n + i] * (-(x[k] - x[i]).powi(2)).exp()).sum::<f64>() / h0 }).collect();
+        (a, slope)
+    }
+
+    /// Variation of the rows by a sink `sink[k] * d[k]` (units of H_0) of the net heating of node k.
+    fn sink_rows(&self, t0: &Totals, sink: &[f64], d: &[f64]) -> Vec<f64> {
+        let n = d.len();
+        let (h0, mut sum) = (self.h0(), 0.0);
+        let mut eq = vec![0.0; n];
+        for k in 0..n - 1 {
+            sum += sink[k] * d[k];
+            eq[k + 1] = if t0.em[k].abs() < h0 { h0 * sink[k] * d[k] / (t0.rd[k] + t0.em[k]) } else { sum };
+        }
+        eq
     }
 
     /// Newton-Krylov iteration on `theta`; `coarse` supplies the preconditioner, `lu`, which may come from an
@@ -598,6 +617,8 @@ impl<'a> Problem<'a> {
     pub fn newton(&self, theta: &mut Vec<f64>, coarse: &Problem, lu: &mut Option<Lu>, tol: f64, max: usize, rep: &mut Report) -> Result<(), AtmError> {
         let mut sys = self.systems(theta, None, 1e-9, true);
         let mut bal = self.balance(theta, &sys);
+        let n = theta.len();
+        let (mut sink, mut turned) = (vec![0.0; n], false);
         let mut stuck = 0;
         let mut stale = false;
         let trace = std::env::var_os("NS_ATM_TRACE").is_some();
@@ -617,16 +638,43 @@ impl<'a> Problem<'a> {
                 return Ok(());
             }
             let b: Vec<f64> = bal.eq.iter().map(|e| -e).collect();
-            if lu.is_none() || stale {
+            let fresh = lu.is_none() || stale;
+            if fresh {
                 let cs = coarse.systems(theta, None, 1e-3, true);
                 lap("coarse systems");
-                *lu = Some(Lu::new(coarse.jacobian(theta, &cs, &coarse.balance(theta, &cs).totals, 0), theta.len()));
+                let t = coarse.balance(theta, &cs).totals;
+                let (mut a, slope) = coarse.jacobian_and_slope(theta, &cs, &t, 0);
+                // Where the net heating rises with T, Newton's step points away from the solution: a layer on the
+                // cold side of its equilibrium, with little heating left, would be cooled further. A sink that
+                // reverses the slope and keeps its size turns the step round. It vanishes at a stable solution.
+                sink = slope.iter().map(|s| if *s > 0.0 { -2.0 * s } else { 0.0 }).collect();
+                turned = sink.iter().any(|s| *s != 0.0);
+                if turned {
+                    let mut d = vec![0.0; n];
+                    for k in 0..n {
+                        d[k] = 1.0;
+                        for (i, e) in coarse.sink_rows(&t, &sink, &d).into_iter().enumerate() {
+                            a[i * n + k] += e;
+                        }
+                        d[k] = 0.0;
+                    }
+                }
+                *lu = Some(Lu::new(a, n));
                 lap("coarse jacobian");
+                if trace && turned {
+                    eprintln!("    heating rises with T at nodes {:?}", sink.iter().enumerate().filter(|s| *s.1 != 0.0).map(|(k, s)| format!("{k}: {:.1e}", -0.5 * s)).collect::<Vec<_>>());
+                }
             }
-            // forcing term: quadratic convergence needs a linear residual ~ err
-            let eta = (0.1 * err).clamp(1e-9, 1e-2);
+            // forcing term: quadratic convergence needs a linear residual ~ err, the last step no more than tol
+            let eta = (0.1 * err).max(0.05 * tol / err).clamp(1e-9, 1e-2);
             let (mut d, _lr, its) = gmres(
-                |v| self.jvp(theta, &sys, &bal.totals, v, (0.1 * eta).max(1e-11)),
+                |v| {
+                    let mut e = self.jvp(theta, &sys, &bal.totals, v, (0.1 * eta).max(1e-11));
+                    if turned {
+                        e.iter_mut().zip(self.sink_rows(&bal.totals, &sink, v)).for_each(|(e, s)| *e += s);
+                    }
+                    e
+                },
                 lu.as_ref().unwrap(),
                 &b,
                 eta,
@@ -643,9 +691,15 @@ impl<'a> Problem<'a> {
                     bal.flux_error, bal.equilibrium_error, theta[k].exp(), theta[0].exp(), theta[theta.len() - 1].exp()
                 );
             }
-            stale = its > 8 && err > 1e-3;
             // trust region in ln T
             let lim: f64 = 0.5;
+            // a long step from a state close to balance: look at the slopes before taking it
+            if step > lim && err < 1e-2 && !fresh {
+                rep.history.pop();
+                stale = true;
+                continue;
+            }
+            stale = its > 8 && err > 1e-3 || turned && err > 10.0 * tol;
             if step > lim {
                 d.iter_mut().for_each(|d| *d = d.clamp(-lim, lim));
             }

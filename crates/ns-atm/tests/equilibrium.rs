@@ -82,3 +82,15 @@ fn default_rays_resolve_any_inclination() {
         assert!(dt < 6e-3 && df.abs() < 1e-2);
     }
 }
+
+/// Between 0.05 and 1 g/cm^2 the net heating of this atmosphere has a flat stretch below the equilibrium temperature
+/// where it rises with T. Newton's method, thrown into it by the long first steps, used to stay there.
+#[test]
+fn cold_start_beside_a_layer_that_heats_the_more_the_hotter_it_is() {
+    let med = ns_atm::ionised::IonisedMicro::new(9.669e13, true);
+    let spec = ModelSpec { teff: 3.464e5, gravity: 1.897e14, theta_bn: std::f64::consts::FRAC_PI_4, column: Extent::SemiInfinite };
+    let atm = solve(&med, None, &spec, &SolverConfig { tol: 1e-5, ..Default::default() }).unwrap();
+    let r = &atm.report;
+    println!("flux error {:.1e}, equilibrium error {:.1e} (tol 1e-5), {} steps, {} refinements (0 allowed)", r.flux_error, r.equilibrium_error, r.history.len(), r.refinements);
+    assert!(r.flux_error < 1e-5 && r.equilibrium_error < 1e-5 && r.refinements == 0 && r.history.len() <= 12);
+}

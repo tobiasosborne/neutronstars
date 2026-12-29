@@ -21,8 +21,12 @@ pub struct Axis {
     pub nodes: Vec<f64>,
 }
 impl Axis {
+    /// n >= 2 nodes from lo to hi, or the single value lo = hi.
     pub fn log(lo: f64, hi: f64, n: usize) -> Axis {
-        assert!(lo > 0.0 && hi > lo && n >= 2, "Axis::log({lo:e}, {hi:e}, {n})");
+        assert!(lo > 0.0 && (hi > lo && n >= 2 || hi == lo && n == 1), "Axis::log({lo:e}, {hi:e}, {n})");
+        if n == 1 {
+            return Axis { nodes: vec![lo] };
+        }
         let (c, h) = (0.5 * (lo.ln() + hi.ln()), 0.5 * (hi.ln() - lo.ln()));
         let nodes = (0..n).map(|i| if i == 0 { lo } else if i == n - 1 { hi } else { (c - h * (PI * i as f64 / (n - 1) as f64).cos()).exp() }).collect();
         Axis { nodes }
@@ -115,20 +119,35 @@ pub struct Build {
     pub label: String,
 }
 
+/// Increase with every change of the solver or the opacities that changes results: older tables are then ignored.
+const PHYSICS: u32 = 1;
 /// Tabulated values per cell of the angle-mu tables and per angle of the depth table.
 const LANES: usize = 6;
 const DEPTH: usize = 5;
 const TAIL: usize = 1 + PROFILE;
 
 impl Build {
+    /// Name of a table in the store: a fingerprint of the model, the resolution, the opacities and the boundary.
+    fn name(&self, p: &ModelPoint) -> String {
+        let mut c = self.config.clone();
+        c.parallel = false;
+        let text = format!("{PHYSICS} {p:?} {c:?} {:?} {}", self.layout, self.label);
+        let word = |salt: u64| fnv(&std::iter::once(salt).chain(text.bytes().map(u64::from)).collect::<Vec<_>>());
+        format!("{:016x}{:016x}.raw", word(1), word(2))
+    }
     /// Solve and tabulate every model, in the order of `Axes::point`; models at one field share the medium.
-    /// `store`: directory where finished tables are kept, so that an interrupted build continues.
+    /// `store`: directory where finished tables are kept under a fingerprint of what they contain, so that an
+    /// interrupted build continues and a finer grid takes over the nodes it shares with a coarser one.
     pub fn compute(&self, medium: &dyn Fn(f64) -> Box<dyn Medium>, base: Option<&dyn Fn(f64) -> Box<dyn LowerBoundary>>, store: Option<&Path>) -> Result<Vec<Raw>, AtmError> {
         assert_eq!(base.is_some(), self.axes.column.is_some(), "Build: finite columns and only they need a base");
         let nb = self.axes.b.nodes.len();
         let per_b = self.axes.count() / nb;
-        let mut all = vec![];
-        for (ib, &b) in self.axes.b.nodes.iter().enumerate() {
+        let mut all: Vec<Vec<Raw>> = vec![vec![]; nb];
+        // nested order: the store holds a complete grid of every second field long before all fields are done
+        let mut order: Vec<usize> = (0..nb).collect();
+        order.sort_by_key(|i| std::cmp::Reverse(if *i == 0 || i + 1 == nb { 64 } else { i.trailing_zeros() }));
+        for (done_b, ib) in order.into_iter().enumerate() {
+            let b = self.axes.b.nodes[ib];
             let med = medium(b);
             let med: &dyn Medium = &*med;
             let bound = base.map(|f| f(b));
@@ -140,7 +159,7 @@ impl Build {
                 .map(|c| {
                     let m = ib * per_b + c;
                     let p = self.axes.point(m);
-                    let file = store.map(|d| d.join(format!("{m:05}.raw")));
+                    let file = store.map(|d| d.join(self.name(&p)));
                     if let Some(f) = file.as_ref().filter(|f| f.exists()) {
                         return Raw::load(f, &self.layout).map_err(|e| AtmError::Domain(e.to_string()));
                     }
@@ -151,15 +170,15 @@ impl Build {
                         r.save(f).map_err(|e| AtmError::Domain(format!("{}: {e}", f.display())))?;
                         let n = done.fetch_add(1, Ordering::Relaxed) + 1;
                         if n % 20 == 0 {
-                            eprintln!("B {b:.3e} G ({}/{nb}): {n} of {per_b} models in {:.0} s; last: {} rows, {} refinements, flux error {:.1e}", ib + 1, start.elapsed().as_secs_f64(), atm.report.history.len(), atm.report.refinements, atm.report.flux_error);
+                            eprintln!("B {b:.3e} G ({}/{nb}): {n} of {per_b} models in {:.0} s; last: {} rows, {} refinements, flux error {:.1e}", done_b + 1, start.elapsed().as_secs_f64(), atm.report.history.len(), atm.report.refinements, atm.report.flux_error);
                         }
                     }
                     Ok(r)
                 })
                 .collect::<Result<_, AtmError>>()?;
-            all.extend(some);
+            all[ib] = some;
         }
-        Ok(all)
+        Ok(all.into_iter().flatten().collect())
     }
 }
 
@@ -337,7 +356,7 @@ impl AtmGrid {
     /// model deviates by more than `tol`: relative error of the intensity, or absolute error of the shares.
     /// Two regions that hardly carry energy are allowed more: photon energies above 40 k T_eff (there
     /// tol/40 is the tolerance of ln T_b), and rays within 0.01 rad of B (3e-4 sr), 10 tol.
-    pub fn compress(build: &Build, raw: &[Raw], tol: f64) -> AtmGrid {
+    pub fn compress(build: &Build, raw: Vec<Raw>, tol: f64) -> AtmGrid {
         let l = &build.layout;
         let finite = build.axes.column.is_some();
         assert_eq!(raw.len(), build.axes.count(), "AtmGrid::compress: number of models");
@@ -363,14 +382,15 @@ impl AtmGrid {
                 (near * x) as f32
             })
             .collect();
-        let mut rest: Vec<Vec<f32>> = raw.par_iter().map(|r| Self::flatten(l, r, finite).iter().zip(&scale).map(|(a, s)| a * s).collect()).collect();
+        let models = raw.len();
+        let mut rest: Vec<Vec<f32>> = raw.into_par_iter().map(|r| Self::flatten(l, &r, finite).iter().zip(&scale).map(|(a, s)| a * s).collect()).collect();
         let size = |v: &[f32]| v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
-        let mut coef: Vec<Vec<f64>> = vec![vec![]; raw.len()];
+        let mut coef: Vec<Vec<f64>> = vec![vec![]; models];
         let mut q: Vec<Vec<f32>> = vec![];
         let mut dev: Vec<f32> = rest.par_iter().map(|v| size(v)).collect();
         let truncation = loop {
             let (m, d) = dev.iter().enumerate().fold((0, 0.0f32), |b, (i, &d)| if d > b.1 { (i, d) } else { b });
-            if d as f64 <= tol || q.len() == raw.len() {
+            if d as f64 <= tol || q.len() == models {
                 break d as f64;
             }
             if std::env::var_os("NS_ATM_TRACE").is_some() {

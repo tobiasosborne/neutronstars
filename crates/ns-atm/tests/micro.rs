@@ -1,7 +1,8 @@
 //! `IonisedMicro` against the finished opacities of `ns-micro` (independent assembly, same kernels).
-use ns_atm::ionised::IonisedMicro;
+use ns_atm::ionised::{CoulombTable, IonisedMicro, Rates};
 use ns_atm::medium::{Medium, ModeState, Response};
 use ns_micro::{Config, Matter, Micro, NonBorn};
+use std::sync::Arc;
 
 const KEV_NU: f64 = 2.417989242e17;
 
@@ -115,26 +116,55 @@ fn field_free_absorption_is_kramers_times_gaunt() {
     }
 }
 
+/// The magnetic Coulomb logarithm depends on omega/omega_ce and hbar omega_ce/(k T) alone, the non-Born ratio on nu
+/// and T alone: what one field has tabulated serves another field at the same two ratios.
 #[test]
-fn rate_cache_round_trips_and_refuses_foreign_tables() {
+fn one_table_serves_every_field() {
+    let table = Arc::new(CoulombTable::new(Rates::Exact));
+    let first = IonisedMicro::with_table(1.5e13, true, table.clone());
+    let points: Vec<(f64, f64)> = [0.02, 0.0946, 0.3, 2.0, 11.0].iter().flat_map(|e| [3e4, 4.1e5, 3e6].map(|t| (e * KEV_NU, t))).collect();
+    points.iter().for_each(|(nu, t)| { first.collision_rate(*nu, *t); });
+    let known = table.logarithms();
+    let mut worst = 0.0f64;
+    for b in [1.5e13, 3.7e12, 6e13] {
+        let med = IonisedMicro::with_table(b, true, table.clone());
+        let micro = Micro::new(Config { b, matter: Matter::Ionised, non_born: NonBorn::default() }).unwrap();
+        for (nu, t) in &points {
+            let (nu, t) = (nu * (b / 1.5e13), t * (b / 1.5e13));
+            let (got, want) = (med.collision_rate(nu, t), micro.collision_rate_exact(nu, t, t));
+            let err = (0..2).map(|j| (got[j] / want[j] - 1.0).abs()).fold(0.0, f64::max);
+            worst = worst.max(err);
+            assert!(err < 1e-6, "B {b:e} nu {nu:e} T {t:e}: expected {want:?}, computed {got:?}, error {err:.1e}, tol 1e-6");
+        }
+    }
+    println!("rates at three fields from one table of {} logarithms: worst relative difference from the exact kernel {worst:.1e} (tol 1e-6)", table.logarithms());
+    // the panels of T of another field cut the range of zeta elsewhere, so a few neighbours join; no new frequency does
+    assert_eq!(table.frequencies(), 5);
+    assert!(table.logarithms() <= 2 * known, "{} panels after {known}", table.logarithms());
+}
+
+#[test]
+fn rate_table_round_trips_and_refuses_foreign_tables() {
     let dir = std::env::temp_dir().join(format!("ns-atm-cache-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("rates.bin");
-    let a = IonisedMicro::new(1.5e13, true);
+    let medium = |r: Rates| { let t = Arc::new(CoulombTable::new(r)); (IonisedMicro::with_table(1.5e13, true, t.clone()), t) };
+    let (a, ta) = medium(Rates::Exact);
     let nus = [0.02 * KEV_NU, 0.3 * KEV_NU, 2.0 * KEV_NU];
-    let want: Vec<[f64; 2]> = nus.iter().flat_map(|&nu| [2e4, 7e5].map(|t| a.collision_rate(nu, t))).collect();
-    a.save(&f).unwrap();
-    let b = IonisedMicro::new(1.5e13, true);
-    let n = b.load(&f).unwrap();
-    assert_eq!((n, b.tabulated()), (6, 3));
-    let got: Vec<[f64; 2]> = nus.iter().flat_map(|&nu| [2e4, 7e5].map(|t| b.collision_rate(nu, t))).collect();
-    assert_eq!(want, got, "bitwise");
-    // another field, a damaged file: refused, not used
-    assert!(IonisedMicro::new(1.6e13, true).load(&f).unwrap_err().to_string().contains("field"));
+    let rates = |m: &IonisedMicro| -> Vec<[f64; 2]> { nus.iter().flat_map(|&nu| [2e4, 7e5].map(|t| m.collision_rate(nu, t))).collect() };
+    let want = rates(&a);
+    ta.save(&f).unwrap();
+    let (b, tb) = medium(Rates::Exact);
+    tb.load(&f).unwrap();
+    assert_eq!((tb.frequencies(), tb.logarithms()), (3, ta.logarithms()));
+    assert_eq!(want, rates(&b), "bitwise");
+    assert_eq!(tb.logarithms(), ta.logarithms(), "a panel was computed again");
+    // other kernels, a damaged file: refused, not used
+    assert!(medium(Rates::FixedIonBorn).1.load(&f).unwrap_err().to_string().contains("format"));
     let mut raw = std::fs::read(&f).unwrap();
     let k = raw.len() - 20;
     raw[k] ^= 0x40;
     std::fs::write(&f, &raw).unwrap();
-    assert!(IonisedMicro::new(1.5e13, true).load(&f).unwrap_err().to_string().contains("checksum"));
+    assert!(medium(Rates::Exact).1.load(&f).unwrap_err().to_string().contains("checksum"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
