@@ -25,7 +25,7 @@ fn main() {
         let (p, _) = pr.best(16);
         println!("== {arg}: {}\n{}", grid.label, pr.report(&p));
         let (name, k) = spec.split_once('@').map_or((spec, None), |(n, k)| (n, Some(k.parse::<usize>().unwrap())));
-        let ions = if name.ends_with("fixed") { Ions::Fixed } else { Ions::Free };
+        let ions = if name.contains("fixed") { Ions::Fixed } else { Ions::Free };
         let model = match (name, k) {
             ("blackbody", _) => ModelKind::Blackbody,
             ("free" | "fixed", None) => ModelKind::Condensed { ions, eta_rho: 1.0 },

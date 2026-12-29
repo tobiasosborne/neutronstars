@@ -79,7 +79,7 @@ fn main() {
             };
             let (surf, y) = spec.split_once('@').map_or((spec.to_string(), 0.0), |(b, k)| {
                 let k: usize = k.parse().unwrap();
-                b.strip_prefix("re-").map_or_else(|| (format!("{b}+H"), COLUMNS[k]), |b| (format!("{b}+HRE"), ns_surf::atmos::TABLE_Y[k]))
+                b.strip_prefix("re-").map_or_else(|| (format!("{b}+H"), COLUMNS[k]), |b| (format!("{}+HRE", b.strip_suffix("-partial").expect("only partially ionised layers go into the ensemble")), ns_surf::atmos::TABLE_Y[k]))
             });
             println!(
                 "ROW\t{spec}-{m}-{d:02}\t{c0:.2}\t{}\t{:.5}\t{:.4}\t{:.3}\t{:.5e}\t{:.6e}\t{m}\t{p1:.6}\t{p2:.6e}\t{:.5}\t{:.5}\t{surf}\t1\t{y:.3e}\t{:.4e}\t{:.4}\t{:.2}\t{:.2}",

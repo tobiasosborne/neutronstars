@@ -3,6 +3,7 @@
 //! For every column: temperature profile, and the local spectrum seen as an
 //! X-ray blackbody (T_x, dilution A) with its optical excess.
 use ns_atm::ionised::{IonisedMicro, Rates};
+use ns_atm::medium::Medium;
 use ns_atm::solver::*;
 use ns_atm::transfer::{BlackBase, LowerBoundary};
 use ns_surf::atmos::CondensedBase;
@@ -10,6 +11,7 @@ use ns_surf::condensed::*;
 use ns_surf::consts::*;
 use ns_surf::infer::nelder_mead;
 use ns_surf::kernel::SpectralModel;
+use ns_surf::partial::*;
 use ns_surf::quad::gauss_on;
 use ns_surf::surfaces::Condensed;
 use std::collections::HashMap;
@@ -27,11 +29,28 @@ fn main() {
     };
     // rates=1: fixed ion, Born, as in the published models (verification only)
     let rates = if f("rates", 0.0) != 0.0 { Rates::FixedIonBorn } else { Rates::Exact };
-    let med = IonisedMicro::with_rates(b, f("vac", 1.0) != 0.0, rates);
+    let cfg = SolverConfig { tol: f("tol", 1e-4), parallel: false, elements: f("elements", 20.0) as usize, rings: f("rings", 6.0) as usize, ..Default::default() };
+    // matter=partial: ionisation equilibrium with bound opacities; floor=K moves its lower edge
+    let med: Box<dyn Medium> = match a.get("matter").map_or("ionised", |s| s) {
+        "ionised" => Box::new(IonisedMicro::with_rates(b, f("vac", 1.0) != 0.0, rates)),
+        "partial" => {
+            let dir = std::path::Path::new(a.get("atoms").map_or("target/atoms", |s| s));
+            let m = PartialMicro::new(b, f("vac", 1.0) != 0.0, dir);
+            m.load(&dir.join(format!("bound-{b:.4e}.bin")));
+            // every frequency costs a second: the solver's lattice first, in parallel
+            let t0 = std::time::Instant::now();
+            a.get("y").map_or("1.2", |s| s).split(',').for_each(|y| m.prepare(&solver_frequencies(b, teff, y.parse().unwrap(), &cfg)));
+            println!("# {} frequencies in {:.0} s", m.tabulated(), t0.elapsed().as_secs_f64());
+            m.save(&dir.join(format!("bound-{b:.4e}.bin")));
+            Box::new(if a.contains_key("floor") { m.with_floor(f("floor", 0.0)) } else { m })
+        }
+        o => panic!("matter={o}"),
+    };
+    let med = &*med;
+    println!("# {}", med.label());
     // rest-frame energies for 1+z = 1.2: 2.6 to 7.3 eV and 0.15 to 0.7 keV at Earth
     let opt = [0.0031, 0.0045, 0.0062, 0.0088];
     let xr: Vec<f64> = (0..23).map(|i| 0.18 + 0.03 * i as f64).collect();
-    let cfg = SolverConfig { tol: f("tol", 1e-4), parallel: false, elements: f("elements", 20.0) as usize, rings: f("rings", 6.0) as usize, ..Default::default() };
     println!("# {} B={b:.2e} theta={:.0} teff={teff:.2e} g={g:.2e}", base.label(), th.to_degrees());
     println!("#      y  T_base/1e5 T(1e-3 y)  T_top  | T_x/1e5     A  rms(lnF) | excess at 2.6 3.8 5.2 7.3 eV | T_opt/T_base | s");
     // one line per spectrum: fit the X-ray blackbody, print the optical excess
@@ -68,14 +87,14 @@ fn main() {
     }
     for y in a.get("y").map_or("1.2", |s| s).split(',').map(|s| s.parse::<f64>().unwrap()) {
         let spec = ModelSpec { teff, gravity: g, theta_bn: th, column: Extent::Finite(y) };
-        let m = match solve(&med, Some(&*base), &spec, &cfg) {
+        let m = match solve(med, Some(&*base), &spec, &cfg) {
             Ok(m) => m,
             Err(e) => {
                 println!("{y:8.3} failed: {}", e.to_string().chars().take(300).collect::<String>());
                 continue;
             }
         };
-        let flux = |e: f64| m.flux(&med, Some(&*base), kev_to_hz(e));
+        let flux = |e: f64| m.flux(med, Some(&*base), kev_to_hz(e));
         let n = m.m.len();
         let at = |frac: f64| m.temperature[m.m.iter().position(|v| *v >= frac * y).unwrap_or(n - 1)];
         judge(format!("{y:8.3} {:9.3} {:9.3} {:7.3}", m.temperature[n - 1] / 1e5, at(1e-3) / 1e5, m.temperature[0] / 1e5), &flux, m.temperature[n - 1], format!("{:.0}", m.report.seconds));

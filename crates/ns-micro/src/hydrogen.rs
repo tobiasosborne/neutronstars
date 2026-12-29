@@ -359,8 +359,21 @@ impl Space {
         let (h, s) = self.real();
         // Below the adiabatic ground state at any field in range.
         let l = (1.0 + self.gamma).ln();
-        lowest_states(&h, &s, -1.0 - 0.3 * l * l, n, 1e-12 * (1.0 + l * l))
+        // Near the nucleus the functions carry r^|m|: bring them to unit norm first.
+        let d: Vec<f64> = (0..self.dim).map(|i| 1.0 / s.get(i, i).sqrt()).collect();
+        let (h, s) = (h.scaled(&d), s.scaled(&d));
+        let (e, mut v) = lowest_states(&h, &s, -1.0 - 0.3 * l * l, n, 1e-12 * (1.0 + l * l));
+        for v in &mut v {
+            v.iter_mut().zip(&d).for_each(|(x, d)| *x *= d);
+        }
+        (e, v)
     }
+}
+
+/// Field in atomic units, `B/B_0` (`opacity.field-atomic-b0`).
+pub fn gamma_of(b: f64) -> f64 {
+    use crate::constants::{A0, C, E, HBAR};
+    b * E * A0 * A0 / (HBAR * C)
 }
 
 /// Energies (Hartree) of a hydrogen atom at rest with finite proton mass, in the
@@ -466,7 +479,7 @@ impl Response {
 }
 
 /// Gauss-Lobatto nodes on [0, 1] for polynomial degree `p`.
-fn lobatto(p: usize) -> Vec<f64> {
+pub(crate) fn lobatto(p: usize) -> Vec<f64> {
     let mut out = vec![0.0; p + 1];
     out[p] = 1.0;
     let pf = p as f64;

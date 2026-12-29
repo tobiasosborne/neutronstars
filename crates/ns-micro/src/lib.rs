@@ -3,15 +3,21 @@
 
 #![allow(clippy::needless_range_loop)]
 
+pub mod atoms;
+pub mod bound;
 pub mod constants;
+pub mod coulomb;
 pub mod dual;
 pub mod eos;
+mod excess_table;
 pub mod ffmag;
 pub mod gaunt;
 pub mod hydrogen;
 pub mod linalg;
 pub mod modes;
+pub mod moving;
 pub mod opacity;
+pub mod saha;
 pub mod special;
 pub mod vacuum;
 

@@ -14,6 +14,7 @@ pub mod kernel;
 pub mod layer;
 pub mod lens;
 pub mod model;
+pub mod partial;
 pub mod quad;
 pub mod star;
 pub mod surfaces;

@@ -162,6 +162,18 @@ impl<T: Num> Banded<T> {
         assert!(self.n == o.n && self.k == o.k, "Banded::axpy: shapes ({}, {}) and ({}, {})", self.n, self.k, o.n, o.k);
         Banded { n: self.n, k: self.k, a: self.a.iter().zip(&o.a).map(|(&x, &y)| x + s * y).collect() }
     }
+    /// `D A D` with a diagonal `D`.
+    pub fn scaled(&self, d: &[f64]) -> Self {
+        assert_eq!(d.len(), self.n, "Banded::scaled: length");
+        let mut o = self.clone();
+        for i in 0..self.n {
+            for j in i.saturating_sub(self.k)..(i + self.k + 1).min(self.n) {
+                let p = o.at(i, j);
+                o.a[p] = o.a[p].scale(d[i] * d[j]);
+            }
+        }
+        o
+    }
     pub fn mul_vec(&self, x: &[T]) -> Vec<T> {
         assert_eq!(x.len(), self.n, "Banded::mul_vec: length");
         (0..self.n)
@@ -472,5 +484,377 @@ pub fn lowest_states(h: &Banded<f64>, s: &Banded<f64>, sigma: f64, want: usize, 
         sqs.push(sw.into_iter().map(|x| x / b).collect());
         qs.push(w);
         be.push(b);
+    }
+}
+
+/// Dense complex symmetric matrix, row-major.
+#[derive(Clone, Debug)]
+pub struct Sym {
+    pub n: usize,
+    pub a: Vec<C64>,
+}
+impl Sym {
+    pub fn zeros(n: usize) -> Sym {
+        Sym { n, a: vec![C64::default(); n * n] }
+    }
+    pub fn add(&mut self, i: usize, j: usize, v: C64) {
+        self.a[i * self.n + j] += v;
+        if i != j {
+            self.a[j * self.n + i] += v;
+        }
+    }
+    pub fn mul_vec(&self, x: &[C64]) -> Vec<C64> {
+        self.a.chunks_exact(self.n).map(|r| dot(r, x)).collect()
+    }
+    /// Reduce to tridiagonal form `T = Q^T A Q` by complex orthogonal reflections,
+    /// carrying the rows of `b` along: on return `b_k <- Q^T b_k`.
+    /// The reflections keep the bilinear product `x^T y`, not the norm, so they can
+    /// grow; `Tri::growth` reports the largest factor met. A real reflection onto a
+    /// random first axis comes first: starting from a physical state the Krylov
+    /// vectors of a complex-scaled problem run into near-isotropic ones.
+    pub fn tridiagonalise(mut self, b: &mut [Vec<C64>]) -> Tri {
+        let n = self.n;
+        let first = self.scramble(b);
+        let (mut d, mut e) = (vec![C64::default(); n], vec![C64::default(); n]);
+        let mut refl = Vec::with_capacity(n.saturating_sub(2));
+        let mut growth = 1.0f64;
+        // Lower triangle, reflected so that the active block shrinks from the end:
+        // row i of `re`/`im` holds A[n-1-i][n-1-j], j <= i.
+        let tri = |i: usize| i * (i + 1) / 2;
+        let (mut re, mut im) = (vec![0.0; tri(n)], vec![0.0; tri(n)]);
+        for i in 0..n {
+            for j in 0..=i {
+                let x = self.a[(n - 1 - i) * n + n - 1 - j];
+                re[tri(i) + j] = x.re;
+                im[tri(i) + j] = x.im;
+            }
+        }
+        drop(std::mem::take(&mut self.a));
+        let (mut vr, mut vi, mut pr, mut pi) = (vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+        for c in 0..n.saturating_sub(1) {
+            let m = n - 1 - c; // size of the remaining block; its row m is column c
+            d[c] = c64(re[tri(m) + m], im[tri(m) + m]);
+            // v[j] belongs to original row n-1-j; the first subdiagonal entry is v[m-1].
+            vr[..m].copy_from_slice(&re[tri(m)..tri(m) + m]);
+            vi[..m].copy_from_slice(&im[tri(m)..tri(m) + m]);
+            let at = |r: &[f64], i: &[f64], k: usize| c64(r[k], i[k]);
+            let top = at(&vr, &vi, m - 1);
+            let tail: f64 = vr[..m - 1].iter().chain(&vi[..m - 1]).map(|x| x * x).sum();
+            if tail == 0.0 {
+                e[c + 1] = top;
+                refl.push((vec![], C64::default()));
+                continue;
+            }
+            let ss = c64(
+                vr[..m].iter().zip(&vi[..m]).map(|(a, b)| a * a - b * b).sum(),
+                2.0 * vr[..m].iter().zip(&vi[..m]).map(|(a, b)| a * b).sum::<f64>(),
+            );
+            let mut s = ss.root();
+            // Sign that avoids cancellation.
+            if (top + s).norm2() < (top - s).norm2() {
+                s = -s;
+            }
+            growth = growth.max((tail + top.norm2()) / ss.mag().max(1e-300));
+            let h = ss + s * top; // v'^T v' / 2 with v' = v + s e_1
+            vr[m - 1] += s.re;
+            vi[m - 1] += s.im;
+            e[c + 1] = -s;
+            let hi = c64(1.0, 0.0) / h;
+            // p = A v / h, K = v^T p / 2h, q = p - K v, A <- A - v q^T - q v^T
+            rank2(&mut re[..tri(m)], &mut im[..tri(m)], &vr[..m], &vi[..m], &mut pr[..m], &mut pi[..m], hi);
+            let v: Vec<C64> = (0..m).rev().map(|k| c64(vr[k], vi[k])).collect();
+            for bk in b.iter_mut() {
+                let f = dot(&v, &bk[c + 1..]) * hi;
+                for (x, vj) in bk[c + 1..].iter_mut().zip(&v) {
+                    *x -= f * *vj;
+                }
+            }
+            refl.push((v, hi));
+        }
+        d[n - 1] = c64(re[0], im[0]);
+        Tri { d, e, first, refl, growth }
+    }
+    /// `P A P`, `P = 1 - v v^T` with fixed pseudo-random `v`; returns `v`.
+    fn scramble(&mut self, b: &mut [Vec<C64>]) -> Vec<f64> {
+        let n = self.n;
+        let mut x = 0x9e37_79b9_7f4a_7c15u64;
+        let mut v: Vec<f64> = (0..n)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x as f64 / u64::MAX as f64 - 0.5
+            })
+            .collect();
+        let h = (2.0 / v.iter().map(|a| a * a).sum::<f64>()).sqrt();
+        v.iter_mut().for_each(|a| *a *= h);
+        for row in self.a.chunks_exact_mut(n) {
+            reflect(&v, row);
+        }
+        // Columns of the result are rows of its transpose.
+        let mut f = vec![C64::default(); n];
+        for (row, vi) in self.a.chunks_exact(n).zip(&v) {
+            for (f, a) in f.iter_mut().zip(row) {
+                *f += a.scale(*vi);
+            }
+        }
+        for (row, vi) in self.a.chunks_exact_mut(n).zip(&v) {
+            for (a, f) in row.iter_mut().zip(&f) {
+                *a -= f.scale(*vi);
+            }
+        }
+        for b in b {
+            reflect(&v, b);
+        }
+        v
+    }
+    /// All eigenvalues and c-normalised eigenvectors (rows), ascending real part.
+    pub fn eig(&self) -> (Vec<C64>, Vec<Vec<C64>>) {
+        let n = self.n;
+        let mut q: Vec<Vec<C64>> = (0..n).map(|i| (0..n).map(|j| c64(f64::from(i == j), 0.0)).collect()).collect();
+        let t = self.clone().tridiagonalise(&mut q);
+        // Rows of q hold Q^T e_i, that is Q itself; the eigenvectors are Q z.
+        let (mut d, mut e) = (t.d.clone(), t.e.clone());
+        let mut v: Vec<Vec<C64>> = (0..n).map(|i| (0..n).map(|j| q[j][i]).collect()).collect();
+        cql(&mut d, &mut e, &mut v);
+        let mut idx: Vec<usize> = (0..n).collect();
+        idx.sort_by(|&i, &j| d[i].re.total_cmp(&d[j].re));
+        (idx.iter().map(|&i| d[i]).collect(), idx.iter().map(|&i| std::mem::take(&mut v[i])).collect())
+    }
+}
+
+/// One Householder step on a packed lower triangle.
+fn rank2(re: &mut [f64], im: &mut [f64], vr: &[f64], vi: &[f64], pr: &mut [f64], pi: &mut [f64], hi: C64) {
+    #[cfg(target_arch = "x86_64")]
+    {
+        #[target_feature(enable = "avx2,fma")]
+        unsafe fn wide(re: &mut [f64], im: &mut [f64], vr: &[f64], vi: &[f64], pr: &mut [f64], pi: &mut [f64], hi: C64) {
+            rank2_body(re, im, vr, vi, pr, pi, hi);
+        }
+        if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+            // SAFETY: the features were just detected.
+            return unsafe { wide(re, im, vr, vi, pr, pi, hi) };
+        }
+    }
+    rank2_body(re, im, vr, vi, pr, pi, hi);
+}
+#[inline(always)]
+fn rank2_body(re: &mut [f64], im: &mut [f64], vr: &[f64], vi: &[f64], pr: &mut [f64], pi: &mut [f64], hi: C64) {
+    let m = vr.len();
+    pr.fill(0.0);
+    pi.fill(0.0);
+    // p = A v from the lower triangle: row i serves p[i] and p[..i].
+    let mut o = 0;
+    for i in 0..m {
+        let (rr, ri) = (&re[o..o + i], &im[o..o + i]);
+        let (xr, xi) = (vr[i], vi[i]);
+        let mut s = [[0.0f64; 4]; 2];
+        let (pr0, pi0) = (&mut pr[..i], &mut pi[..i]);
+        let (vr0, vi0) = (&vr[..i], &vi[..i]);
+        let k4 = i / 4 * 4;
+        let mut k = 0;
+        while k < k4 {
+            for l in 0..4 {
+                let (a, b) = (rr[k + l], ri[k + l]);
+                s[0][l] += a * vr0[k + l] - b * vi0[k + l];
+                s[1][l] += a * vi0[k + l] + b * vr0[k + l];
+                pr0[k + l] += a * xr - b * xi;
+                pi0[k + l] += a * xi + b * xr;
+            }
+            k += 4;
+        }
+        for k in k4..i {
+            let (a, b) = (rr[k], ri[k]);
+            s[0][0] += a * vr0[k] - b * vi0[k];
+            s[1][0] += a * vi0[k] + b * vr0[k];
+            pr0[k] += a * xr - b * xi;
+            pi0[k] += a * xi + b * xr;
+        }
+        let (a, b) = (re[o + i], im[o + i]);
+        pr[i] += s[0].iter().sum::<f64>() + a * xr - b * xi;
+        pi[i] += s[1].iter().sum::<f64>() + a * xi + b * xr;
+        o += i + 1;
+    }
+    let mut k = C64::default();
+    for i in 0..m {
+        let p = c64(pr[i], pi[i]) * hi;
+        pr[i] = p.re;
+        pi[i] = p.im;
+        k += p * c64(vr[i], vi[i]);
+    }
+    k = k * hi.scale(0.5);
+    for i in 0..m {
+        let q = k * c64(vr[i], vi[i]);
+        pr[i] -= q.re;
+        pi[i] -= q.im;
+    }
+    let mut o = 0;
+    for i in 0..m {
+        let (xr, xi, qr, qi) = (vr[i], vi[i], pr[i], pi[i]);
+        let n = i + 1;
+        let (rr, ri) = (&mut re[o..o + n], &mut im[o..o + n]);
+        let (vr0, vi0, pr0, pi0) = (&vr[..n], &vi[..n], &pr[..n], &pi[..n]);
+        for k in 0..n {
+            rr[k] -= xr * pr0[k] - xi * pi0[k] + qr * vr0[k] - qi * vi0[k];
+            ri[k] -= xr * pi0[k] + xi * pr0[k] + qr * vi0[k] + qi * vr0[k];
+        }
+        o += n;
+    }
+}
+
+/// `x <- (1 - v v^T) x` with `v^T v = 2`.
+fn reflect(v: &[f64], x: &mut [C64]) {
+    let f = x.iter().zip(v).fold(C64::default(), |s, (a, b)| s + a.scale(*b));
+    for (x, v) in x.iter_mut().zip(v) {
+        *x -= f.scale(*v);
+    }
+}
+
+/// Complex symmetric tridiagonal matrix: diagonal `d`, off-diagonal `e[1..]`.
+#[derive(Clone, Debug)]
+pub struct Tri {
+    pub d: Vec<C64>,
+    pub e: Vec<C64>,
+    first: Vec<f64>,
+    refl: Vec<(Vec<C64>, C64)>,
+    pub growth: f64,
+}
+impl Tri {
+    /// `(T - z)^{-1} b` by elimination with row pivoting.
+    pub fn solve(&self, z: C64, b: &[C64]) -> Vec<C64> {
+        let n = self.d.len();
+        let zero = C64::default();
+        let mut x = b.to_vec();
+        // Rows (u0, u1, u2) of the upper factor.
+        let mut u = Vec::with_capacity(n);
+        let (mut p, mut q) = (self.d[0] - z, if n > 1 { self.e[1] } else { zero });
+        for i in 0..n - 1 {
+            let (a, bb, c) = (self.e[i + 1], self.d[i + 1] - z, if i + 2 < n { self.e[i + 2] } else { zero });
+            if a.norm2() > p.norm2() {
+                let f = p / a;
+                u.push((a, bb, c));
+                x.swap(i, i + 1);
+                let xi = x[i];
+                x[i + 1] -= f * xi;
+                (p, q) = (q - f * bb, -(f * c));
+            } else {
+                let f = a / p;
+                u.push((p, q, zero));
+                let xi = x[i];
+                x[i + 1] -= f * xi;
+                (p, q) = (bb - f * q, c);
+            }
+        }
+        if p.norm2() == 0.0 {
+            p = c64(1e-300, 0.0);
+        }
+        u.push((p, zero, zero));
+        for i in (0..n).rev() {
+            let mut s = x[i];
+            if i + 1 < n {
+                s -= u[i].1 * x[i + 1];
+            }
+            if i + 2 < n {
+                s -= u[i].2 * x[i + 2];
+            }
+            x[i] = s / u[i].0;
+        }
+        x
+    }
+    /// Map coefficients in the tridiagonal basis back: `Q x`.
+    pub fn back(&self, mut x: Vec<C64>) -> Vec<C64> {
+        for (c, (v, hi)) in self.refl.iter().enumerate().rev() {
+            if v.is_empty() {
+                continue;
+            }
+            let f = dot(v, &x[c + 1..]) * *hi;
+            for (y, vj) in x[c + 1..].iter_mut().zip(v) {
+                *y -= f * *vj;
+            }
+        }
+        reflect(&self.first, &mut x);
+        x
+    }
+    /// The transposed map, `Q^T x`: a vector into the tridiagonal basis.
+    pub fn forward(&self, mut x: Vec<C64>) -> Vec<C64> {
+        reflect(&self.first, &mut x);
+        for (c, (v, hi)) in self.refl.iter().enumerate() {
+            if v.is_empty() {
+                continue;
+            }
+            let f = dot(v, &x[c + 1..]) * *hi;
+            for (y, vj) in x[c + 1..].iter_mut().zip(v) {
+                *y -= f * *vj;
+            }
+        }
+        x
+    }
+    /// Eigenvalues, with the rows of `v` rotated along.
+    pub fn eigenvalues(&self, v: &mut [Vec<C64>]) -> Vec<C64> {
+        let (mut d, mut e) = (self.d.clone(), self.e.clone());
+        cql(&mut d, &mut e, v);
+        d
+    }
+}
+
+/// Implicit QL for a complex symmetric tridiagonal matrix (bilinear, not Hermitian).
+fn cql(d: &mut [C64], e: &mut [C64], v: &mut [Vec<C64>]) {
+    let n = d.len();
+    for i in 1..n {
+        e[i - 1] = e[i];
+    }
+    e[n - 1] = C64::default();
+    let one = c64(1.0, 0.0);
+    for l in 0..n {
+        for it in 0.. {
+            let mut m = l;
+            while m + 1 < n && e[m].mag() > f64::EPSILON * (d[m].mag() + d[m + 1].mag()) {
+                m += 1;
+            }
+            if m == l {
+                break;
+            }
+            assert!(it < 200, "cql: no convergence for eigenvalue {l} of {n}");
+            let g = (d[l + 1] - d[l]) / e[l].scale(2.0);
+            let mut r = (g * g + one).root();
+            if (g + r).norm2() < (g - r).norm2() {
+                r = -r;
+            }
+            let mut g = d[m] - d[l] + e[l] / (g + r);
+            let (mut s, mut c, mut p) = (one, one, C64::default());
+            let mut early = false;
+            for i in (l..m).rev() {
+                let f = s * e[i];
+                let b = c * e[i];
+                r = (f * f + g * g).root();
+                e[i + 1] = r;
+                if r.norm2() < 1e-28 * (f.norm2() + g.norm2()) {
+                    // Isotropic vector: deflate here and restart with a new shift.
+                    d[i + 1] -= p;
+                    e[m] = C64::default();
+                    early = true;
+                    break;
+                }
+                s = f / r;
+                c = g / r;
+                g = d[i + 1] - p;
+                r = (d[i] - g) * s + (c * b).scale(2.0);
+                p = s * r;
+                d[i + 1] = g + p;
+                g = c * r - b;
+                let (lo, hi) = v.split_at_mut(i + 1);
+                for (x, y) in lo[i].iter_mut().zip(hi[0].iter_mut()) {
+                    let f = *y;
+                    *y = s * *x + c * f;
+                    *x = c * *x - s * f;
+                }
+            }
+            if early {
+                continue;
+            }
+            d[l] -= p;
+            e[l] = g;
+            e[m] = C64::default();
+        }
     }
 }
