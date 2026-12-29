@@ -207,15 +207,50 @@ const BLOCK: usize = TABLE_Y.len() * TABLE_T.2 * N_E * 2;
 pub fn layer_config() -> SolverConfig {
     SolverConfig { tol: 1e-2, elements: 20, rings: 6, parallel: false, ..Default::default() }
 }
+/// Doublings of the frequency grid `solve_layer` tries. Lane atm's own driver goes to five; it
+/// keeps the transfer systems of all frequencies, 32 times as many, in memory.
+const DOUBLINGS: u32 = 1;
+/// Errors of (flux, energy balance of a node) up to which the best iterate is
+/// taken when none meets the tolerance.
+const ACCEPT: (f64, f64) = (1e-2, 3e-2);
+
 /// One layer from a neighbour's ln T profile, or from the grey one. Starting there
 /// skips the solver's coarse problem and its own strict tolerance.
 pub fn solve_layer(med: &dyn Medium, base: &dyn LowerBoundary, spec: &ModelSpec, cfg: &SolverConfig, warm: Option<&[f64]>) -> Result<Atmosphere, String> {
-    let from = |th: &[f64], cfg: &SolverConfig| solve_from(med, Some(base), spec, cfg, Some(th)).map_err(|e| e.to_string());
-    if let Some(Ok(a)) = warm.map(|w| from(w, cfg)) {
-        return Ok(a);
+    let clock = std::time::Instant::now();
+    let mut best: Option<(f64, Atmosphere)> = None;
+    for k in 0..=DOUBLINGS {
+        let f = f64::from(1u32 << k);
+        let c = SolverConfig { nu_panels: cfg.nu_panels * f, coarse_nu: (cfg.coarse_nu.0, cfg.coarse_nu.1 * f), ..cfg.clone() };
+        let problem = |c: &SolverConfig| Problem::new(med, Some(base), spec, c).map_err(|e| e.to_string());
+        let coarse = problem(&SolverConfig { rings: 4, azimuths: 4, nu_order: c.coarse_nu.0, nu_panels: c.coarse_nu.1, double_gauss: true, ..c.clone() })?;
+        let mut starts: Vec<Vec<f64>> = if k == 0 { warm.map(|w| w.to_vec()).into_iter().collect() } else { best.iter().map(|b| b.1.theta.clone()).collect() };
+        starts.push(problem(&c)?.grey_start());
+        for mut theta in starts {
+            let p = problem(&c)?;
+            let mut report = Report::default();
+            let done = p.newton(&mut theta, &coarse, c.tol, c.max_newton, &mut report).is_ok();
+            // in units of what is accepted
+            let err = (report.flux_error / ACCEPT.0).max(report.equilibrium_error / ACCEPT.1);
+            if !err.is_finite() || (!done && best.as_ref().is_some_and(|b| b.0 <= err)) {
+                continue;
+            }
+            (report.label, report.frequencies, report.lines) = (format!("{}; base: {}", med.label(), base.label()), p.nus.len(), p.lines.count());
+            (report.refinements, report.seconds) = (k as usize, clock.elapsed().as_secs_f64());
+            let m: Vec<f64> = p.mesh.nodes().iter().map(|x| x.exp()).collect();
+            let temperature: Vec<f64> = theta.iter().map(|t| t.exp()).collect();
+            let density = m.iter().zip(&temperature).map(|(m, t)| med.density(spec.gravity * m, *t)).collect();
+            let atm = Atmosphere { spec: *spec, mesh: p.mesh, m, theta, temperature, density, report, lines: p.lines, conversion: c.conversion };
+            if done {
+                return Ok(atm);
+            }
+            best = Some((err, atm));
+        }
     }
-    let grey = Problem::new(med, Some(base), spec, cfg).map_err(|e| e.to_string())?.grey_start();
-    from(&grey, cfg)
+    match best {
+        Some((err, a)) if err <= 1.0 => Ok(a),
+        b => Err(format!("solve_layer: {spec:?} at B = {:e} G: best (flux, balance) error {:?}, accepted {ACCEPT:?}", med.field(), b.map(|b| (b.1.report.flux_error, b.1.report.equilibrium_error)))),
+    }
 }
 /// The photon frequencies of the table at field `b`.
 pub fn table_frequencies(b: f64) -> Vec<f64> {
@@ -327,7 +362,7 @@ impl LayerTable {
                     let atm = usual
                         .or_else(|| {
                             log(format!("B {b:.3e} theta {theta_bn:.2} y {} T {teff:.3e}: finer mesh", TABLE_Y[iy]));
-                            solve(med, Some(&iron), &spec, &SolverConfig { elements: 28, nu_panels: 8.0, ..cfg.clone() }).ok()
+                            solve_layer(med, &iron, &spec, &SolverConfig { elements: 28, ..cfg.clone() }, None).ok()
                         })
                         .unwrap_or_else(|| panic!("LayerTable: no solution at B = {b:.3e}, theta = {theta_bn}, y = {}, T_eff = {teff:.3e}", TABLE_Y[iy]));
                     effort.push(format!("{:.0}s x{} {:.0e}", atm.report.seconds, 1 << atm.report.refinements, atm.report.flux_error.max(atm.report.equilibrium_error)));

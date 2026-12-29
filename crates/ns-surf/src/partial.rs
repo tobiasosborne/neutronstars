@@ -200,8 +200,10 @@ impl PartialMicro {
     fn equation(&self, lr: f64, ts: f64) -> [f64; 3] {
         let f = |x: f64| self.stencil(x, ts).iter().fold([0.0; 2], |s, (k, w)| [s[0] + w * self.eos[*k][0], s[1] + w * self.eos[*k][1]]);
         let h = 1e-4;
-        let (a, m, b) = (f((lr - h).max(self.rho.lo)), f(lr), f((lr + h).min(self.rho.at(self.rho.n - 1))));
-        [m[0], (b[0] - a[0]) / (2.0 * h), m[1]]
+        // one-sided at the edges
+        let (l, r) = ((lr - h).max(self.rho.lo), (lr + h).min(self.rho.at(self.rho.n - 1)));
+        let (a, m, b) = (f(l), f(lr), f(r));
+        [m[0], (b[0] - a[0]) / (r - l), m[1]]
     }
     /// Ionised fraction at (ln rho, T), and the number of atoms relative to the
     /// state that stands for T.
@@ -594,6 +596,31 @@ mod tests {
         // continuous at the edge of the ionisation table
         let (a, b) = (m.density(1e13, 1.8e5 * (1.0 - 1e-9)), m.density(1e13, 1.8e5 * (1.0 + 1e-9)));
         assert!((a / b - 1.0).abs() < 1e-6, "{a} {b}");
+    }
+
+    /// The density search at and around the lower edge of the state grid, 1e-8 g/cm^3,
+    /// where a table job died: rho -> P -> rho.
+    #[test]
+    fn density_at_the_edge_of_the_states() {
+        let m = medium(1e13);
+        let mut worst = 0.0f64;
+        for t in [9.472544901433591e4, 1.0056782077198461e5, 1.2331421934472313e5, 1.5467510627900247e5, 2.3e5, 6e5] {
+            // the table's own pressure at the edge
+            let ts = m.state_t(t);
+            let p0 = m.equation(m.rho.lo, ts)[0].exp() * t / ts;
+            let mut last = 0.0;
+            for i in 0..400 {
+                // dense at the edge itself: the root within 1e-4 of it is the hard case
+                let x = (i as f64 - 200.0) / 200.0;
+                let p = p0 * (1.0 + 0.05 * x * x * x);
+                let rho = m.density(p, t);
+                assert!(rho >= last * (1.0 - 1e-12), "density falls with pressure at P = {p:e}, T = {t:e}");
+                last = rho;
+                worst = worst.max((rho / (p / p0 * RHO_LOW) - 1.0).abs());
+            }
+        }
+        println!("worst |rho/rho(ideal, ionised) - 1| = {worst:.2e}, tol 1e-2");
+        assert!(worst < 1e-2);
     }
 
     /// Saha's law above the edge against the exact equilibrium: edge at 6e5 K,
