@@ -2,8 +2,8 @@
 //! closed form, and the parallel transport of a gyroscope along it.
 //!
 //! With `v = r_g/r`, `a = 1/l^2`, `l = L/(c r_g)`, `e2 = E^2 - 1`:
-//! `(dv/dphi)^2 = v^3 - v^2 + a v + e2 a` (gr.timelike-radial-equation-
-//! schwarzschild divided by `L^2/r^4`). See DERIVATION.md, theorems 5 to 7.
+//! `(dv/dphi)^2 = v^3 - v^2 + a v + e2 a`
+//! (gr.timelike-radial-equation-schwarzschild over `L^2/r^4`); DERIVATION.md, theorems 5 to 7.
 use crate::exact::C_CGS;
 use crate::kernel::Cubic;
 use crate::real::{Cx, Dd, Real};
@@ -37,7 +37,7 @@ pub struct CameraEvent {
     /// Three-velocity over c measured by the static observer, axes W.
     pub velocity: V3,
     pub gamma: f64,
-    /// `u^t` (1), `u^r` (cm/s), `u^theta`, `u^phi` (1/s) in the orbit-plane coordinates.
+    /// `u^t` (1; gr.timelike-dt-dtau-schwarzschild), `u^r` (cm/s), `u^theta`, `u^phi` (1/s) in the orbit plane.
     pub u: [f64; 4],
     /// Rotation of a gyroscope against the frame (w1, w3) of theorem 7, rad.
     pub precession: f64,
@@ -55,7 +55,7 @@ struct Raw {
 }
 
 impl Orbit {
-    /// `v_inf_over_c` in (0, 1); `r_peri` in cm. `peri_dir`: direction of
+    /// `v_inf_over_c` in (0, 1) (gr.timelike-unbound-condition); `r_peri` in cm. `peri_dir`: direction of
     /// periastron; `normal`: direction of the angular momentum.
     pub fn new(star: &Star, v_inf_over_c: f64, r_peri: f64, peri_dir: V3, normal: V3) -> Orbit {
         assert!(
@@ -94,18 +94,18 @@ impl Orbit {
     pub fn energy(&self) -> f64 {
         self.energy.hi
     }
-    /// Specific angular momentum `r^2 dphi/dtau`, cm^2/s.
+    /// Specific angular momentum `r^2 dphi/dtau`, cm^2/s (gr.timelike-dphi-dtau-schwarzschild).
     pub fn angular_momentum(&self) -> f64 {
         C_CGS * self.rg / self.cubic.a.sqrt().hi
     }
 
-    /// `Q(v)/(v_p - v)`, positive on the orbit.
+    /// `Q(v)/(v_p - v)`, positive on the orbit (gr.timelike-periastron-cubic).
     fn cofactor(&self, v: Dd) -> Dd {
         let one = Dd::new(1.0);
         -(v * (v + self.vp - one) + self.vp * (self.vp - one) + self.cubic.a)
     }
 
-    /// Closed forms at `r = r_p + s^2` (lengths in cm, results in units of `r_g`).
+    /// Closed forms at `r = r_p + s^2` (gr.timelike-proper-time-quadrature; cm in, units of `r_g` out).
     fn outbound(&self, s: Dd) -> Raw {
         let rp = Dd::new(self.r_peri);
         let r = rp + s * s;
@@ -238,7 +238,7 @@ impl Orbit {
 }
 
 impl CameraEvent {
-    /// A static camera at radius `r` cm in direction `position`.
+    /// A static camera at radius `r` cm in direction `position` (gr.static-observer-four-velocity).
     pub fn static_at(star: &Star, r: f64, position: V3) -> CameraEvent {
         assert!(r > star.radius && r.is_finite(), "camera radius {r} cm is not outside the star {} cm", star.radius);
         let position = unit(position, "camera position");

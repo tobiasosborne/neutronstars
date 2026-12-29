@@ -2,7 +2,7 @@
 //! between the camera sky and the stellar surface.
 //!
 //! With `w = cos alpha`, `sin xi = kappa sin alpha` (gr.observer-sky-angle), the
-//! solid angle in the static frame is
+//! solid angle in the static frame is (gr.image-plane-solid-angle at finite distance)
 //!   `sin xi dxi dphi = kappa^2 w dw dphi / cos xi`,
 //!   `cos xi = sqrt(delta^2 + kappa^2 w^2)`.
 //! `w = (delta/kappa) sinh t` turns it into `delta sinh t dt dphi`: analytic for
@@ -61,7 +61,7 @@ pub fn gauss_legendre(n: usize) -> Vec<(f64, f64)> {
 
 impl Frame {
     /// `F_nu(nu) = sum weight g^3 I_em(nu/g, node)`: flux density at the camera
-    /// from the whole star. The error falls geometrically with both orders.
+    /// from the whole star (gr.intensity-g-cubed). The error falls geometrically with both orders.
     pub fn disc(&self, n_radial: usize, n_azimuth: usize) -> Vec<DiscNode> {
         assert!(n_radial > 0 && n_azimuth > 0, "empty disc quadrature {n_radial} x {n_azimuth}");
         let ev = &self.cam.ev;
@@ -109,7 +109,7 @@ impl Frame {
 
     /// `dOmega_cam/dA` at a star pixel, sr cm^-2: solid angle on the camera sky
     /// per area `R^2 sin(colat) dcolat dlon` of the rotating surface, light-time
-    /// retardation included. Negative on mirror images of the surface.
+    /// retardation included. Negative on mirror images (gr.observed-flux-element-abs-jacobian).
     pub fn surface_jacobian(&self, x: f64, y: f64) -> f64 {
         let ev = &self.cam.ev;
         let n = self.cam.sight(x, y);
@@ -142,11 +142,11 @@ impl Frame {
     }
 }
 
-/// The star for a static observer at infinity in the W direction `obs`.
+/// The star for a static observer at infinity in the W direction `obs` (gr.approx-observer-at-infinity).
 ///
 /// `t` is the arrival time minus the travel time of the radial ray, `delay` the
 /// extra travel time of the node's ray, so the node shines at `t - delay`.
-/// Weights are areas `b db dphi`, cm^2, and sum to `pi b_max^2`: divide by the
+/// Weights are areas `b db dphi` (gr.observed-flux-element), cm^2, and sum to `pi b_max^2`: divide by the
 /// distance squared for sr. Polarisation axes: `up` is the spin axis projected
 /// on the sky (the body meridian for a pole-on star), `right = up x obs`.
 pub fn disc_at_infinity(star: &Star, obs: V3, t: f64, n_radial: usize, n_azimuth: usize) -> Vec<DiscNode> {

@@ -1,5 +1,5 @@
 //! The camera: tetrad, pointing and pixel projection. One Lorentz projection
-//! of the photon momentum on the tetrad is the whole of aberration and Doppler.
+//! of the photon momentum on the tetrad is the whole of aberration and Doppler (gr.static-tetrad).
 use crate::orbit::{CameraEvent, Orbit};
 use crate::real::Real;
 use crate::star::Star;
@@ -186,7 +186,7 @@ impl Camera {
     }
 
     /// Camera-frame sight direction of a static-frame sight direction at the
-    /// camera (axes W), and `nu_cam/nu_static`.
+    /// camera (axes W), and `nu_cam/nu_static` (gr.camera-blueshift-celestial at a = 0).
     pub fn sight_of_static(&self, k: V3) -> (V3, f64) {
         let p = scale(k, -1.0);
         let n = scale(photon_in_camera(&self.ev, p), -1.0);
@@ -200,7 +200,7 @@ impl Camera {
 
 /// `(K, E)`: static-frame sight vector and photon energy, linear in
 /// `(n_right, n_up, n_forward, |n|)`: rows of a 4x4 matrix, axes W then energy.
-/// `u = gamma v`; the legs `b(l) = (u_l, l + u_l u/(1 + gamma))`
+/// `u = gamma v` (gr.camera-four-velocity-static-frame); the legs `b(l) = (u_l, l + u_l u/(1 + gamma))`
 /// (gr.tetrad-lorentz-transformation).
 pub(crate) fn boost_matrix<T: Real>(u: [T; 3], legs: &[[T; 3]; 3]) -> [[T; 4]; 4] {
     let one = T::of(1.0);

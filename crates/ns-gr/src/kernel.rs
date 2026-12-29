@@ -1,8 +1,8 @@
 //! Exact null and timelike arcs of Schwarzschild in closed form.
 //!
 //! Every orbit obeys `(dv/dphi)^2 = Q(v) = v^3 - v^2 + a v + c` with
-//! `v = r_g / r` (gr.orbit-equation-u for a = 0; gr.timelike-radial-equation-
-//! schwarzschild for a = 1/l^2). `v - 1/3 = 4 P(phi)` with P the Weierstrass
+//! `v = r_g / r` (gr.orbit-equation-u for a = 0;
+//! gr.timelike-radial-equation-schwarzschild for a = 1/l^2). `v - 1/3 = 4 P(phi)` with P the Weierstrass
 //! function, so an arc of azimuth `h` is fixed by one number, the *arc
 //! coordinate* `V(h) = 1/3 + 4 P(h)`, which the addition theorem gives as an
 //! algebraic function of the two ends (DERIVATION.md, theorems 1 and 2).

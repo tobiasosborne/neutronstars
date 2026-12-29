@@ -1,4 +1,4 @@
-//! The star: mass through GM, radius, rigid rotation.
+//! The star: mass through GM, radius (above gr.photon-sphere), rigid rotation.
 use crate::exact::C_CGS;
 use crate::vec3::*;
 

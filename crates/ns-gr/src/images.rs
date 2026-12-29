@@ -2,8 +2,8 @@
 //! signed magnification and whether the star is in the way.
 //!
 //! In the plane of camera, star and source the sight line at angle `xi` from the
-//! inward radial sees the direction at azimuth `Phi(xi)` (gr.bending-integral-
-//! finite-radius through the turning point, theorem 2). `Phi` falls from
+//! inward radial sees the direction at azimuth `Phi(xi)`
+//! (gr.bending-integral-finite-radius through the turning point, theorem 2). `Phi` falls from
 //! infinity at the critical ray to 0 at `xi = pi`, so image `n` of a source at
 //! separation `Theta` from the outward radial is the unique root of
 //! `Phi = Theta + n pi` (n even) or `Phi = (n + 1) pi - Theta` (n odd).

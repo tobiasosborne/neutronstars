@@ -82,7 +82,7 @@ pub(crate) struct Consts<T> {
     /// otherwise it is `E^2 - q^2`
     pub near: [T; 2],
     pub kappa2: T,
-    /// `nu_cam/nu_inf = |n| / (E sqrt(1 - v_c))`
+    /// `nu_cam/nu_inf = |n| / (E sqrt(1 - v_c))` (gr.frequency-ratio-general)
     pub irt_fc: T,
     /// `r_hat, e1, e2` in W
     pub axes: [[T; 3]; 3],
@@ -328,7 +328,7 @@ pub(crate) struct Row32<T> {
     bz: [T; 2],
 }
 /// Largest half length of a run in focal lengths that [`Row32`] takes: the
-/// first omitted term of `|n|` is below `2/13 0.092^7 = 9e-9`.
+/// remainder of the series of `|n|` is below `1.11/7 0.092^7 = 9e-9`.
 pub(crate) const ROW32_MAX: f64 = 0.092;
 impl<T: Scalar> Row32<T> {
     #[inline(always)]
