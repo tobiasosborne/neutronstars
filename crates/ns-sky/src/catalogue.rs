@@ -170,6 +170,30 @@ pub fn write(dir: &Path, entries: &[Entry], shapes: &[f32], mut meta: BTreeMap<S
     write_meta(dir, &meta)
 }
 
+pub const BATCH: usize = 64;
+/// Decoded stars: unit vectors in `dx, dy, dz`, the rest in `recs`; the first `n` count.
+pub struct Batch {
+    pub n: usize,
+    pub dx: [f64; BATCH],
+    pub dy: [f64; BATCH],
+    pub dz: [f64; BATCH],
+    pub recs: [Record; BATCH],
+}
+impl Default for Batch {
+    fn default() -> Self {
+        Self { n: 0, dx: [0.0; BATCH], dy: [0.0; BATCH], dz: [0.0; BATCH], recs: [Record::zeroed(); BATCH] }
+    }
+}
+impl Record {
+    /// Distance from RX J1856, pc (0.3 % steps).
+    pub fn distance_pc(&self) -> f64 {
+        (LN_D0 + LN_D_STEP * (self.dr >> 3) as f64).exp()
+    }
+    pub fn route(&self) -> Route {
+        Route::from_bits(self.dr & 7)
+    }
+}
+
 struct Diffuse {
     level: u32,
     k: usize,
@@ -177,6 +201,9 @@ struct Diffuse {
     /// k rows of N_NU
     basis: Vec<f32>,
 }
+
+/// Number of spectral coefficients per pixel of the diffuse map.
+pub const DIFFUSE_K: usize = crate::basis::K;
 
 pub struct Sky {
     stars: Mmap,
@@ -186,6 +213,8 @@ pub struct Sky {
     extent: f64,
     cap: f64,
     centres: Vec<V3>,
+    /// distance code -> pc
+    dist: Vec<f32>,
     nu: Vec<f64>,
     meta: BTreeMap<String, String>,
     diffuse: Option<Diffuse>,
@@ -221,13 +250,13 @@ impl Sky {
                 let basis: Vec<f32> = bytemuck::cast_slice(&map(&dir.join("basis.bin"))?).to_vec();
                 let k = basis.len() / N_NU;
                 let m = map(&dir.join("diffuse.bin"))?;
-                if m.len() != npix(level) * k * 4 || basis.len() != k * N_NU {
+                if m.len() != npix(level) * k * 4 || basis.len() != k * N_NU || k != DIFFUSE_K {
                     return Err("diffuse.bin size disagrees with meta.txt".into());
                 }
                 Some(Diffuse { level, k, map: m, basis })
             }
         };
-        Ok(Self { stars, cells, sed, n_sed, extent, cap: (extent * std::f64::consts::SQRT_2).atan().min(extent.atan() * 1.000_01), centres: (0..npix(LEVEL) as u64).map(|p| pix2vec(LEVEL, p)).collect(), nu: nu_grid(), meta, diffuse })
+        Ok(Self { stars, cells, sed, n_sed, extent, cap: (extent * std::f64::consts::SQRT_2).atan().min(extent.atan() * 1.000_01), centres: (0..npix(LEVEL) as u64).map(|p| pix2vec(LEVEL, p)).collect(), dist: (0..8192u16).map(|d| Record { x: 0, y: 0, flux: 0.0, sed: 0, dr: d << 3 }.distance_pc() as f32).collect(), nu: nu_grid(), meta, diffuse })
     }
 
     pub fn meta(&self) -> &BTreeMap<String, String> {
@@ -252,34 +281,61 @@ impl Sky {
         &bytemuck::cast_slice(&self.stars)[off[cell] as usize..off[cell + 1] as usize]
     }
 
+    /// Fast path: the stars of one cell with flux >= `min_flux`, decoded in
+    /// structure-of-arrays batches of up to `BATCH` (vectorised).
+    #[inline]
+    pub fn for_each_batch(&self, cell: usize, min_flux: f64, mut f: impl FnMut(&Batch)) {
+        let recs = self.cell(cell);
+        let min = min_flux as f32;
+        if recs.is_empty() || recs[0].flux < min {
+            return;
+        }
+        let recs = if recs[recs.len() - 1].flux >= min { recs } else { &recs[..recs.partition_point(|r| r.flux >= min)] };
+        let c = self.centres[cell];
+        // e1, e2 as in `frame`, scaled so that the integer offsets enter directly
+        let h = c[0].hypot(c[1]);
+        let e1 = [-c[1] / h, c[0] / h, 0.0];
+        let e2 = cross(c, e1);
+        let k = self.extent / 2_147_483_648.0;
+        let mut b = Batch::default();
+        for ch in recs.chunks(BATCH) {
+            b.n = ch.len();
+            b.recs[..ch.len()].copy_from_slice(ch);
+            // Whole groups of 8 lanes (stale lanes are harmless) so that it vectorises.
+            let m = ch.len().next_multiple_of(8).min(BATCH);
+            let (dx, dy, dz, rs) = (&mut b.dx[..m], &mut b.dy[..m], &mut b.dz[..m], &b.recs[..m]);
+            for i in 0..m {
+                let r = &rs[i];
+                // flipping the top bit subtracts 2^31 and leaves a signed integer
+                let x = (r.x ^ 0x8000_0000) as i32 as f64 * k;
+                let y = (r.y ^ 0x8000_0000) as i32 as f64 * k;
+                // (1 + t)^(-1/2); t < 2 extent^2 = 1.4e-4, so the next term is < 1e-20
+                let t = x * x + y * y;
+                let n = 1.0 - t * (0.5 - t * (0.375 - t * (0.3125 - t * 0.2734375)));
+                dx[i] = (c[0] + x * e1[0] + y * e2[0]) * n;
+                dy[i] = (c[1] + x * e1[1] + y * e2[1]) * n;
+                dz[i] = (c[2] + y * e2[2]) * n;
+            }
+            f(&b);
+        }
+    }
+
+    #[inline(always)]
+    fn star(&self, b: &Batch, i: usize) -> Star {
+        let r = &b.recs[i];
+        Star {
+            dir: [b.dx[i], b.dy[i], b.dz[i]],
+            flux_g: r.flux as f64,
+            sed: r.sed as u32,
+            distance_pc: self.dist[(r.dr >> 3) as usize] as f64,
+            route: Route::from_bits(r.dr & 7),
+        }
+    }
+
     /// Stars of one cell with flux >= `min_flux`.
     #[inline]
     pub fn for_each_in_cell(&self, cell: usize, min_flux: f64, mut f: impl FnMut(Star)) {
-        let recs = self.cell(cell);
-        if recs.is_empty() {
-            return;
-        }
-        let min = min_flux as f32;
-        let (c, e1, e2) = frame(LEVEL, cell as u64);
-        let k = self.extent / 2_147_483_648.0;
-        for r in recs {
-            if r.flux < min {
-                break;
-            }
-            let (x, y) = (r.x as f64 * k - self.extent, r.y as f64 * k - self.extent);
-            let n = 1.0 / (1.0 + x * x + y * y).sqrt();
-            f(Star {
-                dir: [
-                    (c[0] + x * e1[0] + y * e2[0]) * n,
-                    (c[1] + x * e1[1] + y * e2[1]) * n,
-                    (c[2] + x * e1[2] + y * e2[2]) * n,
-                ],
-                flux_g: r.flux as f64,
-                sed: r.sed as u32,
-                distance_pc: (LN_D0 + LN_D_STEP * (r.dr >> 3) as f64).exp(),
-                route: Route::from_bits(r.dr & 7),
-            });
-        }
+        self.for_each_batch(cell, min_flux, |b| (0..b.n).for_each(|i| f(self.star(b, i))));
     }
 
     pub fn for_each(&self, min_flux: f64, mut f: impl FnMut(Star)) {
@@ -299,10 +355,12 @@ impl Sky {
         // chord^2 comparison keeps precision for tiny cones
         let ch = 2.0 * (radius / 2.0).sin();
         for c in self.cells_in_cone(centre, radius) {
-            self.for_each_in_cell(c, min_flux, |s| {
-                let d = sub(s.dir, centre);
-                if dot(d, d) <= ch * ch {
-                    f(s);
+            self.for_each_batch(c, min_flux, |b| {
+                for i in 0..b.n {
+                    let d = [b.dx[i] - centre[0], b.dy[i] - centre[1], b.dz[i] - centre[2]];
+                    if dot(d, d) <= ch * ch {
+                        f(self.star(b, i));
+                    }
                 }
             });
         }
@@ -360,14 +418,35 @@ impl Sky {
         let d = self.diffuse.as_ref().expect("catalogue has no diffuse light");
         (d.k, &d.basis)
     }
+    /// Spectral coefficients of the diffuse light towards `dir`, bilinear
+    /// between pixel centres. Multiply by `diffuse_at_nu` rows (or your own
+    /// band integrals of `diffuse_basis`) to get intensities at many
+    /// frequencies for the price of one lookup.
+    #[inline]
+    pub fn diffuse_spectrum(&self, dir: V3) -> [f32; DIFFUSE_K] {
+        let d = self.diffuse.as_ref().expect("catalogue has no diffuse light");
+        let all: &[f32] = bytemuck::cast_slice(&d.map);
+        let mut c = [0f32; DIFFUSE_K];
+        for (p, w) in crate::healpix::interp4(d.level, dir) {
+            let row: &[f32; DIFFUSE_K] = all[p as usize * DIFFUSE_K..][..DIFFUSE_K].try_into().unwrap();
+            for k in 0..DIFFUSE_K {
+                c[k] += w as f32 * row[k];
+            }
+        }
+        c
+    }
+    /// Values of the basis spectra at `nu`: I_nu = sum_k spectrum[k] * row[k].
+    pub fn diffuse_at_nu(&self, nu: f64) -> [f32; DIFFUSE_K] {
+        let d = self.diffuse.as_ref().expect("catalogue has no diffuse light");
+        let (i, t) = locate(nu);
+        std::array::from_fn(|k| (d.basis[k * N_NU + i] as f64 * (1.0 - t) + d.basis[k * N_NU + i + 1] as f64 * t) as f32)
+    }
     /// Diffuse I_nu, erg s^-1 cm^-2 Hz^-1 sr^-1; 0 if the catalogue has none.
     pub fn diffuse_i_nu(&self, dir: V3, nu: f64) -> f64 {
-        let Some(d) = &self.diffuse else { return 0.0 };
-        let (i, t) = locate(nu);
-        self.diffuse_coeffs(vec2pix(d.level, dir) as usize)
-            .iter()
-            .enumerate()
-            .map(|(k, a)| *a as f64 * (d.basis[k * N_NU + i] as f64 * (1.0 - t) + d.basis[k * N_NU + i + 1] as f64 * t))
-            .sum()
+        if self.diffuse.is_none() {
+            return 0.0;
+        }
+        let (c, b) = (self.diffuse_spectrum(dir), self.diffuse_at_nu(nu));
+        (0..DIFFUSE_K).map(|k| c[k] as f64 * b[k] as f64).sum()
     }
 }

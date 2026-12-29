@@ -1,6 +1,6 @@
 # Recomputation tree (rendered by truth/check.py; do not edit)
 
-roots: 62; nodes: 493; green: 180, yellow: 313, red: 0
+roots: 65; nodes: 500; green: 185, yellow: 315, red: 0
 
 - 🟡 **colour.reinhard-lwhite-limits** [stub/derivable] Limits of the Lwhite operator — 1 stub(s) below
   - 🟢 **colour.reinhard-white-operator** [leaf/convention] Global operator with burn-out Lwhite, Reinhard eq. 4
@@ -237,6 +237,69 @@ roots: 62; nodes: 493; green: 180, yellow: 313, red: 0
       - 🟡 **obs.approx-vkk2008-dipole-spindown** [stub/derivable] Dipole spin-down inference of B, Edot, tau_char (van Kerkwijk & Kaplan 2008)
         - (see above)
 
+- 🟡 **obs.sky-radiance-rxj1856** [owned/derivable] Background sky at RX J1856: Gaia DR3 source by source — 23 stub(s) below
+  - 🟡 **obs.sky-vantage-light-time** [owned/derivable] Change of vantage point: light-time equation at the camera
+    - 🟡 **obs.bl-uniform-rectilinear-model** [stub/convention] Uniform rectilinear model of barycentric stellar motion
+      - 🟢 **obs.notation-gaia-propagation** [?/?] Epoch-propagation symbols for astrometric parameters
+    - 🟡 **obs.bl-proper-motion-components** [stub/convention] Proper motion vector and components via the normal triad
+      - 🟢 **obs.notation-gaia-propagation** [?/?] Epoch-propagation symbols for astrometric parameters
+        - (see above)
+      - 🟡 **obs.agis-normal-triad** [stub/convention] Normal triad [p q r] of a source in the ICRS
+        - 🟢 **obs.notation-gaia-propagation** [?/?] Epoch-propagation symbols for astrometric parameters
+          - (see above)
+    - 🟢 **const.speed-of-light** [leaf/measured] Speed of light in vacuum
+    - 🟢 **const.parsec** [leaf/convention] Parsec (IAU 2015 B2, exact 648000/pi au)
+      - 🟢 **const.au** [leaf/convention] Astronomical unit (IAU 2012 B2, exact)
+  - 🟢 **obs.sky-distance-prior** [leaf/convention] Distance prior: exponentially decreasing space density
+  - 🟢 **obs.sky-healpix-boundaries** [leaf/convention] HEALPix pixel boundaries in the equatorial zone
+  - 🟢 **obs.sky-solar-spectrum** [leaf/measured] Solar reference spectrum at 1 au (CALSPEC sun_reference_stis_002)
+  - 🟢 **obs.rxj1856-distance** [leaf/measured] RX J1856.5-3754 distance (Walter+2010 best estimate)
+    - 🟢 **obs.rxj1856-parallax-walter2010-text** [leaf/measured] RX J1856.5-3754 weighted-mean parallax (Walter+2010, text)
+      - 🟢 **obs.approx-walter2010-differential-parallax** [leaf/measured] Differential parallax; reference stars at large distance
+    - 🟢 **obs.approx-walter2010-differential-parallax** [leaf/measured] Differential parallax; reference stars at large distance
+      - (see above)
+  - 🟢 **obs.rxj1856-position-walter2010** [leaf/measured] RX J1856.5-3754 nominal coordinates (Walter+2010, as printed)
+  - 🟢 **obs.rxj1856-proper-motion-total** [leaf/measured] RX J1856.5-3754 total proper motion (Walter+2010, Table 3 mean)
+  - 🟢 **obs.gaia-reference-epoch-j2016** [leaf/convention] Gaia DR3 / EDR3 astrometric reference epoch J2016.0
+  - 🟢 **obs.gaia-reference-frame-crf3** [leaf/convention] Gaia-CRF3 celestial reference frame (aligned with ICRF3 / ICRS)
+  - 🟢 **obs.gaia-dr3-astrometric-parameters** [leaf/measured] Gaia DR3 five-parameter astrometry and source counts
+    - 🟢 **obs.gaia-reference-epoch-j2016** [leaf/convention] Gaia DR3 / EDR3 astrometric reference epoch J2016.0
+      - (see above)
+    - 🟢 **obs.gaia-reference-frame-crf3** [leaf/convention] Gaia-CRF3 celestial reference frame (aligned with ICRF3 / ICRS)
+      - (see above)
+  - 🟡 **obs.agis-normal-triad** [stub/convention] Normal triad [p q r] of a source in the ICRS
+    - (see above)
+  - 🟡 **obs.bl-propagation-direction-nolt** [owned/derivable] Epoch propagation of the barycentric direction, light-time neglected
+    - 🟡 **obs.bl-distance-factor-nolt** [owned/derivable] Distance factor f_D neglecting light-time
+      - 🟡 **obs.bl-uniform-rectilinear-model** [stub/convention] Uniform rectilinear model of barycentric stellar motion
+        - (see above)
+      - 🟡 **obs.bl-parallax-radial-proper-motion** [stub/convention] Parallax, radial proper motion and total proper motion in terms of distance and velocity
+        - 🟡 **obs.bl-proper-motion-components** [stub/convention] Proper motion vector and components via the normal triad
+          - (see above)
+    - 🟡 **obs.bl-proper-motion-components** [stub/convention] Proper motion vector and components via the normal triad
+      - (see above)
+  - 🟡 **obs.gaia-synthetic-mean-fluxes** [stub/convention] Synthetic mean energy fluxes per wavelength and per frequency through a passband
+    - 🟡 **obs.gaia-band-flux-integral** [stub/convention] Gaia band flux as integral of photon flux distribution times system response
+  - 🟡 **obs.gaia-ab-definition** [stub/convention] Gaia AB synthetic magnitude
+    - 🟡 **obs.gaia-synthetic-mean-fluxes** [stub/convention] Synthetic mean energy fluxes per wavelength and per frequency through a passband
+      - (see above)
+  - 🟡 **obs.gaia-zero-points-ab** [leaf/measured] Gaia EDR3/DR3 passband zero points, AB
+    - 🟡 **obs.gaia-ab-definition** [stub/convention] Gaia AB synthetic magnitude
+      - (see above)
+    - 🟡 **obs.gaia-band-flux-integral** [stub/convention] Gaia band flux as integral of photon flux distribution times system response
+      - (see above)
+  - 🟡 **obs.gaia-zero-points-vegamag** [leaf/measured] Gaia EDR3/DR3 passband zero points, VEGAMAG
+    - 🟡 **obs.gaia-vegamag-definition** [stub/convention] Gaia VEGAMAG synthetic magnitude
+      - 🟡 **obs.gaia-synthetic-mean-fluxes** [stub/convention] Synthetic mean energy fluxes per wavelength and per frequency through a passband
+        - (see above)
+      - 🟢 **obs.gaia-vega-f550** [leaf/convention] Gaia Vega reference flux f_550 at 550 nm
+    - 🟡 **obs.gaia-band-flux-integral** [stub/convention] Gaia band flux as integral of photon flux distribution times system response
+      - (see above)
+  - 🟢 **obs.gaia-magnitude-range-and-bright-end** [leaf/measured] Gaia EDR3/DR3 magnitude range, and the bright end
+    - 🟢 **obs.gaia-dr3-astrometric-parameters** [leaf/measured] Gaia DR3 five-parameter astrometry and source counts
+      - (see above)
+  - 🟢 **obs.hipparcos-optical-realization-icrs** [leaf/convention] Hipparcos 1997 catalogue as the optical realization of the ICRS
+
 - 🟡 **opacity.approx-ground-landau-level** [stub/derivable] Strongly quantising field: electrons on the ground Landau level — 6 stub(s) below
   - 🟡 **opacity.quantisation-parameter-beta-e** [stub/derivable] Electron quantisation parameter beta_e
     - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
@@ -267,7 +330,7 @@ roots: 62; nodes: 493; green: 180, yellow: 313, red: 0
     - 🟡 **opacity.approx-vacuum-low-energy** [stub/derivable] Vacuum polarisation from the Euler-Heisenberg Lagrangian, added linearly
       - (see above)
 
-- 🟡 **pipeline.rendered-frame** [stub/derivable] Rendered frame (HDR radiance plus derived display image) — 21030 stub(s) below
+- 🟡 **pipeline.rendered-frame** [stub/derivable] Rendered frame (HDR radiance plus derived display image) — 21006 stub(s) below
   - 🟡 **pipeline.pixel-radiance** [stub/derivable] Pixel spectral radiance in the camera frame (unpolarised)
     - 🟡 **gr.approx-opaque-surface** [stub/derivable] Opaque star with transparent exterior
     - 🟡 **pipeline.camera-tetrad-projection** [stub/derivable] Camera tetrad and pixel-to-photon-momentum projection
@@ -1221,8 +1284,8 @@ roots: 62; nodes: 493; green: 180, yellow: 313, red: 0
             - (see above)
       - 🟡 **obs.agis-astrometric-parameter-set** [stub/convention] AGIS: the six astrometric parameters at the reference epoch
         - (see above)
-      - 🟡 **obs.bl-propagation-direction-nolt** [stub/derivable] Epoch propagation of the barycentric direction, light-time neglected
-        - 🟡 **obs.bl-distance-factor-nolt** [stub/derivable] Distance factor f_D neglecting light-time
+      - 🟡 **obs.bl-propagation-direction-nolt** [owned/derivable] Epoch propagation of the barycentric direction, light-time neglected
+        - 🟡 **obs.bl-distance-factor-nolt** [owned/derivable] Distance factor f_D neglecting light-time
           - 🟡 **obs.bl-uniform-rectilinear-model** [stub/convention] Uniform rectilinear model of barycentric stellar motion
             - 🟢 **obs.notation-gaia-propagation** [?/?] Epoch-propagation symbols for astrometric parameters
               - (see above)
@@ -1235,17 +1298,17 @@ roots: 62; nodes: 493; green: 180, yellow: 313, red: 0
         - 🟡 **obs.bl-proper-motion-components** [stub/convention] Proper motion vector and components via the normal triad
           - (see above)
       - 🟡 **obs.bl-propagation-parallax-nolt** [stub/derivable] Epoch propagation of the parallax, light-time neglected
-        - 🟡 **obs.bl-distance-factor-nolt** [stub/derivable] Distance factor f_D neglecting light-time
+        - 🟡 **obs.bl-distance-factor-nolt** [owned/derivable] Distance factor f_D neglecting light-time
           - (see above)
       - 🟡 **obs.bl-propagation-pm-nolt** [stub/derivable] Epoch propagation of the proper-motion vector, light-time neglected
-        - 🟡 **obs.bl-propagation-direction-nolt** [stub/derivable] Epoch propagation of the barycentric direction, light-time neglected
+        - 🟡 **obs.bl-propagation-direction-nolt** [owned/derivable] Epoch propagation of the barycentric direction, light-time neglected
           - (see above)
       - 🟡 **obs.bl-propagation-mur-nolt** [stub/derivable] Epoch propagation of the radial proper motion, light-time neglected
-        - 🟡 **obs.bl-distance-factor-nolt** [stub/derivable] Distance factor f_D neglecting light-time
+        - 🟡 **obs.bl-distance-factor-nolt** [owned/derivable] Distance factor f_D neglecting light-time
           - (see above)
       - 🟡 **obs.bl-lighttime-neglect-criterion** [stub/derivable] Criterion for neglecting light-time effects
         - 🟡 **obs.bl-lighttime-first-order-effects** [stub/derivable] Light-time effects on propagated parameters: first-order estimates
-          - 🟡 **obs.bl-distance-factor-nolt** [stub/derivable] Distance factor f_D neglecting light-time
+          - 🟡 **obs.bl-distance-factor-nolt** [owned/derivable] Distance factor f_D neglecting light-time
             - (see above)
           - 🟡 **obs.bl-parallax-radial-proper-motion** [stub/convention] Parallax, radial proper motion and total proper motion in terms of distance and velocity
             - (see above)
@@ -1673,6 +1736,10 @@ roots: 62; nodes: 493; green: 180, yellow: 313, red: 0
 - 🟢 **obs.mellinger-resolution-and-range** [leaf/measured] Mellinger 2009 panorama: pixel scale, limiting magnitude, dynamic range
 
 - 🟢 **obs.rxj1856-xray-pulsed-fraction-limit** [leaf/measured] RX J1856.5-3754 X-ray periodic variation upper limit (Burwitz+2003)
+
+- 🟢 **obs.sky-diffuse-galactic-light-share** [leaf/measured] Share of dust-scattered starlight in the local radiation field
+
+- 🟢 **obs.sky-integrated-starlight-bianchi2024** [leaf/measured] Mean direct-starlight intensity at the Sun in the Gaia bands (verification target)
 
 - 🟢 **surface.gh83-modulation-definition** [leaf/convention] Degree of modulation of a pulsed thermal light curve (GH83)
   - 🟢 **surface.notation-geometry** [?/?] Surface/viewing geometry symbols (GH83, PPP15, PHC16)

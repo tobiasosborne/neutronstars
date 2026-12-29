@@ -1,8 +1,8 @@
 //! Tier 0: Hipparcos, Gaia G < 8.5 and the Sun, moved to RX J1856.
 //! usage: sky_tier0 <data dir (…/big/sky)> <out catalogue dir> [--sun]
 //! `--sun` leaves the observer at the Sun (identity test); the Sun itself is then omitted.
-use ns_sky::{astro::*, catalogue::*, distance, hip, photometry::*, raw, sed::*, sedgrid::*, vec3::*};
-use std::collections::{BTreeMap, HashMap};
+use ns_sky::{astro::*, bright, catalogue::*, distance, hip, photometry::*, raw, sed::*, sedgrid::*, vec3::*};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// Global DR3 parallax zero point, mas: "EDR3 is about $-17$~$\mu$as"
@@ -28,26 +28,14 @@ fn main() {
     println!("Gaia G < 8.5: {} sources, {} without G+BP+RP, {} without parallax", gaia.len(),
         gaia.iter().filter(|r| !three(r)).count(), gaia.iter().filter(|r| r.parallax.is_nan()).count());
 
-    // colour locus from Gaia's own unsaturated bright stars
-    let pairs: Vec<(f64, f64)> = gaia.iter().filter(|r| three(r) && vega(Band::G, r.flux_g) > 6.0)
-        .map(|r| { let b = vega(Band::Bp, r.flux_bp); (b - vega(Band::Rp, r.flux_rp), b - vega(Band::G, r.flux_g)) }).collect();
-    let locus = Locus::measure(&pairs);
-    println!("locus: {} stars, {} bins, BP-RP {:.2}..{:.2}", pairs.len(), locus.c.len(), locus.c[0], locus.c.last().unwrap());
-    let grid = SedGrid::build(&w, &pb, locus, |c| planck_base(&w, &pb, c));
-    println!("SED grid: {} shapes, {} unsolvable cells aliased", NC * ND, grid.unsolved);
+    let grid = SedGrid::load(&data.join("sed")).unwrap();
 
     // Hipparcos <-> Gaia
     let hips = hip::load(&data.join("tier0")).unwrap();
     let xm = hip::load_xmatch(&data.join("tier0")).unwrap();
-    let by_id: HashMap<u64, usize> = gaia.iter().enumerate().map(|(i, r)| (r.source_id, i)).collect();
-    let rel_rows: Vec<[f64; 4]> = hips.iter().filter_map(|h| {
-        let g = &gaia[*by_id.get(xm.get(&h.hip)?)?];
-        let (gm, vi) = (vega(Band::G, g.flux_g), h.v_i?);
-        (three(g) && gm > 5.0).then(|| { let b = vega(Band::Bp, g.flux_bp); [vi, gm - h.hp, b - vega(Band::Rp, g.flux_rp), b - gm] })
-    }).collect();
-    let rel = hip::ToGaia::measure(&rel_rows);
-    println!("Hp,V-I -> Gaia relation from {} common stars, V-I {:.2}..{:.2}; scatter G-Hp {:.4}, BP-RP {:.4}, BP-G {:.4} mag",
-        rel.n, rel.range().0, rel.range().1, rel.scatter[0], rel.scatter[1], rel.scatter[2]);
+    let mrg = bright::merge(&pb, &hips, &xm, &gaia);
+    println!("Hp,V-I -> Gaia relation from {} common stars, V-I {:.2}..{:.2}; scatter G-Hp, BP-RP, BP-G {:.4?} mag",
+        mrg.relation.n, mrg.relation.range().0, mrg.relation.range().1, mrg.relation.scatter);
 
     // Prior scale length per G magnitude bin, from the parallaxes themselves
     let bin = |g: f64| ((g - 3.0).floor().clamp(0.0, 5.0)) as usize;
@@ -66,48 +54,13 @@ fn main() {
         entries.push(Entry { dir: s.dir, flux_g: f_sun * Vantage::flux_factor(norm(m.b0), &s), sed, distance_pc: s.dist, route });
     };
 
-    // Which catalogue supplies a star seen by both: Gaia, unless it is brighter than
-    // G = 4 or lacks parallax or a band (saturation; obs.gaia-magnitude-range-and-bright-end).
-    let good = |r: &raw::RawSource| three(r) && !r.parallax.is_nan() && vega(Band::G, r.flux_g) >= 4.0;
-    let mut gaia_taken_by_hip = vec![false; gaia.len()];
-    let mut index: HashMap<u64, Vec<usize>> = HashMap::new();
-    let gdir: Vec<V3> = gaia.iter().map(|r| triad(r.ra * DEG, r.dec * DEG).2).collect();
-    for (i, u) in gdir.iter().enumerate() {
-        index.entry(ns_sky::healpix::vec2pix(12, *u)).or_default().push(i);
+    for h in &mrg.stars {
+        let d = 1e3 * distance::posterior(h.plx, h.e_plx, scale_l[bin(h.g)]).quantile(0.5);
+        let m = Motion::new(h.ra, h.dec, d, h.pmra * MAS, h.pmdec * MAS, 0.0).at_epoch(bright::HIP_EPOCH_GAP);
+        push(m, pb.catalogue_f_nu(Band::G, 10f64.powf(-0.4 * (h.g - pb.zp_vega[0]))), grid.assign(h.bp_rp, h.bp_g).0, Route::HipBV);
     }
-    let mut hip_no_colour = 0;
-    for h in &hips {
-        let vi = h.v_i.unwrap_or_else(|| { hip_no_colour += 1; 0.6 });
-        let t = rel.eval(vi);
-        let g_pred = h.hp + t[0];
-        let l = scale_l[bin(g_pred)];
-        let d = 1e3 * distance::posterior(h.plx, h.e_plx, l).quantile(0.5);
-        let m = Motion::new(h.ra, h.dec, d, h.pmra * MAS, h.pmdec * MAS, 0.0).at_epoch(2016.0 - 1991.25);
-        // Gaia counterpart: archive cross-match, else within 3" and 1.5 mag at J2016
-        let u = unit(m.b0);
-        let mut hit = xm.get(&h.hip).and_then(|s| by_id.get(s)).copied();
-        if hit.is_none() {
-            let r = 3000.0 * MAS;
-            let (e1, e2) = { let e = unit(cross([0.0, 0.0, 1.0], u)); (e, cross(u, e)) };
-            let mut near = vec![];
-            for k in 0..9 {
-                let p = unit(add(u, add(scale(e1, (k % 3) as f64 * r - r), scale(e2, (k / 3) as f64 * r - r))));
-                near.extend(index.get(&ns_sky::healpix::vec2pix(12, p)).into_iter().flatten().copied());
-            }
-            hit = near.into_iter().filter(|i| angle(gdir[*i], u) < r && (vega(Band::G, gaia[*i].flux_g) - g_pred).abs() < 1.5)
-                .min_by(|a, b| angle(gdir[*a], u).total_cmp(&angle(gdir[*b], u)));
-            if hit.is_some() { *stat.entry("hip matched to Gaia by position only").or_default() += 1; }
-        }
-        match hit {
-            Some(i) if good(&gaia[i]) => { *stat.entry("hip star taken from Gaia").or_default() += 1; continue; }
-            Some(i) => { gaia_taken_by_hip[i] = true; *stat.entry("Gaia source replaced by hip").or_default() += 1; }
-            None => *stat.entry("hip star without Gaia G<8.5 counterpart").or_default() += 1,
-        }
-        let f = pb.catalogue_f_nu(Band::G, 10f64.powf(-0.4 * (g_pred - pb.zp_vega[0])));
-        push(m, f, grid.assign(t[1], t[2]).0, Route::HipBV);
-    }
-    println!("hip stars without V-I: {hip_no_colour}");
-    for (r, _) in gaia.iter().zip(&gaia_taken_by_hip).filter(|(_, t)| !**t) {
+    for (k, v) in &mrg.stat { stat.insert(k, *v); }
+    for r in gaia.iter().filter(|r| !mrg.skip.contains(&r.source_id)) {
         let g = vega(Band::G, r.flux_g);
         let l = scale_l[bin(g)];
         let (d, pm) = if r.parallax.is_nan() {
@@ -136,7 +89,8 @@ fn main() {
     let fg = w.mean(Band::G, &f);
     let mut shapes: Vec<f32> = f.iter().map(|v| (v / fg) as f32).collect();
     shapes.extend(&grid.shapes);
-    let mut meta = BTreeMap::from([("name".to_string(), "tier0".to_string())]);
+    let mut meta = BTreeMap::from([("name".to_string(), "tier0".to_string()),
+        ("prior_l_kpc".to_string(), scale_l.iter().map(|l| format!("{l:.6}")).collect::<Vec<_>>().join(" "))]);
     if at_sun {
         meta.insert("vantage".into(), "Sun, J2016.0 (identity test)".into());
     } else {

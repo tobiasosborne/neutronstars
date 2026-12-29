@@ -56,3 +56,44 @@ proptest! {
         }
     }
 }
+
+/// Bilinear weights: positive, sum to one, reproduce a smooth field, and are
+/// continuous across pixel and base-face edges.
+#[test]
+fn bilinear_interpolation_is_continuous_and_second_order() {
+    let level = 6;
+    let smooth = |u: V3| 1.0 + 0.7 * u[0] - 0.4 * u[1] * u[2] + 0.3 * u[2];
+    let h = |p: u64| (p.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f64 / (1u64 << 24) as f64; // rough field in [0,1)
+    let val = |u: V3, f: &dyn Fn(u64) -> f64| interp4(level, u).iter().map(|(p, w)| f(*p) * w).sum::<f64>();
+    let (mut worst, mut edge_worst, mut nearest, mut jump, mut jumps) = (0f64, 0f64, 0f64, 0f64, 0usize);
+    let ga = std::f64::consts::PI * (3.0 - 5f64.sqrt());
+    let n = 200_000;
+    let at = |t: f64| { let z = 1.0 - 2.0 * t / n as f64; let s = (1.0 - z * z).max(0.0).sqrt(); let (a, b) = (ga * t).sin_cos(); [s * b, s * a, z] };
+    for i in 0..n {
+        let u = at(i as f64 + 0.5);
+        let w = interp4(level, u);
+        assert!((w.iter().map(|x| x.1).sum::<f64>() - 1.0).abs() < 1e-12 && w.iter().all(|x| x.1 >= 0.0), "{w:?}");
+        let e = (val(u, &|p| smooth(pix2vec(level, p))) - smooth(u)).abs();
+        nearest = nearest.max((smooth(pix2vec(level, vec2pix(level, u))) - smooth(u)).abs());
+        // rows of pixels kink where polar faces meet, so interpolation is first order there
+        if w.iter().all(|x| x.0 >> (2 * level) == w[0].0 >> (2 * level)) { worst = worst.max(e) } else { edge_worst = edge_worst.max(e) }
+    }
+    // walk along the borders of the base faces, 1e-9 of a face either side
+    for f in 0..12u64 {
+        for k in 0..4096 {
+            let t = (k as f64 + 0.37) / 4096.0;
+            for (a, b) in [([t, 1e-9], [t, -1e-9]), ([1e-9, t], [-1e-9, t])] {
+                let inside = pix2vec_at(0, f, a[0], a[1]);
+                // mirror point through the edge
+                let edge = pix2vec_at(0, f, a[0].max(b[0].max(0.0)) * if a[0] > 1e-8 { 1.0 } else { 0.0 }, if a[1] > 1e-8 { a[1] } else { 0.0 });
+                let out = unit([2.0 * edge[0] - inside[0], 2.0 * edge[1] - inside[1], 2.0 * edge[2] - inside[2]]);
+                let d = (val(inside, &h) - val(out, &h)).abs();
+                if d > 1e-6 { jumps += 1; jump = jump.max(d); }
+            }
+        }
+    }
+    println!("smooth field: worst error inside faces {worst:.2e} (tolerance 2e-3), at face edges {edge_worst:.2e}, nearest pixel {nearest:.2e}; rough field across face edges: {jumps} of 98304 steps jump, largest {jump:.2e}");
+    assert!(worst < 2e-3 && edge_worst < 0.6 * nearest, "{worst} {edge_worst} {nearest}");
+    // only within half a pixel of the eight corners where three faces meet
+    assert!(jumps < 98304 / 100, "{jumps}");
+}

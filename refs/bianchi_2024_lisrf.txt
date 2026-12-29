@@ -1,0 +1,1205 @@
+                                               Astronomy & Astrophysics manuscript no. LISRF                                                                                            ©ESO 2024
+                                               September 25, 2024
+
+
+
+
+                                                   Revisiting the Local Interstellar Radiation Field using Gaia DR3
+                                                                                                                    S. Bianchi
+
+                                                     INAF-Osservatorio Astrofisico di Arcetri, L. E. Fermi 50, 50125, Firenze, Italy
+                                                     e-mail: simone.bianchi@inaf.it
+
+
+                                                                                                                    ABSTRACT
+
+                                                     Context. Dust grains in the interstellar medium are heated by the integrated radiation from stars in the Milky Way. A knowledge of
+                                                     the Local Interstellar Radiation Field (LISRF) is thus necessary to interpret observations of dust emission in the infrared and constrain
+arXiv:2409.15778v1 [astro-ph.GA] 24 Sep 2024
+
+
+
+
+                                                     (some of) the properties of interstellar grains. The LISRF representation most widely used in dust modelling still dates back to the
+                                                     seminal works of Mezger et al. (1982) and Mathis et al. (1983).
+                                                     Aims. A new version of the LISRF is presented, starting from the photometry of the Gaia Data Release 3 (DR3) and revisiting
+                                                     available data, among which observations from the Pioneer 10 and 11 probes.
+                                                     Methods. The LISRF contribution by direct starlight is estimated in the Gaia bands by summing fluxes of all stars in DR3; the
+                                                     LISRF is extrapolated from the optical to the ultraviolet and near-infrared, using the astrophysical parameters provided by DR3 for
+                                                     a subsample of Gaia stars; the correlation between dust emission at 100 µm and residual diffuse emission in the Pioneer and other
+                                                     available maps is exploited to derive the contribution of dust-scattered starlight to the LISRF.
+                                                     Results. The new LISRF is significantly redder and emits ∼30% more energy than the old model. The old LISRF is almost a factor
+                                                     two lower in the near-infrared, while in the optical it accounts only for direct starlight. For |b| < 50◦ , diffuse starlight contributes on
+                                                     average to ∼25% of the total radiation, 3× more than what predicted by literature estimates at high Galactic latitude.
+                                                     Conclusions. The new LISRF can modify the predicted mid-infrared dust emission beyond the uncertainties normally assumed
+                                                     between dust models and observational constraints; these differences should be taken into account to redefine the properties of small
+                                                     grains and of the carriers of the mid-infrared emission bands.
+                                                     Key words. Galaxy: general – Galaxy: stellar content – solar neighborhood – dust, extinction
+
+
+
+                                               1. Introduction                                                              et al. 1998). Finally large-area (ideally, whole-sky) observations
+                                                                                                                            are needed, to avoid extrapolations and biases due to specific
+                                               In the Milky Way (MW) and the majority of galaxies, stars emit               Galactic regions. Some of these issues were lifted in the late
+                                               most of radiation from the ultraviolet (UV) to the near-infrared             70s/early 80s for UV space observations: those measurements,
+                                               (NIR). While light at wavelengths λ < 0.0912 µm is almost en-                together with a few constraints in the optical from ground-based
+                                               tirely suppressed after emission (through ionization of neutral              observations, were used by Mezger, Mathis, & Panagia (1982) to
+                                               hydrogen), at longer wavelengths the diffuse interstellar medium             define a model of the LISRF, soon updated by Mathis, Mezger, &
+                                               (ISM) is generally exposed to the integrated radiation from all              Panagia (1983) to add a further constraint derived from (limited-
+                                               those stars, nearby and distant, whose light had not been severely           area) NIR observations in the Galactic plane. In the following, I
+                                               extinguished by interstellar dust. This interstellar radiation field         will refer to the LISRF defined in these two works as the MMP
+                                               (ISRF) is generally expressed as an average surface brightness,              model.
+                                               or as a radiation energy density (the first definition is adopted                Since 1983, MMP became a popular representation of the
+                                               here). The ISRF has a profound impact on the state of interstellar           LISRF and Mathis et al. (1983) was celebrated among other sem-
+                                               matter, as it regulates the energy states of atoms and molecules             inal papers in "The first 40 years" issue of this Journal (Jones
+                                               and ionizes them and the surface of dust grains, providing free              2009). The usage of the MMP formulation was later boosted
+                                               electrons for heating the gas. In particular, the ISRF heats dust            by the launch of the Herschel (Pilbratt et al. 2010) and Planck
+                                               grains to temperature of a few tens of Kelvin, causing emission at           (Planck Collaboration I 2011) satellites in 2009, which signifi-
+                                               mid and far-infrared (MIR and FIR) and submillimeter (submm)                 cantly increased the availability of MIR, FIR and submm data,
+                                               wavelengths (for a general reference, see, e.g., Draine 2011).               for the MW and other galaxies. In fact, starting from the origi-
+                                                    While the ISRF is expected to vary within the MW, its direct            nal papers, the MMP has been mainly used as a tool to predict
+                                               measurement is only possible in the vicinity of the Sun: this so-            dust emission. For example, models for dust grains in the dif-
+                                               called local ISRF (LISRF) can be derived from observations of                fuse MW ISM are set to reproduce the dust emission at high
+                                               the sky from the UV to the NIR. However, the estimate is compli-             Galactic latitude observed by satellites such as the InfraRed
+                                               cated: when attempted from the ground, airglow and scattering                Astronomical Satellite (IRAS; Neugebauer et al. 1984), Cos-
+                                               from the upper atmosphere constitutes an important foreground                mic Background Explorer (COBE; Boggess et al. 1992), and
+                                               emission that needs to be taken into account; observations from              now Herschel and Planck, assuming that the heating field is the
+                                               near-Earth positions in the outer space reduce (or remove) this,             MMP LISRF (see, e.g., Désert et al. 1990; Dwek et al. 1997;
+                                               yet another foreground still needs to be considered, zodiacal light          Li & Draine 2001; Zubko et al. 2004; Compiègne et al. 2011;
+                                               (sunlight scattered by interplanetary dust) and its thermal emis-            Siebenmorgen et al. 2014; Jones et al. 2017). Also, a (rescaled)
+                                               sion (for a review of these and other foregrounds, see Leinert               MMP model is adopted when computing templates of dust emis-
+                                                                                                                                                                         Article number, page 1 of 23
+                                                     A&A proofs: manuscript no. LISRF
+
+sion under different heating intensities, used to interpret MIR-         where Iλ is the surface brightness from a specific direction in the
+to-submm observations of galaxies (see, e.g., Draine et al. 2007;        celestial sphere1 . In order to show the contribution to Jλ of dif-
+Galliano et al. 2011; Nersesian et al. 2019).                            ferent parts of the sky, whole sky maps will be presented here,
+    Only a limited number of new observational constraints has           adopting the Hierarchical Equal Area isoLatitude Pixelization
+become available since the MMP papers. Most notably, the Dif-            (HEALPix2 ; Górski et al. 2005). Since all HEALPix pixels have
+fuse Infrared Background Experiment (DIRBE) aboard COBE                  the same area ∆Ω, Eq. 1 reduces to
+has mapped the NIR emission from the whole sky (Arendt et al.                        Npix
+1998): using LISRF estimates from these maps, Draine (2011)                      1 X i
+                                                                         Jλ =             I ,                                              (2)
+modified the MMP model, after seeing that its NIR output is                     Npix i=0 λ
+lower than observations. On the countrary, Seon et al. (2011)
+find a lower UV LISRF than predicted by MMP, using a large               where Npix is the total number of pixels in the map and Iλi the
+sky area survey from the Science and Technology Satellite-1              surface brightness from each pixel. If one consider only direct
+(STSAT-1). In the optical range, instead, there has been no major        starlight, Iλi = Fλi /∆Ω, with Fλi the total flux from all the stars
+update since the source-counts extrapolations and the ground-            within the pixel. Eq. 1 becomes
+based estimates used by Mezger et al. (1982). The vast and com-
+plete catalogs of optical stellar fluxes from the Gaia satellite                    Npix
+                                                                               1 X i
+(Gaia Collaboration et al. 2016) now offer the possibility to make       Jλ =       F ,                                                    (3)
+                                                                              4π i=0 λ
+a new estimate of the LISRF in the optical. Masana et al. (2021)
+use the photometry from Gaia Data Release 2 (DR2; Gaia Col-              which is equivalent to
+laboration et al. 2018) complemented with data from the Hippar-
+cos satellite (Perryman et al. 1997), to derive the contribution of              1 X
+                                                                                    N
+                                                                                    stars
+
+direct starlight to the radiation field; they further exploit a corre-   Jλ =             f k,                                             (4)
+lation between observed diffuse emission and 100 µm dust emis-                  4π k=0 λ
+sion from IRAS to estimate the contribution of starlight scattered
+                                                                         showing that Jλ can be derived from a simple summation of the
+off dust grains in the ISM (from Kawara et al. 2017; see Sano &
+                                                                         flux fλk of each star. In this work, HEALPix maps are used of
+Matsuura 2017 for a review of other results in the literature).
+However, Masana et al. (2021) are interested in estimating the           order 6 (Npix = 49152, ∆Ω ≈ 2.5 × 10−4 sr ≈ 0.84 deg2 ).
+natural sky brightness at ground-based observing sites (includ-              In this section, I describe the derivation of Jλ in the three
+ing also zodiacal light, airglow and radiative transfer through the      bands of the Gaia Photometric Instrument: G, GBP and GRP
+atmosphere); they do not discuss the LISRF per se. Actually, an          (λpivot = 0.62, 0.51, 0.78 µm, respectively; van Leeuwen et al.
+estimate on the LISRF in the optical, from a vantage point out-          2022), including all stars in Gaia DR3 and the bright stars in
+side the interplanetary dust cloud and including both direct and         the catalog of the Hipparcos mission (ESA Pubblication division
+scattered radiation, would have been possible using data from            1997), for which no Gaia photometry is available.
+the Pioneer 10 and 11 probes (Weinberg et al. 1974). However,                Here and in the rest of the paper, Iλ and Jλ will be expressed
+the data had been used to study diffuse MW emission (Gordon              in units of W m−3 sr−1 (equivalent to 10−3 erg cm−2 s−1 µm−1
+et al. 1998) and cosmic, extragalactic, emission (Matsuoka et al.        sr−1 ). In these units, Iλ and Jλ in the optical range have values of
+2011), but not the full LISRF.                                           order unity.
+    The purpose of this work is to derive a new estimate of the
+LISRF starting from the Gaia Data Release 3 catalog (DR3; Gaia           2.1. Gaia
+Collaboration et al. 2023). First, in Sect. 2, I compute the opti-
+cal LISRF from direct starlight in the Gaia photometric bands,           The DR3 contains photometric information for about 1.8 billion
+using fluxes from Gaia (and Hipparcos for the brightest stars).          objects in G, and for about 1.5 billion in GBP and GRP (Gaia
+In Sect. 3, I compare the results with MMP and other data, in-           Collaboration et al. 2023). In order to construct the map of
+cluding, in particular, new optical estimates from the Pioneer           Fλi , I extracted from the main source catalog3 (gaia_source)
+probes (the full derivation of which is presented in Appendix A).        the source_id field, which encodes the position in the
+In Sect 4, I extrapolate the LISRF from the optical to the UV and        HEALPix representation; and the phot_g_mean_flux,
+NIR, using Gaia DR3-based parameters for stellar atmospheres;            phot_bp_mean_flux, phot_rp_mean_flux fields, containing
+and I validate the results against full sky data (and against se-        the stellar flux in the three bands. The native fluxes were con-
+lected catalog crossmatches in Appendix B). The spectrum for             verted to units of energy per unit time, surface and wavelength
+diffuse radiation is derived in Sect. 5 using dust emission as           using the conversion factors provided in Sect. 5.4.1 of the DR3
+a template. The full LISRF, including both direct and diffuse            documentation (van Leeuwen et al. 2022).
+starlight, is presented and discussed in Sect. 6. As an application,          The fluxes of bright stars were corrected for saturation ef-
+in Sect. 7, I evaluate the impact that the new LISRF will have in        fects, using the magnitude-dependent formulas in Riello et al.
+the verification of MW dust models. Results are summarised in            (2021). These corrections account for minimal variations in the
+Sect. 8.                                                                 final Jλ values: only 0.2% in G, and about 1% in GBP and GRP .
+                                                                         For simplicity, I did not consider the ∼5 million stars with miss-
+                                                                         ing G photometry in the main photometric catalog, for which al-
+                                                                         ternative estimates are given in a supplementary catalog (Riello
+2. The LISRF in the Gaia photometric bands
+                                                                         1
+                                                                            Alternatively, the LISRF can be written in terms of energy density,
+Expressing the LISRF in terms of average surface brightness, it          uλ = 4πJλ /c (Draine 2011).
+is                                                                       2
+                                                                            http://healpix.sourceforge.net
+                                                                         3
+        Z                                                                   Unless otherwise specified, all Gaia products used in this work, as
+      1                                                                  well as the Hipparcos catalog, were downloaded from the Gaia ESA
+Jλ =        Iλ dΩ,                                         (1)           Archive: https://gea.esac.esa.int/archive
+     4π 4π
+Article number, page 2 of 23
+                                  S. Bianchi: Revisiting the Local Interstellar Radiation Field using Gaia DR3
+
+
+
+
+Fig. 1. Jλ vs Gaia magnitudes, for stars in the Gaia and Hipparcos catalogs, and for the Hipparcos stars with no Gaia counterpart.
+
+
+et al. 2021): they would only account for variations in Jλ of about      an anomalous concentration of objects near the Galactic center
+0.01% in G, and about 0.1% in GBP and GRP . Instead, I applied           - i.e. Galactic stars misclassified as extragalactic objects. There-
+corrections for the ∼0.5 billion stars without GBP and/or GRP            fore, the values above are likely upper limits to the true extra-
+fluxes, following a procedure similar to what done by Masana             galactic contribution from DR3. In this work, I retain the Gaia
+et al. (2021): I first derived the average GBP /G and GRP /G ratios      ’extragalactic’ contribution in our estimates: it might contain a
+within each pixel - using stars with the complete photometric            dominant fraction of stellar radiation and extragalactic fluxes,
+dataset; then, I assigned a flux according to the G value and the        however underestimated, should be added to the local radiation
+corresponding flux ratio. Nevertheless, these objects contribute         field. On the other hand, adding the estimates from independent
+to only 0.7 and 1.2% of Jλ in GBP and GRP .                              galaxy counts will result in an upper limit to the total Jλ , since
+     In Fig. 1, I show the contribution of stars of different magni-     a fraction of extragalactic objects are indeed present in the Gaia
+tude to Jλ , for the three Gaia photometric bands. The maximum           catalog. Thus, in analogy to what done for faint stars, I will con-
+contribution to Jλ , in all bands, comes from stars with magni-          sider the value from galaxy counts as a further uncertainty on the
+tudes ≈ 10. For magnitudes <    ∼ 2,the distributions shows a break
+                                                                         total Jλ .
+(most evident for G) due to the lack of very bright stars in the              The surface brightness map computed from Gaia is shown in
+Gaia catalog: I will try to recover these using the Hipparcos cat-       Fig. 2, for the G band; its average, the LISRF Jλ , is presented in
+alog (Sect. 2.2). On the faint-end side, the distributions drops         Table 1, for the three Gaia bands. The uncertainty results from
+smoothly: in G, it goes down to the DR3 completeness limit at            the sum, in quadrature, of the uncertainties on the contribution of
+≈ 21 magnitudes (Gaia Collaboration et al. 2021). Masana et al.          very faint stars and extragalactic objects, discussed above; and of
+(2021) estimate the ratio between the total flux of fainter stars        a further 1% uncertainty in the photometric absolute calibration
+with G > 21 and brighter stars with 10.5 < G < 20, as a func-            (van Leeuwen et al. 2022). Instead, the total contribution of the
+tion of the position in the Galaxy: judging from their Fig. 4, the       photometric errors listed in the catalog is irrelevant, being an or-
+contribution of fainter stars is, at most, 5% for lines of sight in      der of magnitude smaller than the other components I considered
+the inner disk (for Galactic longitudes |b| ≤ 90◦ and latitudes          here.
+|l| ≤ 10◦ ) and 0.05% elsewhere. Using these value and a full sky
+map for objects with 10.5 < G < 20, I find that faint stars can
+contribute a maximum of 1% to Jλ in the G band; this value is            2.2. Hipparcos
+similar to the contribution of the last populated bin in Fig. 1. In
+principle, this value should be added to the calculation to derive       Very bright stars are not included in the Gaia catalog, because of
+an upper value for Jλ in the G band. However, given the small-           saturation. I recover the contribution to Jλ of those objects using
+ness of this contribution and its gross estimate, I prefer to avoid      the Hipparcos catalog.
+a cumbersome notation and consider it instead as an uncertainty              First the photometry in the Gaia bands is derived for the
+in the estimate of Jλ , with the caveat that the value presented         ∼118000 Hipparcos stars: I used the catalog HP photometry and
+here is biased low with respect to the full Jλ including stars with      V-I colors and the Riello et al. (2021) transformations, after ver-
+G > 21, but still compatible within 1%. Since the Jλ distribu-           ifying that V-I values are in the range of applicability of the for-
+tions for GBP and GRP are very similar to that for G, I use the          mulas (for about 1200 stars with missing V-I, I used the mean
+same uncertainty also for those bands.                                   value in the corresponding parts of the sky).
+     A small fraction of the LISRF is be due to extragalactic ob-            The Jλ values for the whole Hipparcos catalog are about one
+jects. Estimates based on galaxy counts predict Jλ ≈ 0.01 W m−3          third of the Gaia values (Table 1). A substantial part of these
+sr−1 over the bands considered here (Driver et al. 2016). If the         Jλ must be due to stars already included in the previous esti-
+potential contribution of distant galaxies to DR3 is selected, us-       mate. According to the DR3 cross-match between the two cat-
+ing the fields in_galaxy_candidates, in_qso_candidates                   alogs, available from the Archive, ∼85% of the Hipparcos stars
+and in_andromeda_survey, I find similar values: Jλ = 0.008,              has best-neighbour Gaia counterparts. The values of Jλ for this
+0.01 and 0.007 W m−3 sr−1 , for G, GBP and GRP , respectively.           subsample are ∼ 65% of the full Hipparcos estimates; those de-
+However, there is no guarantee on the completeness and purity            rived from the Hipparcos photometry are within <      ∼ 2% of the
+of the DR3 extragalactic selections: for example, the Gaia An-           corresponding values obtained directly from Gaia photometry,
+dromeda Photometric Survey (Evans et al. 2023) selects all ob-           providing an indication on the uncertainties on the photometric
+jects - including Galactic stars - within 5.5◦ of M31; also, I found     transformations used here (Table 1; see also Appendix. B.3).
+                                                                                                                   Article number, page 3 of 23
+                                                       A&A proofs: manuscript no. LISRF
+
+
+
+
+Fig. 2. The G-band surface brightness IG from the Gaia DR3 catalog (left) and from the Hipparcos stars not in DR3 (right). To ease the visualization
+of the Hipparcos contribution, both maps are been smoothed with a Gaussian of FWHM equal to the pixel size. All maps in this work are shown
+in Galactic coordinates and Mollweide projection (the extent of each map being delimited by Galactic latitude b = −90◦ at bottom and b = 90◦ at
+top, and by Galactic longitude l = −180◦ at right and l = 180◦ at left, respectively).
+
+Table 1. Contribution of direct starlight to the LISRF in the Gaia bands, plus additional estimates for other samples.
+
+                                                                                                  Jλ [W m−3 sr−1 ]
+
+                                                                                           G             GBP             GRP
+
+                                                                                                       LISRF
+
+                   Gaia DR3                                                           1.07±0.02      1.12±0.02       1.06±0.02
+                   Hipparcos not in Gaia                                              0.07±0.01      0.08±0.01       0.06±0.01
+                   Total                                                              1.14±0.02      1.20±0.02       1.12±0.02
+
+                                                                                                   other samples
+
+                   Hipparcos all                                                          0.39           0.46             0.34
+                   Hipparcos & Gaia cross-match (Hipparcos photometry)                   0.266          0.301            0.238
+                   Gaia & Hipparcos cross-match (Gaia photometry)                        0.260          0.297            0.239
+                   Gaia AP                                                               0.63           0.69             0.58
+
+
+    In principle, one could isolate the contribution of stars miss-        their Jλ vs magnitude distribution is almost complementary to
+ing from the Gaia catalog by selecting the Hipparcos stars not             that of Gaia (Fig. 1).
+included in the cross-match. This is the approach of Masana                    The surface brightness map resulting from the independent
+et al. (2021): using DR2 they conclude that these stars account            Hipparcos contribution is shown in Fig. 2, for the G band; the Jλ
+for ∼20% of the total stellar radiation in G. However, Marrese             values for all bands are presented in Table 1. The uncertainty on
+et al. (2019) argued that only a small fraction of Hipparcos stars         Jλ was estimated by applying simple magnitude cuts to the Hip-
+should be really out of the Gaia catalog and that the majority of          parcos catalog in correspondence to the bright-end drop of the
+the missing counterparts in the cross-match is due to problems             Gaia distribution shown in Fig. 1: it is about 15% of the Hip-
+with the astrometric solutions. For an independent check on the            parcos final contribution, reflecting the uncertainty in the choice
+overlap between Hipparcos and Gaia, I also plot in Fig. 1 Jλ               of the contributing stars (larger than the uncertainty in the pho-
+for Hipparcos. If the bright and faint end sides are excluded and          tometric transformations discussed above). As evident from the
+only the range 3 < G < 6 is considered, the Jλ distributions for           very sparsely populated map in Fig. 2, the Hipparcos-only con-
+Gaia and Hipparcos are essentially the same, meaning that the              tribution is dominated by a small number of nearby bright stars:
+same stars are present in both. While the drop for, e.g. G >  ∼ 7,         for example, there are only 68 objects with G < 2, constituting
+is expected due to the shallower completeness limit of Hippar-             almost 90% of the value of Jλ for the G band listed in Table 1.
+cos, Jλ for, e.g. G <
+                    ∼ 2, is almost entirely due to Hipparcos stars
+missing from Gaia.                                                         The final LISRF from direct starlight, resulting from the com-
+                                                                           bination of the Gaia and Hipparcos catalogs, is also given in
+                                                                           Table 1.
+    Beside the official best-neighbour crossmatch, Marrese et al.
+(2019) provide the results of a nearest-neighbour cone search              3. Comparison with MMP and full-sky surveys
+of Hipparcos stars within 1" of a Gaia star. About 1500 Hip-
+parcos stars are missing from this alternative list (compared to           The Jλ values estimated in the previous section are compared
+the ∼19000 missing from the DR3 cross-match). Here I assume                with the MMP LISRF model in Fig. 3.
+that these stars are those truly missing from DR3 and for which               In the optical-NIR range, the MMP model consists of the
+photometry is available only from the Hipparcos catalog: indeed            sum of three ’dilute’ (i.e. scaled-down) blackbodies. In its orig-
+Article number, page 4 of 23
+                                 S. Bianchi: Revisiting the Local Interstellar Radiation Field using Gaia DR3
+
+
+
+
+Fig. 3. Comparison between the Gaia/Hipparcos estimates and MMP. I also show: the observational constraints of MMP (listed in the bottom-left
+legend); synthetic photometry of the MMP model over the Gaia bands; the Draine (2011) update based on DIRBE full sky data; our estimates
+from Pioneer 10/11 data; the more recent UV estimates from Seon et al. (2011). See main text and Appendix A for details.
+
+
+inal derivation (Mezger et al. 1982) the blackbodies were just          (2011) and are not provided numerically elsewhere: I estimated
+two: the dilution factors were chosen to broadly reproduce near-        them directly from the maps (see Appendix A.1 for the deriva-
+UV estimates from satellite and B-band estimates from ground-           tion). The Draine (2011) LISRF and the DIRBE estimates are
+based observations (from Lillie 1968, as reported by Witt &             also shown in Fig. 3. Beside roughly matching the DIRBE data-
+Johnson 1973), and B and V-band estimates from stellar counts           points, the new LISRF model is significantly brighter in the opti-
+(as tabulated in Allen 1973). Mathis et al. (1983) made a few           cal: when integrated over the G band, Jλ is ∼ 40% higher than the
+modifications and introduced a third dilute blackbody to match          corresponding Gaia/Hipparcos value (the synthetic Gaia pho-
+estimates of the LISRF in the NIR, extrapolated from rocket-            tometry for Draine 2011 is not shown in the figure).
+borne observations in the Galactic plane at 2.4 µm (Hayakawa                Both MMP and the Draine (2011) LISRF share the same
+et al. 1978). Nevertheless, the values of Jλ in the optical range       spectrum for λ <∼ 0.25µm. Below the hydrogen ionisation thresh-
+changed little with respect to Mezger et al. (1982). The MMP            old, the spectrum is described as a broken power law which
+model is shown in Fig. 3, together with the observational data          Mezger et al. (1982) scaled on a few Jλ estimates: in the far-UV,
+from which it has been derived. The model is very close to our          using data for about 1/3 of the sky (but extrapolated to the whole
+estimates: when I use it to derive synthetic photometry in the          celestial sphere) taken with a spectrometer onboard the Apollo
+three Gaia bands, I find a difference within < ∼ 4%, much less          17 spacecraft (Henry et al. 1980); for 0.15 < ∼ λ/µm < ∼ 0.3, from
+than the 15% uncertainty claimed by the authors. Thus, at least         a full-sky survey from the TD-1 satellite (Gondhalekar et al.
+in the optical range, MMP is a good representation of the direct        1980); for 0.2 <
+                                                                                       ∼ λ/µm < ∼ 0.5, from observations of selected areas
+starlight component of the LISRF.                                       from the OAO-2 satellite (plus additional optical ground-based
+    The NIR component introduced by Mathis et al. (1983)                observations; Lillie 1968). The UV Jλ values are shown in Fig. 3,
+proved insufficient to explain the LISRF resulting from full-sky        where I adopted as errors the calibration uncertainty quoted by
+DIRBE observations (Arendt et al. 1998). In order to match the          Henry et al. (1975) for the far-UV spectrometer, the total uncer-
+newer NIR data, Draine (2011) used the two dilute blackbodies           tainty (dominated by calibration) quoted by Gondhalekar et al.
+of Mezger et al. (1982) and increased the dilution factor of the        (1980) for the TD-1 estimates, and the spread in the determi-
+third blackbody of Mathis et al. (1983). To my knowledge, the           nations of Lillie (1968) shown by Witt & Johnson (1973). In a
+DIRBE values are only shown graphically in Fig. 12.1 of Draine          more recent work, Seon et al. (2011) derived Jλ using far-UV
+                                                                                                                 Article number, page 5 of 23
+                                                          A&A proofs: manuscript no. LISRF
+
+data for about 80% of the sky, from the Far-Ultraviolet Imag-              where the integration is over the filter band and S λ is the filter
+ing Spectrograph (FIMS) on the STSAT-1 satellite: their values             response function; and
+are lower than previous estimates (see Fig. 3, where I plot the
+extremes of a rather featureless spectrum), but still marginally                                 f˜λ
+                                                                                             Z
+compatible within the large calibration error of the instrument            AG = −2.5 log10           S λ × 10−0.4×Aλ dλ.                      (7)
+                                                                                               G f˜G
+(Edelstein et al. 2006). Some of the UV and NIR observational
+constraints will be also used from the next Section, where the Jλ
+                                                                           For very narrow S λ (like, e.g., a delta function), AG tends to the
+spectrum is extrapolated beyond the Gaia bands.
+                                                                           extinction at the filter central wavelength. For a broad filter, such
+     An advantage point for the measurement of the sky radia-              as the Gaia G band, AG will instead be higher for intrinsically
+tion field was that of the Pioneer 10 and 11 probes. The Imaging           bluer stars and lower for redder ones.
+Photopolarimeters (IPPs) aboard these spacecrafts made several                 In the following, I use Eq. 5 to derive fλ for each star in a
+measurements, covering ≈ 90% of the sky, in two photometric                catalog and sum their individual contribution to obtain Iλ maps
+bands in the optical range. In their cruise to outer space, the two        and Jλ . For f˜λ , I use the library of stellar atmospheres of Castelli
+probes went beyond the interplanetary dust cloud, thus avoiding            & Kurucz (2003); for Eλ , the average (RV = 3.1) MW extinction
+one of the sources of uncertainties in the estimate of the LISRF           law of Fitzpatrick (1999). The spectrum is sampled (and aver-
+from near-Earth positions: zodiacal light. The Pioneer 10/11 data          aged) over a grid of 99 wavelength bins logarithmically spaced
+have been used to study the diffuse galactic and extragalactic             between 0.1 and 4.3 µm.
+light (Toller et al. 1987; Toller 1990; Gordon et al. 1998; Mat-
+suoka et al. 2011). The data has been distributed after removing
+the fluxes of bright stars (V < 6.5). Thus, in order to recover the        4.1. Gaia
+full LISRF, this contribution has to be added back; this is done in
+Appendix A.2. The total Pioneer estimates are shown in Fig. 3;             The DR3 provides Astrophysical Parameters (APs) for about 470
+they include both direct starlight and diffuse light scattered by          million stars, derived by fitting BP and RP low resolution spectra
+dust in the ISM (diffuse starlight is also included in the UV and          with an extended library of various synthetic stellar atmosphere
+NIR full-sky estimates discussed above). The Pioneer-based Jλ              models (for details, see Andrae et al. 2023; Creevey et al. 2023).
+values are higher (by ∼40% in G) than the starlight-only esti-             I use here a subset of AP quantities, obtained from the best-
+mates from Gaia/Hipparcos (or MMP), highlighting the neces-                fitting spectral library and available in the main gaia_source
+sity of including diffuse radiation in the LISRF evaluation; this          catalog.
+will be done in Sect. 5.                                                        I derived the unattenuated stellar spectrum, f˜λ , from
+                                                                           the effective temperature T eff (teff_gspphot), the surface
+                                                                           gravity log g (logg_gspphot), and the metallicity [M/H]
+                                                                           (mh_gspphot). About 90% of the fitted parameters are within
+4. The LISRF spectrum for direct starlight
+                                                                           the grid boundaries of the Castelli & Kurucz (2003) library
+In this Section, I use models of the spectra of Gaia and Hippar-           adopted here (the original libraries used for the APs deriva-
+cos stars to extrapolate Jλ beyond the Gaia bands. For each star,          tion are not publicly available); for the rest, I assume the val-
+the observed (i.e. dust-attenuated) spectrum fλ can in principle           ues at the nearest boundary. In practice, I pre-computed spectra
+be derived from the observed flux in the G band if we have a               over a table spanning 100 logarithmically-spaced temperature
+good model of the intrinsic, un-attenuated, spectrum f˜λ and the           values within 2400 K< T eff <42000 K; 25 log g values within
+reddening is known. Assuming for the moment that observations              −0.5 < log g < 5.5; 45 [M/H] values within −4.5 < [M/H] < 1
+are done at a specific wavelength (e.g. the central wavelength of          (those are the boundaries of the AP estimates). When deriving
+the G band) and not integrated over a filter bandwidth, we can             the spectrum for each star, I simply searched for the nearest entry
+write                                                                      in the table: for the adopted grid, there is virtually no difference
+                                                                           between this and a table interpolation.
+           f˜λ
+               !                                                                The dust-extinguished spectrum is derived according to
+fλ = fG          × 10−0.4×(Aλ −AG ) ,                                (5)   Eq. 5, using the monochromatic extinction A0 at 0.5477 µm
+           f˜G                                                             (azero_gspphot), the G-band extinction AG (ag_gspphot),
+                                                                           and the average Fitzpatrick (1999) extinction law (also used for
+where fG is the flux at the central wavelength of band G and f˜G           AP estimates). While the results shown here use the AG from
+the flux that would be observed in the absence of dust extinction.         APs, there is little difference if the same quantity is derived from
+The dust extinction Aλ can be written as the product of A0 , the           Eq. 7 computed over our spectrum grid (plus an additional grid
+extinction at a reference wavelength, and Eλ , the extinction law          in A0 ).
+normalised at the same wavelength; analogously, AG is the dust                  In Fig. 4 I show the final spectrum resulting from Gaia stars
+extinction at the central wavelength of band G. In practice, Eq. 5         with available APs. I also include Jλ derived from the direct sum-
+is the result of three passages: first, the observed fG is dered-          mation of the fluxes of AP stars in the three Gaia bands (values
+dened for extinction AG to obtain the intrinsic flux; second, the          are presented in Table 1); and the synthetic photometry obtained
+full intrinsic spectrum is recovered by scaling the flux model f˜λ         by integrating the spectrum over the filter bandpasses. While the
+to the intrinsic G flux; finally, the full observable spectrum is ob-      agreement in the G band is almost by construction, the closeness
+tained by correcting the unreddened spectrum for the reddening             between the G BP and GRP values and the synthetic photometry
+Aλ at each λ.                                                              was not granted, given the differences between the AP stellar
+    Eq. 5 can be easily generalized to the case of a broad filter          libraries and the one adopted here.
+by defining                                                                     The intensity and color ratios of the photometric Jλ for the
+       Z                                Z                                  AP selection are clearly different from those of the full stellar
+                                                                           derivation of the previous Section (also shown in Fig. 4) or from
+fG =       fλ S λ dλ and       f˜G =        f˜λ S λ dλ,              (6)   the values for Gaia stars only (from Table 1). This is due to the
+       G                                G
+
+Article number, page 6 of 23
+                                 S. Bianchi: Revisiting the Local Interstellar Radiation Field using Gaia DR3
+
+
+
+
+Fig. 4. The diffuse starlight component of the LISRF spectrum. In the upper panel I show the total spectrum, the spectrum of Gaia AP stars, the
+recovered spectrum of Gaia non-AP stars, and the spectrum of the Hipparcos stars not included in the Gaia catalog. For the total spectrum (and
+for the Gaia AP component) I also plot the synthetic Jλ values in the Gaia bands together with the estimates from the direct flux summation. I
+also show observational UV and NIR estimates and the corresponding synthetic photometry (for the full spectrum only). The relative difference
+between observations and synthetic photometry is shown in the bottom panel. The shaded area refers to the estimated uncertainty for the total
+spectrum (see text for details).
+
+
+complex selection applied to the full Gaia sample before produc-        GBP − GRP ≈ 0.8. In the AP selection, the redder peak is pref-
+ing the AP catalog. First, the fit was not attempted for stars with     erentially suppressed with respect to the bluer one, probably as
+G > 19, amounting to 2/3 of Gaia entries; the fits on the remain-       a result of the selection against poorer parallax measurements,
+ing objects were further filtered before publishing the catalog,        leaving out redder, more distant stars. The net effect is that the
+leaving out about 100 thousand stars, preferentially of brighter        photometric Jλ values for AP stars (and the corresponding spec-
+G and lower signal-to-noise in the parallax determination (An-          trum) are bluer than for the full catalog.
+drae et al. 2023). In Fig. 5 we show the separate contribution of
+AP and non-AP stars to JG , as a function of the G magnitude                The final step is to recover the spectrum of Gaia stars without
+and of the GBP − GRP color. The distribution with magnitude             APs. I adopted for this a simple procedure: i) using the binning in
+(top panel) shows that AP stars contributing most to JG are on          GBP − GRP shown in Fig. 5, I derived the average spectrum from
+average fainter than non-AP stars, lacking in particular the very-      all AP stars in each color bin and each pixel, and normalize it to
+bright stars: this is the reason of the reduced Jλ values. Instead,     the corresponding JG value; in case there where no AP stars in
+the omission of G > 19 stars has, as expected, little impact on the     a particular bin for a given pixel, I used the whole-sky average
+total values. The distribution with colors of all Gaia stars (bot-      for that color bin; ii) I assume that the same spectral shape is
+tom panel) shows two main peaks: stars with the largest con-            valid on average for the contribution of non-AP stars in the same
+tribution to JG have GBP − GRP ≈ 1.2, followed by those with            color bin and pixel; iii) I scale the average spectrum by the JG
+                                                                                                                  Article number, page 7 of 23
+                                                    A&A proofs: manuscript no. LISRF
+
+                                                                            The monochromatic extinction A0 is derived by comparing
+                                                                        observed stellar colors and the intrinsic spectra assigned to a star.
+                                                                        In practice, I used the spectrum to compute synthetic colors as
+                                                                        a function of extinction; then I select the A0 value for which the
+                                                                        synthetic color matches the observed one. For each star, I derive
+                                                                        up to six A0 values, using as colors B − V, V − I, BT − VT , HP − I,
+                                                                        V − J, I − K (B, V, I, BT , VT , HP from the Hipparcos catalog,
+                                                                        J and K from SIMBAD, the full set being available for 95% of
+                                                                        Hipparcos stars): I use as A0 the average of these estimates. For
+                                                                        each spectrum and A0 , AG is derived using Eq. 7. Finally, the
+                                                                        spectrum fλ is computed for each star using Eq. 5 and the fG
+                                                                        value derived in Sect 2.2.
+                                                                            The Jλ spectrum for the Hipparcos stars not included in the
+                                                                        Gaia catalog is shown in Fig. 4 (other spectra from different sub-
+                                                                        sets of the catalog are presented in Appendix B).
+
+                                                                        4.3. Results
+                                                                        Several pitfalls can affect the extrapolation of stellar spectra dis-
+                                                                        cussed in the previous sections: the APs are derived from optical
+                                                                        data only and might be affected by the extinction-temperature
+                                                                        degeneracy (Andrae et al. 2023); the spectral libraries used for
+                                                                        the AP fitting are not the same as the Castelli & Kurucz (2003)
+                                                                        library I use; the average MW extinction law might not be ade-
+                                                                        quate along all sight-lines, in particular in the UV. The caveats
+                                                                        on the extinction law and on the extinction-temperature degen-
+                                                                        eracy apply both to the Gaia and Hipparcos derivation; for the
+                                                                        latter, there is also the additional issue that the stellar parameters
+                                                                        and extinctions come from heterogeneous sources and thus have
+                                                                        not been derived simultaneously and self-consistently. Despite
+                                                                        all these (and possibly other) sources of uncertainties, I find that
+                                                                        the extrapolated spectra are still reliable, at least for Jλ resulting
+                                                                        from the contribution of a large number of stars. The verification
+                                                                        of the method is presented in appendix B: in short, I have se-
+Fig. 5. JG vs G (top) and vs GBP − GRP (bottom), for Gaia stars with    lected various cross-matches between independent photometric
+and without Astrophysical Parameters.                                   catalogs and the Gaia/Hipparcos ones and compared Jλ derived
+                                                                        from UV, optical and NIR photometry with synthetic photometry
+                                                                        in the same bands, from the extrapolated spectra. Here I assume
+contribution of non-AP stars. The resulting spectrum is shown in        as relative error for the total Gaia spectrum (AP stars plus non-
+Fig. 4: as expected, it is redder than Jλ from AP stars.                AP extrapolation) the relative error found for the samples ana-
+                                                                        lyzed in appendix B; and the corresponding one for Hipparcos.
+                                                                        The final uncertainty is the sum in quadrature of both contribu-
+4.2. Hipparcos                                                          tions.
+                                                                             The total Jλ from direct starlight is shown in Fig. 4, together
+For Hipparcos stars I followed Seon et al. (2011) and derived           with its uncertainty. Synthetic photometry in the Gaia bands
+T eff and log g from spectral types, using the tables of Straizys &     compares well with the direct summation of Gaia and Hipparcos
+Kuriliene (1981); in this case I assumed solar metallicity. The         fluxes, but not as well as for Gaia AP stars only: the difference
+spectral types are taken from the Hipparcos catalog and supple-         in G is still within the error quoted in Table 1, but about twice
+mented with data from the SIMBAD database4 , after clearing pe-         in the GBP and GRP bands. The reason of the larger uncertainty
+culiar entries. Whenever available from SIMBAD, direct T eff and        is in the gross estimate of the spectrum of Gaia stars without
+log g estimates are preferred; at the time I accessed the service       APs. Nevertheless, the difference is well within the conservative
+(May 2023), they did not include Gaia AP values and are thus            estimate of the global Jλ uncertainty, which is about 7% in the
+independent. The full spectral classification (either from spectral     optical and NIR.
+types or direct estimates) is available for ∼ 65% of the catalog.            An estimate of Jλ in the UV is obtained by Gondhalekar
+For an additional ∼ 34% the spectral type is not complete, miss-        (1990) by summing the fluxes from stars observed by the TD-
+ing (in the vast majority of cases) the luminosity class of the star:   1 satellite. He used a revised version of the original catalog by
+in this case I draw it randomly from the sample with the full de-       Thompson et al. (1978), with recalibrated fluxes resulting in a
+scription. The rest of the objects (1%) are assumed to be stars         calibration uncertainty of 10% (about half of that quoted for the
+of solar spectral type (G0V). The final result of this procedure is     full – direct + diffuse starlight – estimate of Gondhalekar et al.
+the association of each Hipparcos star to a table of ∼190 spectra,      1980). Synthetic photometry from the spectrum is in good agree-
+again derived from the Castelli & Kurucz (2003) library over the        ment with the estimate from the TD-1 catalog, except at 0.274
+adopted wavelength grid.                                                µm. However, that flux in particular might be affected by incom-
+                                                                        pleteness in the catalog. If I correct the Gondhalekar (1990) Jλ
+4
+    http://simbad.cds.unistra.fr/simbad/                                for the incompleteness factors estimated in that work, all UV
+Article number, page 8 of 23
+                                 S. Bianchi: Revisiting the Local Interstellar Radiation Field using Gaia DR3
+
+
+
+
+Fig. 6. Predicted Iλ from direct starlight at 0.15 µm and 2.2 µm. Maps have been smoothed with a Gaussian of FWHM=0.7◦ to match the resolution
+of DIRBE (and approximately that of the map in Seon et al. 2011).
+
+
+values agrees with the starlight spectrum within their errors, and       on the plane in front of the Galactic bulge shows a depression
+within the current estimated uncertainty, ∼13% in the UV. Ap-            (correspondent to the optical extinction lane) which is not as ev-
+parently, Gaia & Hipparcos stars account for all the UV starlight        ident in the map from observations, at least at the DIRBE res-
+emission. In particular, the limited number of very bright and           olution (Fig. A.1). The difference is also shown by the Galac-
+nearby stars present only in the Hipparcos catalog contribute to         tic longitude (for |l| < 45◦ ) and latitude (at b ≈ 0◦ ) profiles of
+almost half of Jλ in this range. The important contribution of           Fig. 7; it can be explained by the presence, in the central part
+nearby stars is also evident in the simulated Iλ map at 0.15 µm          of the disk, of stars heavily extinguished in the optical and with
+(i.e. the GALEX FUV band, one of the TD-1 bands, or the L-               emission peaking in the NIR, which are missing from the Gaia
+band in Seon et al. 2011), shown in Fig. 6. Despite lacking the          catalog (and thus from the current predictions; see also Hobbs
+contribution of diffuse starlight, the map show similar features         et al. 2021). Despite this, the missed population does not seem to
+as those detected in far-UV surveys (Henry et al. 1977; Gond-            contribute significantly to Jλ : the difference between the current
+halekar et al. 1980; Seon et al. 2011): an asymmetry in Galactic         estimate and observation at 2.2 µm is of the same order of the
+longitude along the disk, between the 0◦ < l < 180◦ and the              adopted NIR uncertainty (Fig. 4). The agreement also shows that
+brighter −180◦ < l < 0◦ ranges; the distribution of OB stars             the modeling of the spectrum of non-AP stars is not substantially
+in the Gould Belt, inclined with respect to the Galactic plane           incorrect. At 3.5 µm, instead, the observed Jλ is 13% higher than
+and particularly evident in the second longitude range (compare          the prediction, almost twice the reference uncertainty. This could
+the map with the sky distributions of Gould Belt stars from de           be attributed in part to the missing population described above
+Zeeuw et al. 1999, as shown by Hohle et al. 2008). The same              and the uncertainties in the modeling; and in part to dust emis-
+features are visible also in optical Iλ maps derived from the Hip-       sion, which starts to be significant at this wavelength (Arendt
+parcos catalog (e.g. the V < 6.5 direct starlight map in Fig. A.2),      et al. 1998), mainly because of the 3.2 µm feature of Polycyclic
+confirming the local origin of most of the LISRF in the UV.              Aromatic Hydrocarbons (Draine 2011). Sano et al. (2016) stud-
+     In the NIR, the DIRBE Jλ values can be used as estimates            ied the various contributions to the emission detected by DIRBE
+of the LISRF from direct starlight, if observations are excluded         and found that diffuse Galactic light at 3.5 µm accounts for about
+at 1.25 µm, where the contribution from dust-scattered radiation         5% of total starlight, a correction that would make the Jλ esti-
+might be significant (see next section). In Fig. 6 I show the pre-       mate marginally consistent with the adopted uncertainty. How-
+dicted Iλ map in the DIRBE 2.2 µm band. The Iλ distribution              ever, their result was obtained for high Galactic latitude only,
+                                                                         where the uncertainties due to the contribution of zodiacal light
+                                                                         in emission are high. Therefore, I no dot apply this correction
+                                                                         and simply take note of this difference.
+                                                                              Overall, the Jλ spectrum for direct starlight shown in Fig. 4
+                                                                         reproduces rather satisfactorily the (few) observational con-
+                                                                         straints.
+
+
+                                                                         5. The LISRF spectrum for diffuse radiation
+                                                                         Diffuse Galactic radiation scattered by dust has received more
+                                                                         attention than the total LISRF, because it allows to study dust
+                                                                         scattering properties and to access the lower layer of emission,
+                                                                         the extragalactic background light. Isolating its contribution suf-
+                                                                         fers from the same problems as the full LISRF study, that is ter-
+                                                                         restrial airglow and zodiacal light, plus the additional burden of
+                                                                         subtracting direct starlight (either via catalogs, removal of point
+                                                                         sources, or selection of blank sky areas). A way to overcome
+Fig. 7. Profiles in the DIRBE 2.2 µm band, along Galactic longitude      these issues is to study the fraction of radiation that spatially
+l (averaged for |b| < 15◦ ) and Galactic latitude b (averaged over the   correlates with an independent tracer of dust, such as emission
+whole l range).                                                          in the FIR (Brandt & Draine 2012). Correlations between diffuse
+                                                                                                                 Article number, page 9 of 23
+                                                       A&A proofs: manuscript no. LISRF
+
+radiation and emission at 100 µm observed by the IRAS satellite,
+Iν (100 µm), have been studied from the UV to the NIR by sev-
+eral authors (Murthy et al. 2010; Arai et al. 2015; Kawara et al.
+2017; Chellew et al. 2022).
+     In a first attempt to model diffuse radiation, I follow Masana
+et al. (2021) and exploit the published correlations to derive
+maps of Iλdiffuse from those of Iν (100 µm). From Iλdiffuse , the dif-
+fuse component of the LISRF Jλ is then computed. I verify the
+validity of the Iλdiffuse maps by comparison with maps of diffuse
+emission that can be derived from the observations and the di-
+rect starlight estimates of the current work. For each of the two
+Pioneer and the DIRBE 1.25 µm bands, I use the map presented
+in App. A (including all emission components) from which I
+subtracted a map of direct starlight, estimated by integrating the
+spectra of Sect 4 over the filter bandpasses and convolving the
+result by the appropriate resolution: I used FWHM = 4◦ for the
+Pioneer data, with an area close to the average field-of-view of
+the IPP instruments; and 0.7◦ for DIRBE. For the NUV and FUV
+bands, I directly used the background maps derived by Murthy
+(2014) from observations taken by GALEX: they were obtained
+after masking point sources and averaging over various fields,
+and cover most of the sky, but excluding the galactic plane. From
+each ot the maps descrived above, I further subtracted the value
+of the extragalactic background listed in Driver et al. (2016);
+however, this does not modify significantly the results. I note
+here that the contribution of zodiacal light is absent in the Pio-
+neer bands, while was removed using a model from DIRBE and
+GALEX maps. In Fig. 8 I show the maps of Iλdiffuse for the BIPP ,
+FUV and 1.25 µm bands, and in Fig. 9 the surface brightness
+profiles along Galactic latitude, averaged over the whole longi-
+tude range, for all the five bands I considered. Fig. 9 also presents
+the profile for Iν (100 µm) from the map of Schlegel et al. (1998),
+after subtracting a cosmic background of 0.34 MJy sr−1 (Driver
+et al. 2016).
+
+5.1. The literature solution
+Brandt & Draine (2012) study residual emission at high galac-
+tic latitude in 92000 blank-sky optical spectra from the Sloan
+Digital Sky Survey (SDSS). The works has been recently re-
+vised by Chellew et al. (2022), by expanding the sample of
+SDSS blank-sky spectra to ∼250000, and including dust self-
+absorption. They use the 100 µm maps from the IRIS repro-
+cessing of IRAS data (Miville-Deschênes & Lagache 2005). As-
+suming that dust emission is due to radiation absorbed from the
+LISRF, Iν (100µm) scales as the product of the LISRF intensity             Fig. 8. Iλdiffuse derived from observations (see text for details).
+and the dust column density. In the case of low dust column den-
+sity, Iν (100µm) should correlate linearly with any emission from
+scattered starlight. As the dust optical depth increases, however,         Iν (100 µm) being dependent linearly on the dust column den-
+only a fraction of the column density contributes to scattering            sity). The authors derive τλ from the Schlegel et al. (1998) ex-
+starlight in the direction of the observer. This effect is taken into      tinction maps, assuming the average extinction law of Fitzpatrick
+account by Chellew et al. (2022) by assuming                               (1999).
+                                                                                Using the same data and the results from Chellew et al.
+Iλdiffuse ∝ βλ × Iν (100 µm),                                       (8)    (2022), I derive a map for Iλdiffuse from the IRIS map Iν (100µm),
+                                                                           over the wavelength range analyzed by the authors (0.4 <                ∼
+with                                                                       λ/µm < ∼ 0.9) and the entire sky. The analyses of Brandt & Draine
+                                                                           (2012) and Chellew et al. (2022) suffer from a bias of uncertain
+       (1 − e−τλ )                                                         origin, which can be corrected by a multiplicative factor. I also
+βλ =                                                                (9)
+           τλ                                                              scaled the Iλdiffuse maps for this factor, and derive Jλ ; it is shown in
+                                                                           Fig. 10, together with the larger source of uncertainty estimated
+where the correction factor βλ depends on the optical depth τλ             by the authors, that on the bias factor itself. I label this and other
+for the diffuse radiation: in the optically thin case, Iλdiffuse is pro-   estimates directly based on published correlations as literature
+portional to Iν (100 µm), while in the optically thick case it sat-        solution. There are clearly other uncertainties that are difficult to
+urates to a value independent of the line of sight (both τλ and            estimate, since I applied to the entire sky the results of Chellew
+Article number, page 10 of 23
+                                   S. Bianchi: Revisiting the Local Interstellar Radiation Field using Gaia DR3
+
+
+
+
+Fig. 9. Galactic latitude profiles averaged over the whole longitude range. In the left panel I show Iν (100 µm) and the β × Iν (100 µm) templates for
+the BIPP , FUV and 1.25 µm bands. In the two panels on the right I show the profiles for diffuse radiation directly estimated from observations and
+those from the literature and fit solutions (see text for details).
+
+
+et al. (2022), which are based on data at high Galactic latitude            ≥ 10 MJy sr−1 , when the medium becomes optically thick in the
+and mainly around the Galactic North Pole. In particular, I esti-           GALEX bands (Murthy et al. 2010).
+mate Iλdiffuse also on the Galactic plane, where the emission traced              The wide span of methods, sky coverage and dynamical
+by Iν (100µm) in specific regions might not be directly related to          ranges used in the works described in this Section reflects into
+the dust column density, because of dust heating by localized               the piece-wise aspect of the spectrum in Fig. 10. In order to have
+star-forming regions and not by the average LISRF.                          a unique literature solution over the whole UV-to-NIR wave-
+    Kawara et al. (2017) adopted a similar approach to Brandt               length range, I (rather arbitrarily) constructed an interpolated
+& Draine (2012) and fit emission in blank-sky spectra from                  Jλ spectrum passing in between the various estimates. Beyond
+the FOS instrument aboard the Hubble Space Telescope with                   the wavelength ranges studied in the literature, I assume that the
+a model including diffuse starlight and zodiacal light. Diffuse             spectrum of diffuse light is constant for λ ≤ 0.15 µm, and goes to
+starlight is modelled using the Iν (100µm) map from Schlegel                zero for λ > 2 µm. The spectra derived from the various works
+et al. (1998), after subtracting an extragalactic background of             are within 25% of the interpolated solution. I finally produced
+0.8 MJy sr−1 . The sky coverage is smaller than in Brandt &                 Iλdiffuse maps from the various results and scale them to match the
+Draine (2012) and Chellew et al. (2022), being limited to just              interpolated spectrum.
+54 pointings, but it includes data at low Galactic latitude. The                  In Fig. 9 I plot the Galactic latitude profiles of the Iλdiffuse
+model includes a linear dependence of Iλdiffuse on Iν (100µm), for          maps from the literature solution, for the bands at which I de-
+the optically thin regime, and a negative term depending on                 rived observation-based estimates. Apparently, the literature so-
+the square of Iν (100µm), to take into account the saturation at            lution is not able to match the observations in the optical and
+high optical depths (see also Ienaka et al. 2013). I derive Iλ and          NIR. Instead, the agreement between model and observations is
+Jλ from the data and analysis of Kawara et al. (2017) for 0.2               good in the FUV (right panel) and also in the NUV, if a zero-level
+<
+∼ λ/µm <    ∼ 0.7. Since the formulation chosen by Kawara et al.            emission, of unknown origin but uncorrelated to dust (Murthy
+(2017) cannot be applied beyond the Iν (100µm) range they stud-             et al. 2023), is subtracted. I will discuss these issues later.
+ied (otherwise the quadratic term prevails and the diffuse emis-
+sion becomes negative), I assume that the correlation saturates
+for Iν (100µm)≥ 50 MJy sr−1 (corresponding to a visual extinc-              5.2. The fit solution
+tion of ∼5; Ienaka et al. 2013; Chellew et al. 2022). The corre-            As an alternative solution, I construct a template for Iλdiffuse us-
+sponding Jλ in shown in Fig. 10, together with the errors from              ing Eq. 8, the Schlegel et al. (1998) maps for extinction and
+the correlation estimated by the authors.                                   Iν (100 µm), and the Fitzpatrick (1999) average extinction law.
+    Arai et al. (2015) studied the diffuse radiation in NIR spectra         The effects of the βλ corrective term (Eq. 9) is shown in the left
+taken in a few moderate-to-high Galactic latitude fields, by using          panel of Fig. 3, for a few representative bands: at shorter λ’s,
+the LRS instrument aboard the sounding-rocket borne Cosmic                  the Galactic latitude profile of the template becomes shallower
+Infrared Background Experiment. They assume a simple linear                 and can describe better the shallow trend of Iλdiffuse derived from
+relation between diffuse starlight and Iν (100µm) (from Schlegel            observations, without the need of introducing a saturation cut in
+et al. 1998) since in their fields, and at the wavelength they ex-          Iν (100 µm). Thus, the template can be scaled to match, on av-
+plore (0.95 ≤ λ/µm ≤ 1.65) the opacity is small. They also in-              erage, the maps of diffuse emission derived from observations,
+clude zodiacal light in the modelling. As for the previous works,           by using a single scaling factor over the whole dynamic range of
+I use their results assuming that the ratio between scattered light         Iν (100µm).
+and FIR radiation saturates for Iν (100µm)≥ 50 MJy sr−1 (where                   The comparison between the observed profiles and those for
+extinction becomes >    ∼ 1), thus mimicking the change from the            the rescaled templates is shown in the right panels of Fig. 9. De-
+optically thin to the optically thick regime (Fig. 10).                     spite the crudeness of the modelling, there is a satisfactory agree-
+    The same approach is adopted when deriving Jλ in the UV                 ment in the Pioneer bands. In the FUV, Iλdiffuse is very close to
+(Fig. 10). I use the linear correlation found by Murthy et al.              the literature estimate. The result in the NUV would be similar
+(2010) from the background FUV and NUV GALEX maps al-                       if I had subtracted the large zero-level discussed earlier; how-
+ready discussed. In this case I impose saturation at Iν (100µm)             ever, in order to retain all emission, the template is scaled to
+                                                                                                                       Article number, page 11 of 23
+                                                      A&A proofs: manuscript no. LISRF
+
+
+
+
+Fig. 10. The diffuse starlight component of the LISRF spectrum. I show the literature and fit estimates together with the interpolated solutions
+(see text for details).
+
+
+the full NUV emission. The worse agreement is in the DIRBE               possible reason for the apparent failure of the literature solution
+1.25 µm band, despite the analysis is restricted to the galactic         could be that the estimates from observations are biased high. As
+plane (b < 40◦ ) to avoid noisy regions. I discuss these issues in       discussed in Appendix A.2, the contribution of bright stars was
+the next Section.                                                        removed from the distributed Pioneer data; yet the data might
+    Finally, I use the scaling factors found for the bands of Fig. 9     still includes a significant residual contribution from those ob-
+to rescale the published spectra. In analogy with what done in           jects. As a result, a fraction of direct starlight could have been
+the previous section, I call the interpolation over the whole UV-        counted twice, being included in both the recovered emission
+optical-NIR range the fit solution: it is shown in Fig. 10. By con-      for V < 6.5 stars and possibly in the available maps including
+struction, the Jλ spectrum in the optical-NIR is higher for the fit      stars with V > 6.5 and diffuse radiation (see Appendix A.2 for
+solution, by about a factor 3. I will show in the next Section the       details). This uncertainty is included in the large errors shown
+impact of the two different solutions on the total LISRF spec-           in Fig. 11. The literature solution could be consistent (though
+trum.                                                                    marginally) with the BIPP datapoint. However, Jλ in RIPP still
+                                                                         requires a contribution from diffuse starlight that the literature
+                                                                         solution cannot provide.
+6. The total LISRF spectrum: results and discussion
+                                                                             In the DIRBE 1.25 µm band, the total Jλ is not only higher
+I added the LISRF spectrum from direct starlight (Sect. 4) to            than the literature solution, but also of the fit one. In fact, the
+the literature and fit solutions for the spectrum of diffuse light       template for diffuse starlight does not match the estimate based
+(Sect. 5) to obtain two estimates of the total LISRF: they are           on observations near the galactic center (see the excess emis-
+shown in Fig. 11. The two estimates are compared with those              sion on the plane in Fig. 9). The reason is shown by the map of
+values of Jλ presented in Sect. 3 that are obtained (or estimated)       Fig. 8: a central structure can be seen, resembling the Galac-
+on a large fraction of the sky.                                          tic bulge (obviously missing from the IRAS-based template).
+    As discussed in the previous section, diffuse radiation es-          Clearly, the model of Sect. 4 was not sufficient to remove the full
+timated from the literature solution, when added to direct               direct starlight contribution. This could be the results of highly
+starlight, is not able to reproduce the independent estimates of         extinguished stars emitting predominantly in the NIR band (but
+Jλ in the optical and NIR. The fit solution instead is made to pass      missing from the Gaia catalog, as discussed in Sect. 4); or to
+through (or near) them by construction. For the Pioneer bands, a         the inaccuracy of the approximation for the spectrum of the red-
+Article number, page 12 of 23
+                                 S. Bianchi: Revisiting the Local Interstellar Radiation Field using Gaia DR3
+
+
+
+
+Fig. 11. The total LISRF spectrum compared to estimates derived from large-area observations. The bottom panel show the relative difference
+between observations and synthetic photometry derived from the fit solution spectrum.
+
+
+der Gaia stars without APs. The same issue could be the cause            vations of Kawara et al. (2017) and Chellew et al. (2022) have
+for the flat (but noisy) background at high galactic latitude (see       field-of-views of few arcsec squared; those of Arai et al. (2015)
+Fig. 9). In any case, once the fit solution is subtracted, the resid-    do cover field-of-views of a few degrees squared (though not
+ual emission accounts only for Jλ ≈ 0.03 W m−3 sr−1 (mostly              continuously, but with a series of thin slits) but are limited to
+from the bulge region with |b| < 30◦ , |l| < 30◦ ). This value           just six high latitude regions. Thus, one might wonder if those
+is of the order of the error on the full Jλ estimate in this band        correlations describe better variation with Iν (100µm) at smaller
+(App. A.1), and about half of the uncertainty estimated in Sect. 4       scales than the single template scaled on the whole sky.
+for the model of diffuse starlight. Thus, I can still consider the fit
+solution consistent with observations.                                        The variety of methods also might cause some differences.
+                                                                         For example, only Kawara et al. (2017) subtract the extragalac-
+    Another reason for the failure of the literature solution might      tic background (though using a value higher than what assumed
+reside in the smaller dynamic range and spatial coverage of the          here, thus causing the steeper latitude gradients of the literature
+data used to derive the correlations derived in the optical and          profiles in the optical shown in Fig. 9). Chellew et al. (2022) do
+NIR. The bulk of the contribution of diffuse starlight to Jλ comes       not explicitly consider the impact of zodiacal light; also, their re-
+from low Galactic latitude (≈ 70% from |b| < 20◦ in the optical          sults have to be scaled by a bias factor in order to reproduce the
+and NIR), while most of the analysis in the literature is done           results of a radiative transfer model of diffuse starlight (Brandt
+on high Galactic latitude regions, with the exception of Kawara          & Draine 2012). Even after applying the correction, the results
+et al. (2017), which do include observation close to the Galac-          (and thus the radiative transfer model used to rescale them) are
+tic plane. Also, while here templates are derived after averaging        still offset from those of Kawara et al. (2017) and Arai et al.
+the observations over pixels of ∼ 1◦ × 1◦ , the individual obser-        (2015) (see also Fig. 10).
+                                                                                                                Article number, page 13 of 23
+                                                    A&A proofs: manuscript no. LISRF
+
+Table 2. Selected in-band values of the new LISRF vs MMP.
+
+                                Jλ [W m−3 sr−1 ]
+
+                          this work         MMP
+
+               FUV       1.05 ± 0.13     1.29 ± 0.19
+               NUV       0.64 ± 0.08     0.70 ± 0.10
+               GBP       1.63 ± 0.22     1.22 ± 0.18
+               G         1.55 ± 0.20     1.18 ± 0.18
+               GRP       1.45 ± 0.18     1.13 ± 0.17
+               I         1.34 ± 0.15     1.06 ± 0.16
+               J         0.94 ± 0.08     0.69 ± 0.10
+               H         0.70 ± 0.05     0.39 ± 0.06
+               K         0.34 ± 0.02     0.20 ± 0.03
+
+
+    The difference between the two solutions is negligible in the
+UV, where the correlations from Murthy et al. (2010) was de-
+rived on a large fraction of the sky: their results, coupled with
+the simple model for the saturation with dust extinction, are
+very similar to the current template-based approach, at least in
+the FUV, but also in the NUV if the zero-level offset found by
+Murthy (2014) had been removed.
+    In the following, I adopt the total Jλ including the fit solu-
+tion as the correct LISRF representation. Since the spectrum is
+made to pass through the Pioneer datapoints, I require the total
+uncertainty of the spectrum to match the uncertainty from those        Fig. 12. Galactic latitude profile of Iλ , predicted for the Gaia G band,
+observations (for a conservative estimate, I use the larger error      for direct and diffuse starlight, and the total (fit solution). The lower
+for BIPP ): this can be achieve by assuming a relative uncertainty     panel shows the fractional contribution of diffuse starlight for both fit
+                                                                       and literature solutions.
+of ∼ 40% for diffuse starlight (added in quadrature to the uncer-
+tainty for direct starlight presented in Sect. 4). The same rela-
+tive error is used for the whole wavelength range and the total is     LISRF is ∼20% lower in FUV, and 30%, 35% and up to ∼70%
+shown with the shaded area in Fig. 11. The total uncertainty in        higher in G, J and K, corresponding to discrepancies from 2 to
+the optical range is 13% (again by construction). In the UV (in        6× the 15% uncertainty claimed by Mathis et al. (1983).
+the range of the FUV and NUV bands) the uncertainty rises to               The total flux from the integration of the new spectrum over
+16% (because of the higher uncertainty of direct starlight, while      the whole wavelength range is ∼30 higher than in MMP. Also,
+the contribution of diffuse starlight is reduced with respect to       the balance between UV and optical-NIR radiation is different:
+the optical). This value is lower than the average scatter of the      radiation for λ < 0.4 µm constitutes ∼10% of the total energy
+UV datapoints around the fit solution, ∼ 25%, probably due the         output for the new LISRF, while it is ∼20% for MMP. While
+large calibration uncertainties of the observations. Longer wave-      differences are expected in the optical and NIR, due to the new
+lengths, instead, are dominated by direct starlight and the uncer-     data not available at the time of the MMP papers, the larger UV
+tainty is ∼ 7%, as estimated in Sect. 4; the larger discrepancy        output is due to the choice of Mezger et al. (1982) of raising
+of the DIRBE 3.5 µm datapoints might come from the additional          the Gondhalekar et al. (1980) fluxes by 15%, in order to have
+contribution of dust in emission (not considered in this analysis).    a better agreement with the data from Henry et al. (1980). On
+However, radiation in this part of the spectrum constitutes only       the contrary, the current spectrum estimate agrees better with the
+a minor part of the total energy of the LISRF.                         original Gondhalekar et al. (1980) values.
+    Diffuse starlight contributes on average to ≈ 20% of the total         Differences between the new LISRF and the model of Draine
+LISRF in the UV for λ < 0.3 µm, rising to ≈30% in the optical          (2011) are reduced but still significative in the UV (where the
+for 0.4 µm < λ < 0.7 µm, then falling in the NIR, with a 10%           model is the same as MMP) and at λ ≈ 1 µm. The total integrated
+contribution at 1.25 µm (for the fit solution; ≈15, 10 and 5%,         flux of Draine (2011) is slightly higher than the current estimate
+respectively, for the literature solution). In Fig. 12 I show the Iλ   (and ∼40% higher than MMP), while the contribution to the total
+profile predicted for the Gaia G band and the variation of the         of UV radiation at λ < 0.4 µm is ∼ 15%.
+fraction of diffuse starlight with latitude: beside a central peak,
+the contribution of diffuse starlight is relatively constant (≈ 25%)
+with latitude up to |b| ≈ 50◦ , dropping to 10% towards the poles      7. An application of the new ISRF to dust heating
+(for the fit solution).                                                Models for MW dust grains are required to reproduce several
+                                                                       observational constraints: one of them is the emissivity (sur-
+6.1. The new LISRF vs MMP                                              face brightness per gas column density) of high Galactic-latitude
+                                                                       dust (the cirrus) that have been observed from the MIR to the
+The new LISRF spectrum is compared with MMP in the top right           submm by a variety of instruments (for the latest observational
+panel of Fig. 13, while in Table 2 values of Jλ are listed in some     constraints see, e.g., Hensley & Draine 2021; Ysard et al. 2024).
+representative bands across the UV, optical and NIR spectrum.          The most common approach is to assume that the cirrus is heated
+The differences between the two spectra are significant: the new       by the LISRF: for example, several authors have used the MMP
+Article number, page 14 of 23
+                                  S. Bianchi: Revisiting the Local Interstellar Radiation Field using Gaia DR3
+
+
+
+
+Fig. 13. Top row: the left panel shows the LISRF from this work (fit solution, with its uncertainty), MMP and Draine (2011); the righ panel shows
+the same, but LISRFs are rescaled by the factor U in the legend. Bottom row: Dust emissivity predicted for the Jones et al. (2017) dust model
+under different heating conditions. Each bottom panel shows the results for the LISRFs presented in the corresponding upper panel.
+
+
+model to validate grain mixtures proposed for dust in the diffuse         of extinction for UV radiation end emitting stochastically in the
+ISM (like, e.g., Dwek et al. 1997; Li & Draine 2001; Zubko et al.         MIR, both in the continuum (I use here λ = 30 µm as a refer-
+2004; Compiègne et al. 2011; Siebenmorgen et al. 2014; Jones              ence) and in the emission bands for 3 <∼ λ/µm < ∼ 15 (other mod-
+et al. 2017; Siebenmorgen 2023).                                          els prefer to use the Polycyclic Aromatic Hydrocarbon macro-
+    Because of the differences described in the previous section,         molecules, PAHs, as the carriers of these features; Draine 2011).
+one should expect that a dust grain mixture will behave dif-              For full details on THEMIS, see Jones et al. (2013); here I use
+ferently when heated by each of the LISRFs considered here.               the version documented in Jones et al. (2017).
+I evaluate the dependence of dust emission on the LISRF as-
+sumption by using The Heterogeneous dust Evolution Model                       Fig. 13 (bottom left panel) shows the emissivity predicted
+for Interstellar Solids (THEMIS5 ) and computing the MIR-to-              for THEMIS. Overall, the dust model absorbs (and re-emits) 6%
+submm emissivities with the DustEM software6 (Compiègne                   more radiation when heated by the LISRF derived in this work
+et al. 2011). The THEMIS model for dust in the diffuse ISM                (and 17% for Draine 2011) with respect to when MMP is used.
+essentially consists of three grain populations: i) hydrogenated          The ratios are different with respect to those for the LISRF to-
+amorphous carbon, a-C(:H), grains of large size (typical radius           tal fluxes, because of the different spectra of the LISRFs and of
+a ≈ 200 nm), with a photo-processed a-C mantle, responsible for           the wavelength-dependent absorption and scattering properties
+extinction/absorption in the optical and making most of the FIR           of THEMIS (set to match the observational constraints of the
+emission at thermal equilibrium; ii) amorphous silicate grains            average MW extinction law and albedo). At the peak of thermal
+with iron inclusions and a-C mantles, of similar size and con-            emission, the emissivity for the newer LISRF is 8% higher than
+tributing to the FIR emission; iii) amorphous carbon grains (a-C)         for MMP; 9% smaller at λ = 30 µm, where the emission is due to
+of small size (from 100 down to 0.4 nm), responsible for the rise         stochastically heated small grains; and up to 24% smaller within
+                                                                          the MIR bands. For the Draine (2011) LISRF the differences are
+5
+    https://www.ias.u-psud.fr/themis                                      larger at thermal peak (22% more) and reducing when going to
+6
+    https://www.ias.u-psud.fr/DUSTEM                                      shorter wavelengths up to the MIR features (from 11 to just 2%
+                                                                                                                   Article number, page 15 of 23
+                                                        A&A proofs: manuscript no. LISRF
+
+more, accounting for the similar UV spectrum). In the bottom                NIR). The corresponding emissivity (and uncertainty) is shown
+left panel of Fig. 13, I also show with a shaded area the spread            as a green line in the bottom-right panel of Fig. 13: while the
+in emissivities delimited by the DustEM output obtained when                total absorbed energy is the same by construction, the emissivity
+the LISRFs are the lower and upper boundaries of the uncertain-             computed using the spectral shape of the new LISRF is sligthly
+ties shown in the top left panel. Most of the differences between           higher in the FIR/submm (by 2% at the peak and tending to 1%
+the various LISRF are within the shaded area, with the notable              for the summ) and considerably smaller at shorter wavelengths
+exception of the MIR bands.                                                 (by 15% at 30 µm and ≈30% within the MIR bands). Again, as
+     Since THEMIS meets the observational constraints with                  for the output of the unrescaled model (bottom-left panel) I could
+MMP, the red curve in the bottom-left panel of Fig. 13 is rep-              match the "observed" emissivity (the red curve, for this test), by
+resentative of the observed emissivity. If Jones et al. (2017) had          increasing in the dust model the contribution of small grains rel-
+used one of the other estimates for the LISRF, they would have              atively to large grains. For the Draine (2011) LISRF, U ≈ 1.2 is
+needed to change the properties of the dust model (so that the              needed: the emissivity is 4% higher at the peak (approaching 1%
+blue/green curves match the red one). For example, when using               in the submm), 5% lower at 30 µm and ≈12% lower in the MIR.
+the LISRF from this work one would need to lower the contri-                     Hensley & Draine (2023) and Ysard et al. (2024) require
+bution of large grains responsible for the thermal peak and raise           their models to match the observational constraints within a
+that of the smaller grains dominating the MIR emissivity. For the           maximum discrepancy of 20%. Without changing any of the
+same grain size distribution and material composition, this could           properties in the dust model, the use of the LISRF derived in this
+be naively obtained by changing the dust-to-gas ratios of these             work can result in differences in the predicted dust emissivity
+components, provided that all other observational constraints are           as high as 30%. Therefore, the impact of the new LISRF should
+met (and not only emissivity).                                              be considered in dust models, in particular for the component of
+     For their new model, Hensley & Draine (2023) rescale the               small grains responsible for the continuum and band emission in
+Draine (2011) LISRF by multiplying it by a constant factor                  the MIR.
+U = 1.6 at all wavelengths. The rescaling was required in or-
+der to have consistency between the energy absorbed by dust in
+the UV-to-NIR (constrained by the observed extinction law and               8. Summary
+albedo) and the energy emitted by dust in the MIR-to-submm                  I reevaluated the spectrum of the LISRF from the UV to the NIR,
+(constrained by the observed emissivity spectral energy distribu-           using Gaia DR3 photometry and stellar atmosphere parameters.
+tion). The necessity of the rescaling implies that the high-latitude        In shorts:
+cirrus emission is heated by a stronger radiation field than what is
+measured locally (if the properties adopted in the dust model are            – the contribution of direct starlight to the LISRF has been es-
+correct). A similar conclusion is reached by Ysard et al. (2024)               timated in the three Gaia photometric bands, by summing up
+when fitting a newer version of the THEMIS model for diffuse                   the fluxes of all stars in the DR3 catalog, and those of nearby,
+dust: they found that a better match between the model output                  bright, objects in the Hipparcos catalog not included in DR3.
+and the observed dust emissivity is obtained when the MMP                    – The full UV-to-NIR spectrum for direct starlight has been
+LISRF is scaled by a factor7 U = 1.4.                                          computed, using the stellar atmosphere models of Castelli &
+     Even without using the models of Hensley & Draine (2023)                  Kurucz (2003) for Gaia stars with APs, a color-based extrap-
+and Ysard et al. (2024), the impact of the new LISRF can still be              olation for Gaia stars without APs, and an additional com-
+tested, following their approach. Let’s assume for a while that                ponent for the Hipparcos stars not in DR3.
+the observed dust emissivity is the same as that derived from                – The full LISRF including direct and diffuse starlight has been
+the THEMIS version I use, when the heating is provided by                      derived in the optical, using Pioneer 10/11 observations, and
+the MMP LISRF multiplied by a factor U = 1.4 (Fig. 13, top-                    in the NIR, using DIRBE maps. After subtracting the contri-
+right panel); and that the total energy absorbed from the rescaled             bution of direct starlight obtained from the Gaia-based spec-
+MMP LISRF matches the energy emitted by dust (i.e. the inte-                   trum, the maps of the residuals have been used (together with
+gral of the red curve in the bottom-right panel of Fig. 13, for this           GALEX background maps) as a reference set for the diffuse
+test). When I use the LISRF derived in this work, I need to mul-               starlight component of the LISRF.
+tiply it by a factor U ≈ 1.3 in order to match the same absorbed             – Correlations found in the literature between diffuse starlight
+energy: the factor U is slightly smaller than for MMP, because,                (scattered by dust in the ISM) and IRAS 100 µm emission
+as we have seen, slightly more energy is absorbed by the un-                   (from dust at thermal equilibrium) have been rescaled to
+scaled (i.e. U = 1) new LISRF. I applied the same procedure to                 match the levels in the reference set and used to derive the
+the lower and upper boundaries of the uncertainty estimate, by                 diffuse starlight spectrum of the LISRF from the UV to the
+multiplying the former by U = 1.5 and the latter by U = 1.2: be-               NIR.
+ing all spectra normalized to the same energy values, the reduced            – Finally, the contribution of both direct and diffuse starlight
+shaded area in the top right panel now reflects only the different             has been summed to obtain the full LISRF spectrum.
+uncertainties estimated across the spectrum (larger in UV than in
+7
+                                                                               The main results of this work are:
+   Ysard et al. (2024) and the DustEM code call this factor G0 . Usually,
+the name G0 is adopted for the ratio between the total energy radiated      1. the new LISRF spectrum is redder than that of the standard
+over the photon energy range [6,13.6] eV (i.e. [0.0912,0.2] µm) and the        MMP model of Mathis et al. (1983), being ∼20 lower in
+same value from the theoretical estimate of the ISRF in the ’typical’
+                                                                               the FUV and > 30% higher from the optical to the NIR.
+ISM made by Habing (1968; see also, Tielens & Hollenbach 1985). In
+units of the Habing flux, it is G0 = 1.14 for the MMP (Draine 2011) and        Also, the total energy emitted over the UV-to-NIR spetrum
+G0 = 0.8 for the current LISRF, accounting for its lower UV output.            is ∼30% higher than the corresponding MMP value. In the
+For simplicity, DustEM sets G0 = 1 for the MMP. Also, the shape of the         optical/NIR, differences with respect to the Draine (2011)
+rescaled spectrum is kept fixed, and thus G0 and U are equivalent (see         update of MMP are smaller, the new estimate being at most
+also Compiègne et al. 2011).                                                   ∼ 15% lower (at λ ≈ 1 µm).
+Article number, page 16 of 23
+                                       S. Bianchi: Revisiting the Local Interstellar Radiation Field using Gaia DR3
+
+2. Because of the different spectral shape, dust models exposed                      Edelstein, J., Korpela, E. J., Adolfo, J., et al. 2006, ApJ, 644, L159
+   to the new LISRF can have MIR emissivities by up to 30%                           ESA Pubblication division, ed. 1997, ESA Special Publication, Vol. 1200, The
+                                                                                        HIPPARCOS and TYCHO catalogues. Astrometric and photometric star cat-
+   lower than in the standard case when the MMP is used                                 alogues derived from the ESA HIPPARCOS Space Astrometry Mission
+   as a heating field. This difference could lead to significant                     Evans, D. W., Eyer, L., Busso, G., et al. 2023, A&A, 674, A4
+   changes in the constraints of the population of small grains                      Fitzpatrick, E. L. 1999, PASP, 111, 63
+   and of the carriers of the MIR bands.                                             Gaia Collaboration, Brown, A. G. A., Vallenari, A., et al. 2018, A&A, 616, A1
+                                                                                     Gaia Collaboration, Brown, A. G. A., Vallenari, A., et al. 2021, A&A, 649, A1
+3. On average, diffuse radiation scattered by dust in the opti-                      Gaia Collaboration, Prusti, T., de Bruijne, J. H. J., et al. 2016, A&A, 595, A1
+   cal contributes to 25% of Iλ for |b| < 50◦ . Apparently, the                      Gaia Collaboration, Vallenari, A., Brown, A. G. A., et al. 2023, A&A, 674, A1
+   global correlation between dust scattered radiation and dust                      Galliano, F., Hony, S., Bernard, J.-P., et al. 2011, A&A, 536, A88
+   emission at 100 µm is stronger than what found in the liter-                      Gondhalekar, P. M. 1990, in The Galactic and Extragalactic Background Radia-
+                                                                                        tion, ed. S. Bowyer & C. Leinert, Vol. 139, 49
+   ature mostly at high Galactic latitude, by a factor ∼3 in the                     Gondhalekar, P. M., Phillips, A. P., & Wilson, R. 1980, A&A, 85, 272
+   optical/NIR.                                                                      Gordon, K. 2023, karllark/dust_extinction: OneRelationForAllWaves
+                                                                                     Gordon, K. D., Witt, A. N., & Friedmann, B. C. 1998, ApJ, 498, 522
+    For the next generation of dust grain models, I recommend                        Górski, K. M., Hivon, E., Banday, A. J., et al. 2005, ApJ, 622, 759
+the usage of the new LISRF presented in this work (and its com-                      Habing, H. J. 1968, Bull. Astron. Inst. Netherlands, 19, 421
+parison with MMP and the lesser used formulation by Draine                           Hanner, M. S., Sparrow, J. G., Weinberg, J. L., & Beeson, D. E. 1976, in Inter-
+                                                                                        planetary Dust and Zodiacal Light, ed. H. Elsaesser & H. Fechtig, Vol. 48
+2011).                                                                                  (Springer), 29
+    Upon publication of the paper I provide online at the CDS:                       Harris, C. R., Millman, K. J., van der Walt, S. J., et al. 2020, Nature, 585, 357
+the Jλ spectrum (total and separate direct and diffuse compo-                        Hauser, M. G., Arendt, R. G., Kelsall, T., et al. 1998, ApJ, 508, 25
+nents); the Iλ spectral cubes; the Pioneer Iλ maps including the                     Hayakawa, S., Ito, K., Matsumoto, T., Murakami, H., & Uyama, K. 1978, PASJ,
+                                                                                        30, 369
+contribution of bright stars.                                                        Henry, R. C., Anderson, R. C., & Fastie, W. G. 1980, ApJ, 239, 859
+Acknowledgements. I am greatly indebted to Elena Pancino for her exquisite           Henry, R. C., Swandic, J. R., Shulman, S. D., & Fritz, G. 1977, ApJ, 212, 707
+guidance through the details of Gaia and its data products. I also thank L. Ma-      Henry, R. C., Weinstein, A., Feldman, P. D., Fastie, W. G., & Moos, H. W. 1975,
+grini and S. Zibetti for many helpful suggestions on the modelling of stellar           ApJ, 201, 613
+spectra, Y. Matsuoka for details on the correlations between scattered starlight     Hensley, B. S. & Draine, B. T. 2021, ApJ, 906, 73
+and infrared radiation, and B. Draine for helpful discussions.                       Hensley, B. S. & Draine, B. T. 2023, ApJ, 948, 55
+This work has made use of data from the European Space Agency (ESA) mission          Hobbs, D., Brown, A., Høg, E., et al. 2021, Experimental Astronomy, 51, 783
+Gaia (https://www.cosmos.esa.int/gaia), processed by the Gaia Data                   Hoffleit, D. & Jaschek, C. 1991, The Bright star catalogue (New Haven)
+Processing and Analysis Consortium (DPAC, https://www.cosmos.esa.                    Høg, E., Fabricius, C., Makarov, V. V., et al. 2000, A&A, 355, L27
+int/web/gaia/dpac/consortium). Funding for the DPAC has been provided                Hohle, M. M., Neuhäuser, R., & Tetzlaff, N. 2008, New A Rev., 52, 405
+by national institutions, in particular the institutions participating in the Gaia   Hunter, J. D. 2007, Computing in Science & Engineering, 9, 90
+Multilateral Agreement. Part of this work is based on archival data, software        Ienaka, N., Kawara, K., Matsuoka, Y., et al. 2013, ApJ, 767, 80
+or online services provided by the Space Science Data Center, a facility main-       Jones, A. P. 2009, A&A, 500, 277
+                                                                                     Jones, A. P., Fanciullo, L., Köhler, M., et al. 2013, A&A, 558, A62
+tained by the Italian Space Agency. This research has made use of the SIMBAD
+                                                                                     Jones, A. P., Köhler, M., Ysard, N., Bocchio, M., & Verstraete, L. 2017, A&A,
+database and of the SIMBAD catalogue access tool, operated at CDS, Strasbourg,
+                                                                                        602, A46
+France. I acknowledge the use of data provided by the Centre d’Analyse de Don-
+                                                                                     Kawara, K., Matsuoka, Y., Sano, K., et al. 2017, PASJ, 69, 31
+nées Etendues (CADE), a service of IRAP-UPS/CNRS (http://cade.irap.omp.eu,
+                                                                                     Leinert, C., Bowyer, S., Haikala, L. K., et al. 1998, A&AS, 127, 1
+Paradis et al. 2012). I acknowledge the use of the Legacy Archive for Microwave
+                                                                                     Li, A. & Draine, B. T. 2001, ApJ, 554, 778
+Background Data Analysis (LAMBDA), part of the High Energy Astrophysics
+                                                                                     Lillie, C. F. 1968, PhD thesis, University of Wisconsin System
+Science Archive Center (HEASARC). HEASARC/LAMBDA is a service of the
+                                                                                     Marrese, P. M., Marinoni, S., Fabrizio, M., & Altavilla, G. 2019, A&A, 621,
+Astrophysics Science Division at the NASA Goddard Space Flight Center.
+                                                                                        A144
+For the analysys and visualization of the results, I used Python (Van Rossum         Masana, E., Carrasco, J. M., Bará, S., & Ribas, S. J. 2021, MNRAS, 501, 5443
+& Drake 2009) and its packages astropy (Astropy Collaboration et al. 2018);          Mathis, J. S., Mezger, P. G., & Panagia, N. 1983, A&A, 128, 212
+dust_extinction (Gordon 2023); healpy (Zonca et al. 2019); matplotlib (Hunter        Matsuoka, Y., Ienaka, N., Kawara, K., & Oyabu, S. 2011, ApJ, 736, 119
+2007); numpy (Harris et al. 2020); pandas (Wes McKinney 2010); pysynphot             Mermilliod, J. C. 1987, A&AS, 71, 413
+(STScI Development Team 2013).                                                       Mezger, P. G., Mathis, J. S., & Panagia, N. 1982, A&A, 105, 372
+                                                                                     Miville-Deschênes, M. & Lagache, G. 2005, ApJS, 157, 302
+                                                                                     Murthy, J. 2014, ApJS, 213, 32
+                                                                                     Murthy, J., Henry, R. C., & Overduin, J. 2023, Journal of Astrophysics and As-
+References                                                                              tronomy, 44, 82
+                                                                                     Murthy, J., Henry, R. C., & Sujatha, N. V. 2010, ApJ, 724, 1389
+Allen, C. W. 1973, Astrophysical quantities, 3rd edn. (The Athlon Press, Univer-     Nersesian, A., Xilouris, E. M., Bianchi, S., et al. 2019, A&A, 624, A80
+   sity of London)                                                                   Neugebauer, G., Habing, H. J., van Duinen, R., et al. 1984, ApJ, 278, L1
+Andrae, R., Fouesneau, M., Sordo, R., et al. 2023, A&A, 674, A27                     Pancino, E., Marrese, P. M., Marinoni, S., et al. 2022, A&A, 664, A109
+Arai, T., Matsuura, S., Bock, J., et al. 2015, ApJ, 806, 69                          Paradis, D., Dobashi, K., Shimoikura, T., et al. 2012, A&A, 543, A103
+Arendt, R. G., Odegard, N., Weiland, J. L., et al. 1998, ApJ, 508, 74                Perryman, M. A. C., Lindegren, L., Kovalevsky, J., et al. 1997, A&A, 323, L49
+Astropy Collaboration, Price-Whelan, A. M., Sipőcz, B. M., et al. 2018, AJ, 156,    Pilbratt, G. L., Riedinger, J. R., Passvogel, T., et al. 2010, A&A, 518, L1
+   123                                                                               Planck Collaboration I. 2011, A&A, 536, A1
+Boggess, N. W., Mather, J. C., Weiss, R., et al. 1992, ApJ, 397, 420                 Riello, M., De Angeli, F., Evans, D. W., et al. 2021, A&A, 649, A3
+Brandt, T. D. & Draine, B. T. 2012, ApJ, 744, 129                                    Sano, K., Kawara, K., Matsuura, S., et al. 2016, ApJ, 818, 72
+Castelli, F. & Kurucz, R. L. 2003, in Modelling of Stellar Atmospheres, ed.          Sano, K. & Matsuura, S. 2017, ApJ, 849, 31
+   N. Piskunov, W. W. Weiss, & D. F. Gray, Vol. 210, A20                             Schlegel, D. J., Finkbeiner, D. P., & Davis, M. 1998, ApJ, 500, 525
+Chellew, B., Brandt, T. D., Hensley, B. S., Draine, B. T., & Matthaey, E. 2022,      Seon, K.-I., Edelstein, J., Korpela, E., et al. 2011, ApJS, 196, 15
+   ApJ, 932, 112                                                                     Siebenmorgen, R. 2023, A&A, 670, A115
+Compiègne, M., Verstraete, L., Jones, A., et al. 2011, A&A, 525, A103                Siebenmorgen, R., Voshchinnikov, N. V., & Bagnulo, S. 2014, A&A, 561, A82
+Creevey, O. L., Sordo, R., Pailler, F., et al. 2023, A&A, 674, A26                   Skrutskie, M. F., Cutri, R. M., Stiening, R., et al. 2006, AJ, 131, 1163
+de Zeeuw, P. T., Hoogerwerf, R., de Bruijne, J. H. J., Brown, A. G. A., & Blaauw,    Straizys, V. & Kuriliene, G. 1981, Ap&SS, 80, 353
+   A. 1999, AJ, 117, 354                                                             STScI Development Team. 2013, pysynphot: Synthetic photometry software
+Désert, F. X., Boulanger, F., & Puget, J. L. 1990, A&A, 237, 215                        package, Astrophysics Source Code Library, record ascl:1303.023
+Draine, B. T. 2011, Physics of the Interstellar and Intergalactic Medium (Prince-    Thompson, G. I., Nandy, K., Jamar, C., et al. 1978, Catalogue of stellar ultravio-
+   ton University Press)                                                                let fluxes : a compilation of absolute stellar fluxes measured by the Sky Sur-
+Draine, B. T., Dale, D. A., Bendo, G., et al. 2007, ApJ, 663, 866                       vey Telescope (S2/68) aboard the ESRO satellite TD-1 / (Science Research
+Driver, S. P., Andrews, S. K., Davies, L. J., et al. 2016, ApJ, 827, 108                Council)
+Dwek, E., Arendt, R. G., Fixsen, D. J., et al. 1997, ApJ, 475, 565                   Tielens, A. G. G. M. & Hollenbach, D. 1985, ApJ, 291, 722
+
+                                                                                                                                    Article number, page 17 of 23
+                                                              A&A proofs: manuscript no. LISRF
+
+Toller, G., Tanabe, H., & Weinberg, J. L. 1987, A&A, 188, 24
+Toller, G. N. 1990, in The Galactic and Extragalactic Background Radiation, ed.
+   S. Bowyer & C. Leinert, Vol. 139, 21
+van Leeuwen, F., de Bruijne, J., Babusiaux, C., et al. 2022, Gaia DR3 docu-
+   mentation, Gaia DR3 documentation, European Space Agency; Gaia Data
+   Processing and Analysis Consortium.
+Van Rossum, G. & Drake, F. L. 2009, Python 3 Reference Manual (Scotts Valley,
+   CA: CreateSpace)
+Weinberg, J. L., Hanner, M. S., Beeson, D. E., DeShields, L. M., I. I., & Green,
+   B. A. 1974, J. Geophys. Res., 79, 3665
+Weinberg, J. L., Hanner, M. S., Mann, H. M., Hutchison, P. B., & Fimmel, R.
+   1973, in Space Research Conference, Vol. 2, 1187–1192
+Wes McKinney. 2010, in Proceedings of the 9th Python in Science Conference,
+   ed. Stéfan van der Walt & Jarrod Millman, 56 – 61
+Witt, A. N. & Johnson, M. W. 1973, ApJ, 181, 363
+Ysard, N., Jones, A. P., Guillet, V., et al. 2024, A&A, 684, A34
+Zonca, A., Singer, L., Lenz, D., et al. 2019, Journal of Open Source Software, 4,
+   1298
+Zubko, V., Dwek, E., & Arendt, R. G. 2004, ApJS, 152, 211
+
+
+
+
+Article number, page 18 of 23
+                                    S. Bianchi: Revisiting the Local Interstellar Radiation Field using Gaia DR3
+
+Appendix A: New LISRF determinations                                       Table A.1. New LISRF determinations.
+
+I describe here new estimates of Jλ in the NIR (obtained from                                                  Jλ [W m−3 sr−1 ]
+COBE-DIRBE data) and in the optical (from Pioneer-IPPs data).
+                                                                                                  1.25 µm           2.2 µm          3.5 µm
+Appendix A.1: COBE-DIRBE                                                        DIRBE            0.96±0.03         0.32±0.01    0.080±0.0025
+The DIRBE instrument aboard the COBE satellite observed the
+whole sky in 10 bands between the NIR (from 1.25 µm) and the                                         BIPP             RIPP
+FIR (to 240 µm; Hauser et al. 1998). In this work, I use the Zodi-                                0.437 µm         0.644 µm
+Subtracted Mission Average (ZSMA) maps at 1.25, 2.2, 3.5 µm
+(Arendt et al. 1998), available in HEALPix format at the “Cen-                  V ≤ 6.5 stars    0.34±0.04         0.25±0.03
+tre d’Analyse de Données Etendues” (CADE)8 . The maps were                      Pioneer 10/11    1.17±0.20         1.41±0.15
+color corrected from the original calibration convention, assum-                Total            1.51±0.21         1.66±0.15
+ing a blackbody spectrum with T = 3000K (i.e. the NIR dilute
+blackbody in MMP; see Sect. 3) and the DIRBE color-correction
+                                                                           had ∼12500 entries (Leinert et al. 1998). For these stars, I con-
+software available at the Legacy Archive for Microwave Back-
+                                                                           verted the Hipparcos/Tycho BT and VT magnitudes from the cat-
+ground Data Analysis (LAMBDA)9 .
+                                                                           alog to those in the IPP system (with the transformations of Mat-
+    The DIRBE Iλ map at 2.2 µm is shown in Fig. A.1. Jλ for                suoka et al. 2011). Finally, fluxes in physical units were obtained
+the three DIRBE bands considered here is listed in Table A.1.              using the zero points from Gordon et al. (1998) and summed
+The errors are dominated by the calibration uncertainty (3.1%;             over a HEALPix grid. The reconstructed map of Iλ for the bright
+Hauser et al. 1998).                                                       stars is shown in Fig. A.2 for the BIPP band; Jλ values are listed
+                                                                           in Table A.1. For an additional check, I downloaded more recent
+Appendix A.2: Pioneer-IPPs                                                 versions of the Yale Bright Stars and Photometric catalogs (Hof-
+                                                                           fleit & Jaschek 1991 and Mermilliod 1987, respectively) from
+The Pioneer 10 and 11 probes were equipped with two iden-                  SIMBAD10 . After applying the V < 8 cut, the merged catalog
+tical instruments, the Imaging Photopolarimeters (IPPs; Wein-              contains ∼ 17000 stars. I converted the tabulated Johnson B and
+berg et al. 1973), observing in a blue band (BIPP , λ = 0.437 µm)          V magnitudes to those in the Hipparcos/Tycho system (using the
+and a red band (RIPP , λ = 0.644 µm). On a few occasions, the              transformations in Pancino et al. 2022); and then proceeded as
+IPPs mapped a considerable part of the whole sky, while the                above for the Hipparcos catalog. The difference with the previ-
+probes were spinning around their cruise directions: this resulted         ous estimate is < ∼ 15%; I adopt it as the uncertainty in the es-
+in complex observation patterns, with the field of view of the             timate of Jλ , accounting for the magnitude transformations and
+various pointings (FOVs) ranging from 7.5 to 18 degree2 . Fur-             the differences between the stellar catalogs I used and the origi-
+thermore, the patterns do not overlap, since the probes gradually          nal catalog used for star removal.
+changed cruise directions (Toller et al. 1987; Gordon et al. 1998;              Gordon et al. (1998) produced maps from eleven IPP obser-
+Leinert et al. 1998).                                                      vations taken in 1973-74, when the Pioneer’s were sufficiently
+    The data was distributed after removing the contribution of            distant from the Sun and the contamination from interplanetary
+the brighter stars, estimated using the entries in the Yale Bright         dust negligible. Because of the subtraction of bright stars, the
+Stars Catalog and in the USNO Photoelectric Catalog (for addi-             IPP maps should include the total radiation from all stars with
+tional stars with V < 8): the choice is equivalent to select all stars     V > 6.5, plus the diffuse radiation scattered by dust (or any
+with V < 6.5 (Toller et al. 1987). In order to recover this contri-        other source of radiation beyond stars, such as the dust-related
+bution, I used the Hipparcos catalog to select V < 6.5 stars; they         extended red emission investigated by Gordon et al. 1998). I con-
+are ∼8800, while the original list subtracted from the IPP maps            verted the Gordon et al. (1998) maps11 to the current format to
+                                                                           derive Iλ (shown in Fig. A.2 for BIPP ); and Jλ , after filling the
+8
+    http://cade.irap.omp.eu                                                regions unobserved by the IPPs with the average Iλ trend with
+9
+    https://lambda.gsfc.nasa.gov/                                          latitude (Table A.1). Before producing the maps, Gordon et al.
+                                                                           (1998) filtered the original FOV data to remove observations
+                                                                           close to the Sun and fluxes corrupted during data transmission;
+                                                                           but also data with "incorrect subtraction of bright stars". In order
+                                                                           to check the importance of the incorrect star subtraction in the
+                                                                           original dataset, I produced new maps directly from the FOV list
+                                                                           provided by the authors, without applying filtering. Curiously, in
+                                                                           the unfiltered maps many bright stars are visible, even as bright
+                                                                           as V ≤ 2. Some of them can still be seen, as residuals, in the
+                                                                           maps of Gordon et al. (1998): for example, when comparing the
+                                                                           two maps in Fig. A.2, one can identify easily α Boo (Arcturus,
+                                                                           near the central meridian towards the Galactic North Pole) and
+                                                                           α Car (Canopus, below the Galactic plane on the top-right of the
+                                                                           Large Magellanic Cloud). From the unfiltered maps, I can de-
+                                                                           10
+                                                                             https://SIMBAD.cds.unistra.fr/
+                                                                           11
+                                                                             I used the 1st iteration maps and the pre-processed information
+                                                                           on the photometry and position of each FOV, available at https:
+Fig. A.1. Iλ at 2.2 µm from DIRBE.                                         //karllark.github.io/data_pioneer10_11_ipp.html .
+
+                                                                                                                      Article number, page 19 of 23
+                                                    A&A proofs: manuscript no. LISRF
+
+
+
+
+Fig. A.2. Left: Pioneer BIPP map from Gordon et al. (1998). Right: reconstructed contribution from V ≤ 6.5 stars using the Hipparcos catalog,
+smoothed with a FWHM=4◦ Gaussian (to match approximately the resolution of IPP maps).
+
+
+rive Jλ values higher than those from the maps of Gordon et al.         (also shown in the Figure); in the NIR, it is 40% of the full Gaia
+(1998), by 15% and 7% in the BIPP and RIPP bands, respectively.         (AP + non-AP extrapolation) spectrum.
+The difference between the unfiltered Pioneer maps, which still
+apparently includes bright stars, and the maps of Gordon et al.
+(1998), where most (thought not all) the flux from bright stars         Appendix B.2: Hipparcos
+is removed, are used as a conservative estimates of the uncer-          According to SIMBAD, there are ∼23500 TD-1 stars with an
+tainties on IPP estimates of Jλ , to which I added a further 8%         Hipparcos identifier. From the difference between synthetic and
+calibration uncertainty (Hanner et al. 1976). The adopted error         observed datapoints in Fig. B.2, I adopt for the spectrum a rela-
+on the IPP-based Jλ is given in Table A.1.                              tive error of 17% in this range. In this case, the spectrum for the
+    Finally, I sum the contribution of the bright stars and of the      selection is 2.5× higher than the one I derive in Sect. 4.2 for the
+IPP maps to derive the total estimates of Jλ (Table A.1).               Hipparcos stars not included in the Gaia catalog, which are only
+                                                                        ∼1500.
+                                                                            Using SIMBAD, I found a complete set of BV JHK photom-
+Appendix B: Validation of synthetic spectra                             etry for ∼94% of the Hipparcos stars. Most of the recovered
+                                                                        photometry comes from the Tycho-2 catalog (Høg et al. 2000,
+The reliability of the synthetic spectra obtained in Sect. 4 is         for B and V) and the 2MASS PointSource Catalog (Skrutskie
+controlled by deriving Jλ for the cross-matches between the             et al. 2006, for J, H and K). The comparison between synthetic
+Gaia/Hipparcos catalogs and other independent photometric cat-          and observed datapoints (see Fig. B.2) suggests an overall un-
+alogs: the value obtained by the summation of the stellar fluxes        certainty of the spectrum of 10% over the optical/NIR range. In
+in each photometric band of the independent catalog is com-             this case, the spectrum is ∼ 6× higher than for the selection used
+pared with the synthetic photometry derived over the same band          in Sect. 4.2
+from the Jλ spectrum. I use the TD-1 catalog (Thompson et al.
+1978) in the UV, the 2MASS PointSource Catalog (Skrutskie
+et al. 2006) in the NIR, for Gaia and Hipparcos-derived spectra,        Appendix B.3: Gaia vs Hipparcos
+and BV JHK photometry from SIMBAD, for Hipparcos only.                  I also checked the accuracy in the derivation of Gaia-band pho-
+                                                                        tometry from the original Hipparcos photometry (Sect. 2.2). In
+Appendix B.1: Gaia                                                      Fig. B.2 I show the comparison between Jλ in the Gaia bands,
+                                                                        obtained from Hipparcos fluxes and directly from Gaia fluxes,
+Using SIMBAD, I searched the Gaia DR3 identifier for each star          for the official best-neighbour crossmatch between the two cat-
+in the TD-1 catalog: out of the ∼31000 stars in TD-1, I found a         alogs (∼100000 stars). The relative difference is within 2% (See
+counterpart in Gaia for ∼29500; the selection further restricts to      also Sect. 2.2 and Table 1).
+∼19000 stars if only Gaia AP objects are considered for which                In analogy, I checked the total spectra derived independently
+the spectrum can be estimated directly (see Sect. 4.1). The Jλ          from the two ways described in Sect. 4, for a subsample re-
+spectrum for this selection, together with synthetic and observed       stricted to the stars with Gaia APs (∼65000 stars). The cross-
+datapoints, is shown in Fig. B.1. Judging on the difference, I          match gives the opportunity of comparing the values of A0 from
+adopt for the spectrum a relative error of 16% in this range. Even      Gaia, derived self-consistently with the other APs, and those
+though the spectrum for this selection is on overage only 40% of        computed from the optical-NIR photometry available for Hip-
+the full Gaia (AP + non-AP extrapolation) spectrum, I assume            parcos stars, after assuming the parameters for stellar atmo-
+that the same relative error can be applied in this range for the       spheres derived from SIMBAD and the Hipparcos catalog (see
+latter.                                                                 Sect. 4.2). The comparison is shown in Fig. B.3: there is a gen-
+     The DR3 cross-match between 2MASS and Gaia contains                eral agreement between the two estimates, but with a large scat-
+∼330 million best-neighbour counterparts to Gaia AP stars.              ter, even for the best case in which all stellar parameters of Hip-
+Again the total spectrum, the synthetic estimate and the result         parcos stars are retrieved from the independent dataset, and A0
+from flux summation are shown in Fig. B.1. In this range, the           is derived from the average of six colors. The scatter is prob-
+difference reduces to 7%. The total spectrum for this selection is      ably due to the extinction-temperature degeneracy: if the pre-
+very close to the full Gaia AP spectrum across all wavelengths          dicted intrinsic stellar spectrum is, e.g., too blue, the correspond-
+Article number, page 20 of 23
+                                 S. Bianchi: Revisiting the Local Interstellar Radiation Field using Gaia DR3
+
+
+
+
+Fig. B.1. Jλ for the cross-matches between Gaia AP stars and the TD-1 and 2MASS catalogs. I show the spectrum, synthetic photometry and
+observation for each crossmatch. I also show for comparison the Gaia AP spectrum. The relative difference between observations and synthetic
+photometry is shown in the bottom panel. The shaded area highlights the uncertainty I adopt for the estimate.
+
+
+ing A0 is biased towards higher values in order to compensate
+and match the observed photometry. While this issue affects also
+AP estimates (Andrae et al. 2023), it is likely more important
+in the independent, non self-consistent, estimates based on SIM-
+BAD and the Hipparcos catalog. Nevertheless, the sum over the
+whole cross-match catalog results in total spectra (also shown
+in Fig. B.2) which are still within the uncertainties already as-
+sumed in this section. Averaging over a large number of objects
+(most of which have small A0 values because of their closeness)
+reduces the effects of the scatter in A0 (and of the differences be-
+tween Gaia APs and the independent stellar parameters). Only
+for λ ≤ 0.11µm the uncertainties are larger, probably because
+of the issues discussed so-far, but also because of the different
+gridding in the table of model spectra used for the Hipparcos
+estimate. Attaching more confidence to the Gaia-derived spec-
+tra, I raise the uncertainty for Hipparcos spectrum in this range
+accordingly.
+
+
+
+                                                                                                                Article number, page 21 of 23
+                                                     A&A proofs: manuscript no. LISRF
+
+
+
+
+Fig. B.2. Same as Fig. B.1, but for the cross-matches between Hipparcos and the TD1 catalog and a SIMBAD photometry search. I also show Jλ in
+the Gaia bands derived independently from Hipparcos and Gaia, for the official crossmatch between the two catalogs; and the independent spectra
+estimated from matched Hipparcos and Gaia AP stars. For the Hipparcos/Gaia comparison in the lower panel, the reference values (i.e. Synth.)
+are the Gaia photometry and spectrum.
+
+
+
+
+Article number, page 22 of 23
+                                   S. Bianchi: Revisiting the Local Interstellar Radiation Field using Gaia DR3
+
+
+
+
+Fig. B.3. Comparison between A0 values from the Gaia AP dataset
+and those derived from independent stellar parameters from the SIM-
+BAD database and the Hipparcos catalog. Red datapoints show all stars
+in the Gaia-Hipparcos crossmatch, blue ones those with the best inde-
+pendent dataset (all stellar parameters recovered and extinction derived
+from six colors; see Sect. 4.2 for details). The dashed line shows the 1-1
+correspondence.
+
+
+
+
+                                                                                                                  Article number, page 23 of 23
+

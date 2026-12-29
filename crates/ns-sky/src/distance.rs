@@ -38,26 +38,55 @@ pub fn posterior(plx: f64, sig: f64, l: f64) -> Posterior {
     }
     let ln_r0 = lo.ln();
     let h = (hi.ln() - ln_r0) / (NODES - 1) as f64;
-    let mut lp = [0.0; NODES];
-    let mut best = f64::NEG_INFINITY;
+    // r^3 exp(-r/L) * likelihood is the density in ln r. The nodes are a
+    // geometric sequence, built in 4 interleaved strands so that it vectorises.
+    let q = h.exp();
+    let q4 = (q * q) * (q * q);
     let mut r = [0.0; NODES];
+    r[0] = lo;
+    for i in 1..4 {
+        r[i] = r[i - 1] * q;
+    }
+    for i in 4..NODES {
+        r[i] = r[i - 4] * q4;
+    }
+    let (w, k0) = (1.0 / sig, 3.0 * (ln_r0 - l.ln()));
+    let mut lp = [0.0; NODES];
     for i in 0..NODES {
-        r[i] = (ln_r0 + h * i as f64).exp();
-        let z = (plx - 1.0 / r[i]) / sig;
-        // density in ln r: r^3 exp(-r/L) * likelihood
-        lp[i] = 3.0 * (r[i] / l).ln() - r[i] / l - 0.5 * z * z;
-        best = best.max(lp[i]);
+        let z = (plx - 1.0 / r[i]) * w;
+        lp[i] = k0 + 3.0 * h * i as f64 - r[i] / l - 0.5 * z * z;
+    }
+    let best = lp.iter().fold(f64::NEG_INFINITY, |a, b| if *b > a { *b } else { a });
+    let mut p = [0.0; NODES];
+    for i in 0..NODES {
+        p[i] = exp_neg(lp[i] - best);
     }
     let (mut tot, mut m) = (0.0, 0.0);
     let mut cdf = [0.0; NODES];
     for i in 0..NODES {
-        let p = (lp[i] - best).exp();
-        tot += p;
-        m += p * r[i];
+        tot += p[i];
+        m += p[i] * r[i];
         cdf[i] = tot;
     }
-    cdf.iter_mut().for_each(|c| *c /= tot);
-    Posterior { ln_r0, h, cdf, mean: m / tot, ln_evidence: best + (tot * h).ln() }
+    let inv = 1.0 / tot;
+    cdf.iter_mut().for_each(|c| *c *= inv);
+    Posterior { ln_r0, h, cdf, mean: m * inv, ln_evidence: best + (tot * h).ln() }
+}
+
+/// exp(x) for x <= 0, relative error below 1e-11, zero below -700. Branch-free
+/// so that the node loop vectorises: x = (k + f) ln 2 with |f| <= 1/2, Taylor
+/// series of exp(f ln 2), exponent assembled in the bits.
+#[inline(always)]
+pub fn exp_neg(x: f64) -> f64 {
+    const MAGIC: f64 = 6_755_399_441_055_744.0; // 1.5 * 2^52
+    let x = if x < -700.0 { -700.0 } else { x };
+    let t = x * std::f64::consts::LOG2_E + MAGIC;
+    let k = t - MAGIC;
+    let f = (x - k * std::f64::consts::LN_2) * 0.5; // |f| <= 0.174
+    let e = 1.0 + f * (1.0 + f * (0.5 + f * (1.0 / 6.0 + f * (1.0 / 24.0 + f * (1.0 / 120.0 + f * (1.0 / 720.0 + f * (1.0 / 5040.0 + f / 40320.0)))))));
+    let bits = (t.to_bits().wrapping_add(1023)) << 52;
+    let v = e * e * f64::from_bits(bits);
+    if x <= -700.0 { 0.0 } else { v }
 }
 
 impl Posterior {

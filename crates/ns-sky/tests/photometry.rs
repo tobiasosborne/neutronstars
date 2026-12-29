@@ -54,3 +54,24 @@ fn rebinning_conserves_flux_and_a_flat_f_nu_source_has_flat_ab() {
     // 1e-20 cgs = 1e-23 W m^-2 Hz^-1, so -2.5 log10 = 57.5 and AB = 57.5 - 56.10
     assert!((Passbands::ab_mag(1e-20) - 1.4).abs() < 1e-9);
 }
+
+/// Every HST spectrum we train on must open: CALSPEC `_stis` files carry 2-byte
+/// integer quality columns, NGSL files do not.
+#[test]
+fn every_hst_spectrum_opens() {
+    let calib = calib();
+    let (mut n, mut bad) = (0, vec![]);
+    for d in ["calspec", "ngsl"] {
+        for e in std::fs::read_dir(calib.join(d)).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_none_or(|x| x != "fits") { continue; }
+            n += 1;
+            match read_calspec(&p) {
+                Err(e) => bad.push(format!("{}: {e}", p.display())),
+                Ok((x, y)) => assert!(x.len() == y.len() && x[0] > 80.0 && *x.last().unwrap() < 3.1e5 && x.windows(2).all(|w| w[1] >= w[0]), "{}", p.display()),
+            }
+        }
+    }
+    println!("{n} files opened, {} refused", bad.len());
+    assert!(n > 500 && bad.is_empty(), "{:#?}", &bad[..bad.len().min(5)]);
+}

@@ -78,6 +78,12 @@ pub fn planck_shape(t: f64) -> Vec<f64> {
 /// Resample an F_lambda spectrum (nm, per nm) onto the grid as F_nu, averaging
 /// photons over each node's cell (nodes spaced 1 % apart).
 pub fn from_f_lambda(x: &[f64], y: &[f64]) -> Vec<f64> {
+    assert!(x[0] <= LAMBDA_MIN && x[x.len() - 1] >= LAMBDA_MAX, "spectrum {}..{} nm does not cover the grid", x[0], x[x.len() - 1]);
+    from_f_lambda_partial(x, y)
+}
+
+/// The same; NaN at nodes whose cell is not covered by the spectrum.
+pub fn from_f_lambda_partial(x: &[f64], y: &[f64]) -> Vec<f64> {
     let (_, h) = ln_nu_axis();
     let cum: Vec<f64> = std::iter::once(0.0)
         .chain(x.windows(2).zip(y.windows(2)).scan(0.0, |a, (x, y)| {
@@ -85,17 +91,20 @@ pub fn from_f_lambda(x: &[f64], y: &[f64]) -> Vec<f64> {
             Some(*a)
         }))
         .collect();
+    let (first, last) = (x[0], x[x.len() - 1]);
     let at = |t: f64| {
-        let t = t.clamp(LAMBDA_MIN, LAMBDA_MAX);
-        assert!(t >= x[0] && t <= x[x.len() - 1], "{t} nm outside spectrum {}..{}", x[0], x[x.len() - 1]);
         let i = x.partition_point(|v| *v <= t).clamp(1, x.len() - 1) - 1;
         let d = t - x[i];
-        cum[i] + d * (y[i] + 0.5 * (y[i + 1] - y[i]) / (x[i + 1] - x[i]) * d)
+        let dx = x[i + 1] - x[i];
+        cum[i] + if dx > 0.0 { d * (y[i] + 0.5 * (y[i + 1] - y[i]) / dx * d) } else { 0.0 }
     };
     (0..N_NU)
         .map(|i| {
             let l = lambda_node(i);
             let (lo, hi) = ((l * (-0.5 * h).exp()).max(LAMBDA_MIN), (l * (0.5 * h).exp()).min(LAMBDA_MAX));
+            if lo < first || hi > last {
+                return f64::NAN;
+            }
             // band energy / dnu
             (at(hi) - at(lo)) / (C_NM_S / lo - C_NM_S / hi)
         })
@@ -112,8 +121,10 @@ fn bend(i: usize) -> [f64; 2] {
 
 /// Find F_nu = A base exp(a x + b x^2) with <F>_G = 1, <F>_BP = `bp`, <F>_RP = `rp`.
 /// Newton with step halving. Returns the shape and (a, b), or None if the
-/// colours are unreachable by a gentle bend (|a|,|b| <= 8).
-pub fn solve_shape(w: &BandWeights, base: &[f64], bp: f64, rp: f64) -> Option<(Vec<f64>, [f64; 2])> {
+/// colours are unreachable by a gentle bend: nowhere more than `max_bend` in ln F.
+/// (A blend of two stars in the BP/RP windows asks for more; no single
+/// spectrum has its three fluxes.)
+pub fn solve_shape(w: &BandWeights, base: &[f64], bp: f64, rp: f64, max_bend: f64) -> Option<(Vec<f64>, [f64; 2])> {
     if !(bp > 0.0 && rp > 0.0 && bp.is_finite() && rp.is_finite()) {
         return None;
     }
@@ -136,7 +147,7 @@ pub fn solve_shape(w: &BandWeights, base: &[f64], bp: f64, rp: f64) -> Option<(V
     };
     let mut c = [0.0; 2];
     let (mut r, mut j) = eval(c);
-    for _ in 0..80 {
+    'newton: for _ in 0..80 {
         let e = r[0].hypot(r[1]);
         if e < 1e-13 {
             break;
@@ -154,11 +165,13 @@ pub fn solve_shape(w: &BandWeights, base: &[f64], bp: f64, rp: f64) -> Option<(V
             k *= 0.5;
             if k < 1e-6 {
                 // stalled: accept only if already at rounding level
-                return (e < 1e-10).then(|| (finish(w, base, &basis, c), c));
+                r = if e < 1e-10 { [0.0; 2] } else { r };
+                break 'newton;
             }
         }
     }
-    (r[0].hypot(r[1]) < 1e-10 && c[0].abs() <= 8.0 && c[1].abs() <= 8.0).then(|| (finish(w, base, &basis, c), c))
+    let bent = basis.iter().map(|x| (c[0] * x[0] + c[1] * x[1]).abs()).fold(0.0, f64::max);
+    (r[0].hypot(r[1]) < 1e-10 && bent <= max_bend).then(|| (finish(w, base, &basis, c), c))
 }
 
 fn finish(w: &BandWeights, base: &[f64], basis: &[[f64; 2]], c: [f64; 2]) -> Vec<f64> {

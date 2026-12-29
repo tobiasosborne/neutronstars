@@ -63,3 +63,15 @@ fn prior_quantiles_invert_the_gamma_cdf() {
     // median of Gamma(3): 2.674060313723...
     assert!((prior_quantile(0.5, 1.0) - 2.674_060_313_7).abs() < 1e-9);
 }
+
+#[test]
+fn fast_exponential_is_accurate() {
+    let mut worst: f64 = 0.0;
+    for i in 0..700_000 {
+        let x = -(i as f64) * 0.000_999_7;
+        worst = worst.max((exp_neg(x) / x.exp() - 1.0).abs());
+    }
+    println!("exp_neg: worst relative error {worst:.2e}, tolerance 1e-11");
+    assert!(worst < 1e-11);
+    assert_eq!((exp_neg(0.0), exp_neg(-800.0)), (1.0, 0.0));
+}

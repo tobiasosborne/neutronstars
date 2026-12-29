@@ -1,5 +1,5 @@
-//! Minimal FITS binary-table reader for the CALSPEC spectra (big-endian
-//! `D` and `E` scalar columns only; anything else is an error).
+//! Minimal FITS binary-table reader for HST spectra (big-endian `D`, `E` and
+//! `I` scalar columns only; anything else is an error).
 
 pub struct Table {
     pub names: Vec<String>,
@@ -59,6 +59,7 @@ pub fn read_table(b: &[u8]) -> Result<Table, String> {
         let w = match form.as_str() {
             "D" => 8,
             "E" => 4,
+            "I" => 2,
             f => return Err(format!("TFORM{i} = {f}")),
         };
         names.push(h.get(&format!("TTYPE{i}")).ok_or("no TTYPE")?.clone());
@@ -66,7 +67,8 @@ pub fn read_table(b: &[u8]) -> Result<Table, String> {
             data.chunks_exact(row)
                 .map(|r| match w {
                     8 => f64::from_be_bytes(r[at..at + 8].try_into().unwrap()),
-                    _ => f32::from_be_bytes(r[at..at + 4].try_into().unwrap()) as f64,
+                    4 => f32::from_be_bytes(r[at..at + 4].try_into().unwrap()) as f64,
+                    _ => i16::from_be_bytes(r[at..at + 2].try_into().unwrap()) as f64,
                 })
                 .collect(),
         );
