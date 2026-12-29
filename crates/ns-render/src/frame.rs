@@ -254,6 +254,11 @@ fn run<const NB: usize>(scene: &Scene, cam: &Camera, tau_s: f64, nu_in: &[f64], 
     let view = View::new(cam, &ev);
     let radial = scene.optics.lens(ev.r_cm);
     let lens = LensTable::new(&*radial);
+    assert!(
+        scene.stars.is_none() || lens.phi_min > -std::f64::consts::PI,
+        "the star is so compact that light comes {:.3} rad round it, more than half a turn: stars have a third image, which is not drawn",
+        -lens.phi_min
+    );
     let (disc, cloud) =
         DiscImage::<NB>::new(cam, &view, &ev, scene.optics, &*radial, &lens, scene.surface, &scene.pose, &nu, scene.disc_grid);
     let cloud = cloud.map(|c| {

@@ -10,11 +10,17 @@ use std::f64::consts::PI;
 /// Interior pixels of the resolved disc equal the exact chain at the pixel
 /// centre, in I, Q, U and V, for a moving camera in both pointing modes.
 fn disc_against_the_exact_chain(pointing: PointingSpec, tau: f64) {
+    disc_of(pointing, tau, None);
+}
+fn disc_of(pointing: PointingSpec, tau: f64, star: Option<(f64, f64)>) {
     const M: f64 = 12.0; // pixels
     {
         let mut sh = shot(960, 540);
         sh.camera.pointing = pointing;
         sh.star.inclination_deg = 50.0;
+        if let Some((m, r)) = star {
+            (sh.star.m_star_n, sh.star.radius_km) = (m, r);
+        }
         let mut s = Session::open(sh).unwrap();
         s.surface = Box::new(Patterned);
         let f = s.render(tau);
@@ -54,6 +60,11 @@ fn disc_against_the_exact_chain(pointing: PointingSpec, tau: f64) {
 #[test]
 fn disc_pixels_match_the_exact_chain_at_periastron() {
     disc_against_the_exact_chain(PointingSpec::Track, 0.0);
+}
+/// The most compact member of ns-surf's posterior sample, 1.96 r_g.
+#[test]
+fn disc_pixels_match_the_exact_chain_of_a_compact_star() {
+    disc_of(PointingSpec::Track, 0.0, Some((2.14393, 12.4075)));
 }
 #[test]
 fn disc_pixels_match_the_exact_chain_outbound() {
@@ -165,5 +176,54 @@ fn gyro_triad_is_parallel_transported() {
         for j in 0..3 {
             assert!((dot(ev.gyro[i], ev.gyro[j]) - (i == j) as u8 as f64).abs() < 1e-14);
         }
+    }
+}
+
+/// The critical impact parameter lies close below the limb of a compact star;
+/// ns-gr covers R >= 1.6 r_g.
+#[test]
+fn lens_table_resolves_the_limb_of_compact_stars() {
+    for (m, r_km) in [(1.36, 12.24), (2.14393, 12.4075), (2.0, 10.5), (2.0, 9.6)] {
+        let mut sh = shot(64, 36);
+        (sh.star.m_star_n, sh.star.radius_km) = (m, r_km);
+        let s = Session::open(sh).unwrap();
+        for tau in [0.0, 0.1] {
+            let ev = s.optics.event(tau);
+            let radial = s.optics.lens(ev.r_cm);
+            let t = lens::LensTable::new(&*radial);
+            let (mut worst, mut back) = ((0f64, 0.0), 0f64);
+            // Dense towards the limb.
+            for i in 0..4000 {
+                let th = (t.theta_limb * (1.0 + 1e-7 * (PI / t.theta_limb * 1e7).powf(i as f64 / 3999.0))).min(PI);
+                let phi = radial.sky_angle(th);
+                let e = (t.sky_angle(th) - phi).abs() / th;
+                if e > worst.0 {
+                    worst = (e, th / t.theta_limb - 1.0);
+                }
+                if phi > t.phi_min {
+                    back = back.max((t.image(phi).0 / th - 1.0).abs());
+                }
+            }
+            println!("R = {:.3} r_g, r = {:.0} km, smallest sky angle {:+.4} rad: forward error {:.1e} theta (at theta/theta_limb - 1 = {:.1e}, tol 1e-9), inverse {back:.1e} theta (tol 1e-7)",
+                r_km * 1e5 / s.optics.r_g_cm(), ev.r_cm / 1e5, t.phi_min, worst.0, worst.1);
+            assert!(worst.0 < 1e-9 && back < 1e-7);
+        }
+    }
+}
+
+/// Light that turns by more than a full circle past the limb gives every star a
+/// third image. The renderer has two and must refuse.
+#[test]
+fn a_third_image_is_refused() {
+    let cat = mock::catalogue(1000, 5, [0.0, 0.0, 1.0], mock::star_library((1e14, 3e15)), &[0]);
+    for (r_km, refused) in [(10.8, false), (9.6, true)] {
+        let mut sh = shot(64, 36);
+        (sh.star.m_star_n, sh.star.radius_km) = (2.0, r_km);
+        let s = Session::open(sh).unwrap();
+        let mut sc = s.scene(0.0);
+        sc.stars = Some(&cat);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| render_frame(&sc, &s.camera, 0.0, &s.nu)));
+        println!("R = {:.3} r_g: refused {}, expected {refused}", r_km * 1e5 / s.optics.r_g_cm(), r.is_err());
+        assert_eq!(r.is_err(), refused);
     }
 }

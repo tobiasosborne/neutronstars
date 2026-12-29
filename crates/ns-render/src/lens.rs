@@ -2,9 +2,12 @@
 //!
 //! The deflection delta(theta) = theta - sky_angle(theta) behaves like
 //! (r_g/r) cot(theta/2), so `delta tan(theta/2)` is smooth; it is interpolated
-//! by Chebyshev series on panels in x = ln sin(theta/2). The panel at the limb
-//! is short, because the critical impact parameter lies close below it; the
-//! others resolve the change from grazing to backward rays at any distance.
+//! by Chebyshev series on panels in x = ln sin(theta/2). The critical impact
+//! parameter, where the deflection diverges logarithmically, lies below the
+//! limb, by 0.0057 in ln b for a star of 1.6 r_g: the panels start short there
+//! and double in length, so that each is no longer than about twice its distance
+//! from the singularity. The long ones resolve the change from grazing to
+//! backward rays at any distance.
 //! The inverse map
 //! theta(Phi) is then tabulated as a cubic Hermite spline in
 //! p = asinh(Phi/(2 theta_s)), which follows both branches (primary Phi > 0,
@@ -14,9 +17,9 @@ use crate::optics::RadialLens;
 use rayon::prelude::*;
 use std::f64::consts::PI;
 
-/// Terms per panel, length of the panel at the limb, longest other panel.
+/// Terms per panel, length of the panel at the limb, longest panel.
 const N_CHEB: usize = 20;
-const PANEL_LIMB: f64 = 0.35;
+const PANEL_LIMB: f64 = 0.01;
 const PANEL: f64 = 1.0;
 const N_INV: usize = 3072;
 
@@ -24,10 +27,9 @@ pub struct LensTable {
     pub theta_limb: f64,
     /// Smallest signed sky angle that still reaches the camera.
     pub phi_min: f64,
-    /// x at the limb; panel ends: x0, x0 + first, then steps of `step` to 0.
+    /// x at the limb, and the panel ends from there: 0, ..., -x0.
     x0: f64,
-    first: f64,
-    step: f64,
+    ends: Vec<f64>,
     panels: Vec<[f64; N_CHEB]>,
     theta_s: f64,
     p0: f64,
@@ -43,9 +45,14 @@ impl LensTable {
         let theta_limb = lens.theta_limb();
         assert!(theta_limb > 0.0 && theta_limb < 0.5 * PI, "theta_limb must be in (0, pi/2), got {theta_limb}");
         let x0 = (0.5 * theta_limb).sin().ln();
-        let first = PANEL_LIMB.min(-x0);
-        let n_rest = ((-x0 - first) / PANEL).ceil() as usize;
-        let step = if n_rest > 0 { (-x0 - first) / n_rest as f64 } else { 1.0 };
+        let mut ends = vec![0.0];
+        let mut len = PANEL_LIMB;
+        while *ends.last().unwrap() < -x0 {
+            let (a, rest) = (*ends.last().unwrap(), -x0 - ends.last().unwrap());
+            // No sliver at the end.
+            ends.push(if rest < 1.5 * len { -x0 } else { a + len });
+            len = (2.0 * len).min(PANEL);
+        }
         let g = |x: f64| {
             let th = (2.0 * x.min(0.0).exp().asin()).min(PI);
             let d = th - lens.sky_angle(th);
@@ -54,11 +61,11 @@ impl LensTable {
         };
         // Chebyshev nodes stay strictly inside the panels: at x = 0 tan
         // diverges while delta vanishes.
-        let vals: Vec<f64> = (0..(1 + n_rest) * N_CHEB)
+        let vals: Vec<f64> = (0..(ends.len() - 1) * N_CHEB)
             .into_par_iter()
             .map(|i| {
                 let (p, j) = (i / N_CHEB, i % N_CHEB);
-                let (a, w) = if p == 0 { (x0, first) } else { (x0 + first + (p - 1) as f64 * step, step) };
+                let (a, w) = (x0 + ends[p], ends[p + 1] - ends[p]);
                 g(a + 0.5 * w * (1.0 + (PI * (j as f64 + 0.5) / N_CHEB as f64).cos()))
             })
             .collect();
@@ -71,7 +78,7 @@ impl LensTable {
                 })
             })
             .collect();
-        let mut t = LensTable { theta_limb, phi_min: 0.0, x0, first, step, panels, theta_s: 0.0, p0: 0.0, dp: 0.0, inv: vec![], residual: 0.0 };
+        let mut t = LensTable { theta_limb, phi_min: 0.0, x0, ends, panels, theta_s: 0.0, p0: 0.0, dp: 0.0, inv: vec![], residual: 0.0 };
         let check: Vec<(f64, f64)> = (0..48)
             .into_par_iter()
             .map(|i| {
@@ -123,12 +130,8 @@ impl LensTable {
     pub fn sky_angle_d(&self, th: f64) -> (f64, f64) {
         let (s, c) = (0.5 * th).sin_cos();
         let y = s.ln() - self.x0;
-        let (p, a, w) = if y < self.first || self.panels.len() == 1 {
-            (0, 0.0, self.first)
-        } else {
-            let p = (((y - self.first) / self.step) as usize).min(self.panels.len() - 2);
-            (p + 1, self.first + p as f64 * self.step, self.step)
-        };
+        let p = self.ends[1..self.panels.len()].iter().take_while(|e| y >= **e).count();
+        let (a, w) = (self.ends[p], self.ends[p + 1] - self.ends[p]);
         let cheb = &self.panels[p];
         let x = 2.0 * (y - a) / w - 1.0;
         // Clenshaw for the series and its derivative.
