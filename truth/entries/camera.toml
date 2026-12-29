@@ -20,7 +20,9 @@ reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, ver
 depends_on = ["gr.schwarzschild-radius", "gr.schwarzschild-line-element"]
 notes = "Source macro \\Clt{x} is \\mathbf{e}_{(x)} (refs/muller_grave_2009_spacetimes.tex:108). The latex was checked against the rendered PDF page 22 (pdftoppm -r 150): all four legs, the factor c in e_(t) and the square roots match. The source's r_s = 2GM/c^2 is the project's r_g (gr.schwarzschild-radius). Dependency gr.schwarzschild-line-element (gr_geodesic.toml) is listed in depends_on. The same source prints that line element with g_rr = 1/(1 - r_s/r) (eq. 2.2.1). Checks run by the harvester: (1) sympy gives g_{mu nu} e_(i)^mu e_(j)^nu = diag(-1, 1, 1, 1) exactly with the eq. 2.2.1 metric. (2) The spatial legs equal the James et al. 2015 FIDO basis (refs/james_2015_interstellar.tex eq. A.3, label eq:FIDObasis) at a = 0: sqrt(Delta)/rho - (1 - 2/r)^(1/2) = 0, 1/rho - 1/r = 0, 1/varpi - 1/(r sin theta) = 0 (sympy, M = 1); at a = 0 also alpha = (1 - 2/r)^(1/2) and omega = 0, so the FIDO is the static observer. (3) u = c e_(t) has u^t = (1 - r_s/r)^(-1/2), which is the blessed gr.static-observer-four-velocity in G = c = 1. (4) With p_t = -1 and p_phi = b in the equatorial plane, the static-frame components give sin xi = p^(phi)/p^(t) = (b/r0)(1 - r_g/r0)^(1/2); numerically 0.19493588689617927 for b = 4, r0 = 20 (r_g = 1), identical to gr.observer-sky-angle. The spatial legs are also implied by Wasserman & Shapiro 1983 eqs. 11a-b (see gr.static-tetrad-field-projection)."
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-gr/src/camera.rs"
+verified_by = "crates/ns-gr/oracle/metric_check.py"
 
 [[entry]]
 id = "gr.static-tetrad-field-projection"
@@ -60,7 +62,9 @@ reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, ver
 depends_on = ["gr.static-tetrad", "gr.static-observer-four-velocity"]
 notes = "The second sentence of the statement (application to the camera) is the harvester's, not the source's. Check: beta = 0 gives u = c e_(t) = (1 - r_s/r)^(-1/2) d/dt, the blessed gr.static-observer-four-velocity (G = c = 1). Numerical check (c = 1, beta = 0.6, n = (0.3, -0.5, sqrt(0.66))): u.u = -1.0000000000000002 against expected -1 (tolerance 1e-14). This equation fixes the sign convention of the boost: the camera moves with +beta n relative to e_(0), so its tetrad's time leg must be u/c = gamma(e_(0) + beta n) (see gr.tetrad-lorentz-transformation). Canonical symbols: u = u^\\mu_{cam}, beta = \\beta_{cam}, gamma = \\gamma_{cam}, n = \\hat v_{cam} (truth/harvest/notation_additions_camera.md)."
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-gr/src/camera.rs"
+verified_by = "crates/ns-gr/tests/relativity.rs"
 
 [[entry]]
 id = "gr.tetrad-lorentz-transformation"
@@ -80,7 +84,9 @@ reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, ver
 depends_on = ["gr.camera-four-velocity-static-frame"]
 notes = "Index placement read off the rendered PDF page 8 (pdftoppm -r 150): Lambda^0_0 = gamma, Lambda^0_a = -beta gamma n_a, Lambda^a_0 = -beta gamma n^a, Lambda^a_b = (gamma - 1) n^a n_b + delta^a_b, as in the tex; the text layer (refs/muller_grave_2009_spacetimes.txt:376) loses it. Interpretation (harvester): in e-hat_(i) = A_i^k e_(k) the lower index is the new leg and the upper the old, so the printed Lambda read as A gives e-hat_(0) = gamma e_(0) - beta gamma n^a e_(a). The source does not say whether Lambda is meant as A or as the component (passive) transformation, which is its inverse. Numerical checks (beta = 0.6, n = (0.3, -0.5, sqrt(0.66))): max |Lambda^T eta Lambda - eta| = 2.2e-16 (tolerance 1e-14); the printed Lambda as A gives e-hat_(0) the spatial velocity (-0.18, 0.30, -0.487) = -beta n; Lambda(-beta) equals the matrix inverse of the printed Lambda (numpy allclose). The +beta form is consistent with James et al. 2015 eq. A.9 (gr.camera-aberration), which this boost reproduces to 2.2e-16 for 1000 random directions. MISPRINT in the source: the line before eq. 1.4.7 gives n^a = (sin chi cos xi, sin chi sin xi, cos xi)^T, which is not a unit vector; eq. 1.4.17 has cos chi as the third component, which is the unit vector. Canonical symbols: beta = \\beta_{cam}, gamma = \\gamma_{cam}, Lambda = \\Lambda_{boost}, n = \\hat v_{cam}."
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-gr/src/camera.rs"
+verified_by = "crates/ns-gr/tests/relativity.rs"
 
 [[entry]]
 id = "gr.tetrad-vector-components"
@@ -99,7 +105,9 @@ reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, ver
 depends_on = ["gr.static-tetrad"]
 notes = "Consequence used by gr.frequency-ratio-general (harvester's derivation): with eta^(0)(0) = -1, theta^(0)_mu = -e_(0)mu, so the time component of a photon four-momentum in a tetrad whose time leg is e_(0) = u/c is p^(0) = theta^(0)_mu p^mu = -p_mu u^mu / c = E_obs/c, where E_obs = -p_mu u^mu is the energy measured by the observer u; p^(0) itself is E_obs/c, not the energy, when c is explicit. Consequence used by the camera projection (gr.camera-projection-convention): a photon arriving from camera-sky direction N (unit vector toward its apparent source, James et al. 2015 eq. A.8) propagates along -N, so its camera-tetrad components are p^(i) = p^(0) (1, -N^a) and its coordinate components p^mu = p^(i) e_(i)^mu with the camera tetrad e_(i) = e_(i)^cam. depends_on lists gr.static-tetrad because the pipeline applies these relations to that tetrad and its boost; the relations themselves hold for any orthonormal tetrad."
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-gr/src/camera.rs"
+verified_by = "crates/ns-gr/tests/relativity.rs"
 
 [[entry]]
 id = "gr.camera-aberration"
@@ -119,7 +127,9 @@ reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, ver
 depends_on = ["gr.static-tetrad", "gr.tetrad-lorentz-transformation"]
 notes = "Equations A.8 and A.9 were checked against the rendered PDF page 31 (pdftoppm -r 110); they match the tex. The camera frame {e_x, e_y, e_z} is defined in Sect. 2.1 item 3 (refs/james_2015_interstellar.tex:224-245). Direction convention: N points toward where the ray comes from; the ray's propagation direction in the camera frame is n = -N (App. A.2, 'orthogonal to the ray direction ${\\bf n} = - {\\bf N}$', refs/james_2015_interstellar.tex:1573). n_F is a propagation direction. Numerical check by the harvester (1000 random beta in (-0.99, 0.99) and directions N): boost the camera-frame photon p = E(1, -N) into the FIDO frame, in which the camera moves along +y. The resulting p^a/p^0 agrees with eq. A.9 to max |dn| = 2.2e-16 (tolerance 1e-12). |n_F| = 1 follows algebraically: (beta - N_y)^2 + (1 - beta^2)(1 - N_y^2) = (1 - beta N_y)^2. a = 0 reduction (sympy): alpha = (1 - 2/r)^(1/2), omega = 0, and the FIDO spatial basis (eq. A.3) equals the spatial legs of gr.static-tetrad. Aberration is purely kinematic, so eq. A.9 holds for any pair of orthonormal frames related by a boost along y. Canonical symbols: N = \\hat N_{cam}, theta_cs = \\theta_{cam}, phi_cs = \\phi_{cam}, n_F = \\hat n_{st}, beta = \\beta_{cam}."
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-gr/src/camera.rs"
+verified_by = "crates/ns-gr/tests/relativity.rs"
 
 [[entry]]
 id = "gr.camera-blueshift-celestial"
@@ -139,7 +149,9 @@ reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, ver
 depends_on = ["gr.camera-aberration", "gr.frequency-ratio-general"]
 notes = "a = 0 reduction (harvester): omega = 2ar/Sigma^2 = 0 and alpha = rho sqrt(Delta)/Sigma = (1 - 2M/r_c)^(1/2), checked with sympy; so f_c/f' = [sqrt(1 - beta^2)/(1 - beta N_y)] (1 - 2M/r_c)^(-1/2) = [sqrt(1 - beta^2)/(1 - beta N_y)] (1 - r_g/r_c)^(-1/2). The two factors are: (i) the camera-to-FIDO frequency ratio, the special-relativistic Doppler factor gr.doppler-factor-sr. It equals E_cam/E_F for the boosted null vector to 3.3e-16 relative error over 1000 random cases. (ii) the FIDO-measured energy E_F = 1/(alpha + omega varpi n_F,phi) of eq. A.11 at a = 0, i.e. 1/alpha = -p_mu u^mu_static with p_t = -1. Static camera (beta = 0) at a = 0: f_c/f' = (1 - r_g/r_c)^(-1/2). This is the gravitational blueshift of starlight falling to r_c, the inverse of gr.frequency-redshift with emitter and observer roles exchanged. A Kerr version of the general ratio gr.frequency-ratio-general with u_em the static observer at infinity."
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-gr/src/camera.rs"
+verified_by = "crates/ns-gr/tests/relativity.rs"
 
 [[entry]]
 id = "gr.doppler-factor-sr"
@@ -159,7 +171,9 @@ reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, ver
 depends_on = ["gr.camera-blueshift-celestial", "gr.camera-aberration", "gr.tetrad-lorentz-transformation"]
 notes = "Derivation (harvester): in the camera frame the photon is p = E(1, -N). In the static frame, where the camera moves with +beta along y, p^0_st = gamma E (1 - beta N_y). Hence nu_cam/nu_st = 1/[gamma (1 - beta N_y)] = sqrt(1 - beta^2)/(1 - beta N_y), the first factor of eq. A.16. The same factor rescales bundle angular sizes in James eq. A.26 (refs/james_2015_interstellar.tex:1545-1549). Check over 1000 random beta in (-0.99, 0.99) and directions: relative error 3.3e-16 against the explicit boost (tolerance 1e-12). Limits: N_y = +1 (source dead ahead) gives sqrt((1 + beta)/(1 - beta)), a blueshift for beta > 0; N_y = 0 gives sqrt(1 - beta^2), the transverse Doppler redshift. This is the R2 far-field check target (PRD R2: 'Aberration and Doppler reduce to special relativity far from the star'). Rybicki & Lightman Ch. 4 (GAPS 1.6) is a book and was not fetched. Canonical symbols: \\mathcal{D}_{cam} for the factor, \\nu_{st} for the static-observer frequency."
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-gr/src/camera.rs"
+verified_by = "crates/ns-gr/tests/relativity.rs"
 
 [[entry]]
 id = "gr.frequency-ratio-general"
@@ -179,7 +193,9 @@ reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, ver
 depends_on = ["gr.tetrad-vector-components", "gr.camera-four-velocity-static-frame", "gr.static-tetrad"]
 notes = "Local energy component, quoted verbatim from refs/kohri_yamada_2002_vacuum.txt:90-92: 'ω the photon energy' (k = (ω, k⊥, 0, k∥) is the energy-momentum 4-vector of the photon). E = h nu, quoted verbatim from refs/tiesinga_2021_codata2018.txt:3429: 'The energy of a photon with frequency ν expressed in unit Hz is E ¼ hν in unit J.' (CODATA PDF p. 44 image-verified by the reviewer). Derivation (harvester): Dexter & Agol print g = nu_0/nu. They also print dl = -p_alpha u^alpha dlambda as the proper length element measured along the ray by the emitter u, i.e. -p.u is the proper-length rate dℓ/dλ in Dexter & Agol’s normalization. By gr.tetrad-vector-components, p^(0) = -p_mu u^mu/c is the local energy component (E_obs/c) on a tetrad with time leg e_(0) = u/c, so E_obs = c p^(0) = -p_mu u^mu = h nu. Taking the ratio at the two events gives g = (p.u_cam)/(p.u_em), with the unknown normalisation of p cancelling. The ratio form itself is not printed in any local source. Reduction to gr.frequency-redshift: in Schwarzschild a static observer has u^mu = (1 - r_g/r)^(-1/2) delta^mu_t (gr.static-observer-four-velocity, G = c = 1), and p_t is conserved along the ray. Hence g = p_t u^t_cam/(p_t u^t_em) = (1 - r_g/R)^(1/2)/(1 - r_g/r_c)^(1/2) for a static emitter at R and a static camera at r_c. Numerically, with r_g = 1, R = 3, r_c = 50: g = 0.8247860988423227 against the closed form 0.8247860988423225. For r_c = 1e12 g = 0.8164965809281344 -> (1 - r_g/R)^(1/2) = 0.816496580927726, which is gr.frequency-redshift (nu/nu_0 = (1 - r_g/R)^(1/2)); the difference is 4e-13, of order r_g/(2 r_c). Moving camera, emitter at infinity: g reproduces James eq. A.16 (gr.camera-blueshift-celestial) at a = 0. Canonical symbol: g_{shift} = \\nu_{cam}/\\nu (bare g is surface gravity)."
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-gr/src/pixel.rs"
+verified_by = "crates/ns-gr/tests/relativity.rs"
 
 [[entry]]
 id = "gr.intensity-g-cubed"
@@ -200,7 +216,9 @@ depends_on = ["gr.invariant-inu-over-nu3", "gr.frequency-ratio-general"]
 v1_ref = "archive/v1/src/pipeline/render.jl:136"
 notes = "One-line derivation from the blessed gr.invariant-inu-over-nu3: I_cam/nu_cam^3 = I_em/nu_em^3 gives I_cam = (nu_cam/nu_em)^3 I_em = g^3 I_em. The same result is the tau = 0, j = 0 case of Dexter & Agol's formal solution (eq. 74, refs/dexter_agol_2009_kerr.tex:687-689; equation number from the text layer). James et al. 2015 Fig. 15 caption states it as 'Liouville's theorem, $I_\\nu \\propto \\nu^3$' (refs/james_2015_interstellar.tex:977-978). Static star seen from infinity: g = (1 - r_g/R)^(1/2) = 1/(1 + z_g), which gives the pipeline form I_nu,obs(nu) = (1 + z_g)^(-3) I_nu,em((1 + z_g) nu), as in v1 render.jl:136. Integrating over nu gives the bolometric g^4 law of gr.intensity-transformation: I = (1 - r_g/R)^2 I_0. Canonical spellings: I_\\nu(x_{pix},y_{pix},\\nu_{cam}) for the camera intensity, g_{shift} for g."
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-gr/src/disc.rs"
+verified_by = "crates/ns-gr/tests/relativity.rs"
 
 [[entry]]
 id = "gr.camera-projection-convention"

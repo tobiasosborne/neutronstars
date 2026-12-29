@@ -391,7 +391,7 @@ fn sight_errors(f: &Frame, single: bool) -> (SightErrors, SightErrors) {
             if single {
                 let half = 0.5 * run * invf;
                 // remainder of the series of |n|, DERIVATION.md
-                let lost = 2.0 / 13.0 * (half / l_lo).powi(7) * l_lo * 1.01;
+                let lost = 1.0 / 7.0 * (half / l_lo).powi(7) * l_lo * 1.11;
                 let row = Row32::<Iv<23>>::new(&cd, x, y);
                 let far = SightErrors::of(&row.sight(0, lane(pos.cast()), &cs), l_lo, e_lo, lost, m3);
                 // on a star pixel |q| <= E, so the middle of its run is not far
