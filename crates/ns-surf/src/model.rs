@@ -24,6 +24,18 @@ pub enum MapChoice {
     Caps,
 }
 
+impl MapChoice {
+    pub fn parse(s: &str) -> MapChoice {
+        match s {
+            "uniform" => MapChoice::Uniform,
+            "slab" => MapChoice::Slab,
+            "tube" => MapChoice::Tube,
+            "caps" => MapChoice::Caps,
+            _ => panic!("unknown map {s}"),
+        }
+    }
+}
+
 pub const NP: usize = 12;
 /// Parameters: ln T_pole/K, M/Msun, R/km, d/pc, ln B_pole/1e12 G, log10 chi
 /// (caps: 5 log10 T_cold/T_hot), log10 depth (caps: log10 cap fraction - 1.5),
@@ -51,21 +63,38 @@ pub fn b_grid() -> Vec<f64> {
     (0..19).map(|i| 3e12 * (100.0f64 / 3.0).powf(i as f64 / 18.0) * (1.0 + 1e-9 * (i as f64 / 9.0 - 1.0))).collect()
 }
 
-/// Kernel grid of a named surface, cached in `cache`.
+/// Hydrogen columns of the layer family, g/cm^2 at gravity `layer::G_REF`.
+pub const COLUMNS: [f64; 8] = [1e-3, 1e-2, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0];
+
+fn cache_file(name: &str, cache: &Path) -> std::path::PathBuf {
+    cache.join(format!("{name}_c{NC}_e2.kernel"))
+}
+
+/// Kernel grid of a named surface, cached in `cache`: "blackbody", "free",
+/// "fixed", or "free@k" and "fixed@k" for an isothermal hydrogen layer of
+/// column `COLUMNS[k]` over that base.
 pub fn grid(name: &str, j: &Joint, cache: &Path) -> KernelGrid {
-    let path = cache.join(format!("{name}_c{NC}_16x24_even.kernel"));
-    if let Some(g) = KernelGrid::load(&path) {
+    if let Some(g) = KernelGrid::load(&cache_file(name, cache)) {
         return g;
     }
-    let g = match name {
-        "blackbody" => KernelGrid::new(&opz_grid(), &[1e13], &j.nu, &BlackbodySurface, 12, 16),
-        "free" => KernelGrid::new(&opz_grid(), &b_grid(), &j.nu, &Condensed::iron(Ions::Free, 1.0), 16, 24),
-        "fixed" => KernelGrid::new(&opz_grid(), &b_grid(), &j.nu, &Condensed::iron(Ions::Fixed, 1.0), 16, 24),
-        _ => panic!("unknown surface {name}"),
-    };
     std::fs::create_dir_all(cache).expect("cache directory");
-    g.save(&path);
-    g
+    let ions = |n: &str| match n {
+        "free" => Ions::Free,
+        "fixed" => Ions::Fixed,
+        _ => panic!("unknown surface {n}"),
+    };
+    if let Some((base, _)) = name.split_once('@') {
+        let layer = crate::layer::ThinLayer::new(Condensed::iron(ions(base), 1.0), &COLUMNS);
+        let zs: Vec<f64> = (0..4).map(|i| 1.08 + 0.16 * i as f64).collect();
+        for (i, g) in KernelGrid::family(&zs, &b_grid(), &j.nu, &layer, 12, 16).into_iter().enumerate() {
+            g.save(&cache_file(&format!("{base}@{i}"), cache));
+        }
+    } else if name == "blackbody" {
+        KernelGrid::new(&opz_grid(), &[1e13], &j.nu, &BlackbodySurface, 16, 24).save(&cache_file(name, cache));
+    } else {
+        KernelGrid::new(&opz_grid(), &b_grid(), &j.nu, &Condensed::iron(ions(name), 1.0), 16, 24).save(&cache_file(name, cache));
+    }
+    KernelGrid::load(&cache_file(name, cache)).unwrap_or_else(|| panic!("no surface {name}"))
 }
 
 pub struct Problem<'a> {
@@ -77,6 +106,23 @@ pub struct Problem<'a> {
     pub xray_only: bool,
     /// parameters held fixed: (index, value)
     pub pins: Vec<(usize, f64)>,
+    /// add the spin-down prior on the polar field
+    pub timing: bool,
+}
+
+/// Polar surface field of a dipole that brakes the star, G, and the width of
+/// its logarithm. Derived here: I Omega |dOmega/dt| = k mu^2 Omega^4/c^3 gives
+/// mu^2 = I c^3 P Pdot/(4 pi^2 k); B_pole = 2 mu f(x)/R^3 with the GR dipole
+/// factor f = -3 [ln(1-x) + x + x^2/2]/x^3, x = r_g/R. P and Pdot:
+/// obs.rxj1856-spin-period, obs.rxj1856-period-derivative. Unknowns of order
+/// one: I = 1.6e45 g cm^2 within 40 %, k = 1 within a factor 2 (2/3 for a
+/// vacuum orthogonal dipole). They give 0.35 in ln B.
+pub fn spin_down_field(mass_g: f64, radius_cm: f64) -> (f64, f64) {
+    let (p, pdot, inertia) = (7.055_202_88, 2.97e-14, 1.6e45);
+    let mu = (inertia * C_LIGHT.powi(3) * p * pdot).sqrt() / (2.0 * std::f64::consts::PI);
+    let x = 2.0 * G_NEWTON * mass_g / (radius_cm * C_LIGHT * C_LIGHT);
+    let f = -3.0 * ((-x).ln_1p() + x + 0.5 * x * x) / x.powi(3);
+    (2.0 * mu * f / radius_cm.powi(3), 0.35)
 }
 
 pub struct Out {
@@ -131,7 +177,13 @@ impl Problem<'_> {
         // published 0.05 to 0.12 mag, 0.03 mag wings outside
         let sd = if p[3] > 123.0 { 11.0 } else { 15.0 };
         let av = if p[8] > 0.12 { (p[8] - 0.12) / 0.03 } else if p[8] < 0.05 { (0.05 - p[8]) / 0.03 } else { 0.0 };
-        let prior = ((p[3] - 123.0) / sd).powi(2) + av * av;
+        let braking = if self.timing && self.grid.ln_b.len() > 1 {
+            let (b, width) = spin_down_field(p[1] * GM_SUN / G_NEWTON, p[2] * 1e5);
+            ((p[4] + 1e12f64.ln() - b.ln()) / width).powi(2)
+        } else {
+            0.0
+        };
+        let prior = ((p[3] - 123.0) / sd).powi(2) + av * av + braking;
         let total = chi.letg + chi.pn + chi.pulse + prior + if self.xray_only { 0.0 } else { chi.hst };
         let (mags, rx) = if full {
             let (f0, _) = self.j.view(&w.m, &v);
@@ -143,6 +195,35 @@ impl Problem<'_> {
             (vec![], vec![])
         };
         Some((total, Out { chi, prior, mags, rx }))
+    }
+
+    /// Indices of the parameters this model depends on.
+    pub fn free_parameters(&self) -> Vec<usize> {
+        (0..NP)
+            .filter(|i| !self.pins.iter().any(|p| p.0 == *i))
+            .filter(|i| match i {
+                4 => self.grid.ln_b.len() > 1,
+                5 => self.map != MapChoice::Uniform,
+                6 => matches!(self.map, MapChoice::Tube | MapChoice::Caps),
+                11 => self.optical == Optical::FittedLayer,
+                _ => true,
+            })
+            .collect()
+    }
+    /// Full parameter vector from the free ones.
+    pub fn expand(&self, base: &[f64], free: &[usize], x: &[f64]) -> Vec<f64> {
+        let mut p = base.to_vec();
+        free.iter().zip(x).for_each(|(i, v)| p[*i] = *v);
+        p
+    }
+
+    /// Legendre moments and view of one star, for synthetic data and output.
+    pub fn star(&self, p: &[f64]) -> (Vec<f64>, View) {
+        let mut w = self.work();
+        assert!(self.eval(p, &mut w, false).is_some(), "star: parameters {p:?} outside the domain");
+        let body = Body::new(p[1] * GM_SUN / G_NEWTON, p[2] * 1e5);
+        let v = View { dilution: (body.r_inf() / (p[3] * PARSEC)).powi(2), n_h20: p[7], a_v: p[8], inclination: p[9], obliquity: p[10] };
+        (w.m, v)
     }
 
     /// Best of `starts` restarted simplex searches from random points and of one
@@ -202,6 +283,23 @@ impl Problem<'_> {
             p[0].exp(),
             o.rx.iter().map(|r| format!("{:+.3}", r)).collect::<Vec<_>>().join(" ")
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spin_down_field_in_the_textbook_limit() {
+        // Newtonian star, I = 1e45, k = 2/3, R = 10 km: the equatorial field is
+        // 3.2e19 sqrt(P Pdot) (obs.rxj1856-dipole-field, 1.5e13 G)
+        let (b, _) = spin_down_field(1e27, 1e6);
+        let equatorial = 0.5 * b * (1.0f64 / 1.6 * 1.5).sqrt();
+        let want = 3.2e19 * (7.0552 * 2.97e-14f64).sqrt();
+        println!("equatorial spin-down field: expected {want:.3e} [3.2e19 sqrt(P Pdot)], computed {equatorial:.3e}, tol 1 %");
+        assert!((equatorial / want - 1.0).abs() < 0.01);
+        println!("polar field for 1.4 Msun, 13 km: {:.2e} G", spin_down_field(1.4 * GM_SUN / G_NEWTON, 1.3e6).0);
     }
 }
 

@@ -36,7 +36,7 @@ fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let j = Joint::load(&root.join("data"), &root.join("../../refs"));
     let (grid, optical) = setup("free", &j, &root.join("../../target/surf-cache"));
-    let pr = Problem { j: &j, grid: &grid, map: MapChoice::Tube, optical, xray_only: false, pins: vec![] };
+    let pr = Problem { j: &j, grid: &grid, map: MapChoice::Tube, optical, xray_only: false, pins: vec![], timing: false };
     let p0 = [13.6, 1.4, 12.5, 123.0, 3.0, -2.0, -2.1, 1.5, 0.07, 0.8, 0.06, 1.0];
     let at = |i: usize| { let mut p = p0; p[0] += 1e-4 * (i % 97) as f64; p[1] += 1e-3 * (i % 89) as f64; p[4] += 1e-3 * (i % 83) as f64; p };
     let mut k = grid.scratch();

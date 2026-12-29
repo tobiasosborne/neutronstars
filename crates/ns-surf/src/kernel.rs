@@ -37,6 +37,20 @@ pub trait SpectralModel: Sync {
     /// Temperatures at which J is tabulated; one entry if J does not depend on T.
     fn temperatures(&self) -> Vec<f64>;
     fn label(&self) -> String;
+    /// Members of a family that share most of their work (columns of a layer).
+    fn variants(&self) -> usize {
+        1
+    }
+    fn variant_label(&self, _: usize) -> String {
+        self.label()
+    }
+    /// `out[variant][temperature][frequency]`, flattened.
+    #[allow(clippy::too_many_arguments)]
+    fn ratios(&self, nu: &[f64], temps: &[f64], b: f64, theta_bn: f64, mu: f64, phi_k: f64, out: &mut [f64]) {
+        for (t, row) in temps.iter().zip(out.chunks_exact_mut(nu.len())) {
+            self.ratio(nu, *t, b, theta_bn, mu, phi_k, row);
+        }
+    }
 }
 
 pub struct BlackbodySurface;
@@ -63,6 +77,11 @@ pub struct StarKernel {
 
 impl StarKernel {
     pub fn new(geom: &Geometry, b_pole: f64, nu_obs: &[f64], model: &dyn SpectralModel, n_mu: usize, n_phi: usize) -> StarKernel {
+        assert_eq!(model.variants(), 1, "StarKernel::new: use `family`");
+        StarKernel::family(geom, b_pole, nu_obs, model, n_mu, n_phi).pop().unwrap()
+    }
+    /// One kernel per variant of the model.
+    pub fn family(geom: &Geometry, b_pole: f64, nu_obs: &[f64], model: &dyn SpectralModel, n_mu: usize, n_phi: usize) -> Vec<StarKernel> {
         let opz = geom.body.one_plus_z;
         let ne = nu_obs.len();
         let temps = model.temperatures();
@@ -77,21 +96,24 @@ impl StarKernel {
                 jobs.push((legendre_even(cz), wz, n));
             }
         }
-        let size = L_EVEN * nt * NC * ne;
+        let nv = model.variants();
+        let one = L_EVEN * nt * NC * ne;
+        let size = nv * one;
         let g = jobs
-            .par_chunks(48)
+            .par_chunks(jobs.len().div_ceil(if nv > 1 { 12 } else { 40 }))
             .map(|chunk| {
                 let mut g = vec![0.0f64; size];
-                let mut row = vec![0.0; ne];
+                let mut rows = vec![0.0; nv * nt * ne];
                 for (p, wz, n) in chunk {
                     let (i, w) = lagrange4(&s, n.cos_tb.abs().min(1.0).powf(1.0 / P_C));
-                    for (it, t) in temps.iter().enumerate() {
-                        model.ratio(&nu_loc, *t, b_pole * n.b_rel, n.theta_bn, n.mu, n.phi_k, &mut row);
+                    model.ratios(&nu_loc, &temps, b_pole * n.b_rel, n.theta_bn, n.mu, n.phi_k, &mut rows);
+                    for (r, row) in rows.chunks_exact(ne).enumerate() {
+                        let (iv, it) = (r / nt, r % nt);
                         for l in 0..L_EVEN {
                             let f = wz * (4 * l + 1) as f64 * p[l] * n.w;
                             for q in 0..4 {
-                                let o = &mut g[((l * nt + it) * NC + i + q) * ne..][..ne];
-                                for (o, r) in o.iter_mut().zip(&row) {
+                                let o = &mut g[iv * one + ((l * nt + it) * NC + i + q) * ne..][..ne];
+                                for (o, r) in o.iter_mut().zip(row) {
                                     *o += f * w[q] * r;
                                 }
                             }
@@ -106,12 +128,12 @@ impl StarKernel {
             })
             .unwrap();
         assert!(g.iter().all(|v| v.is_finite()), "StarKernel: non-finite radiance from {}", model.label());
-        StarKernel {
-            x: nu_obs.iter().map(|nu| H_PLANCK * nu * opz / K_B).collect(),
-            pre: nu_obs.iter().map(|nu| 2.0 * H_PLANCK * nu.powi(3) / (C_LIGHT * C_LIGHT)).collect(),
-            ln_t: temps.iter().map(|t| t.ln()).collect(),
-            g: g.into_iter().map(|v| v as f32).collect(),
-        }
+        let x: Vec<f64> = nu_obs.iter().map(|nu| H_PLANCK * nu * opz / K_B).collect();
+        let pre: Vec<f64> = nu_obs.iter().map(|nu| 2.0 * H_PLANCK * nu.powi(3) / (C_LIGHT * C_LIGHT)).collect();
+        let ln_t: Vec<f64> = temps.iter().map(|t| t.ln()).collect();
+        g.chunks_exact(one)
+            .map(|g| StarKernel { x: x.clone(), pre: pre.clone(), ln_t: ln_t.clone(), g: g.iter().map(|v| *v as f32).collect() })
+            .collect()
     }
     pub fn n_nu(&self) -> usize {
         self.x.len()
@@ -196,15 +218,22 @@ pub struct KernelGrid {
 
 impl KernelGrid {
     pub fn new(opz: &[f64], b_pole: &[f64], nu_obs: &[f64], model: &dyn SpectralModel, n_mu: usize, n_phi: usize) -> KernelGrid {
+        assert_eq!(model.variants(), 1, "KernelGrid::new: use `family`");
+        KernelGrid::family(opz, b_pole, nu_obs, model, n_mu, n_phi).pop().unwrap()
+    }
+    pub fn family(opz: &[f64], b_pole: &[f64], nu_obs: &[f64], model: &dyn SpectralModel, n_mu: usize, n_phi: usize) -> Vec<KernelGrid> {
         assert!(opz.len() >= 4 && (b_pole.len() == 1 || b_pole.len() >= 4), "KernelGrid: {} x {}", opz.len(), b_pole.len());
-        let mut k = Vec::new();
+        let ln_b: Vec<f64> = b_pole.iter().map(|b| b.ln()).collect();
+        let mut out: Vec<KernelGrid> = (0..model.variants()).map(|i| KernelGrid { opz: opz.to_vec(), ln_b: ln_b.clone(), k: Vec::new(), label: model.variant_label(i) }).collect();
         for z in opz {
             let geom = Geometry::new(Body::from_apparent(1.5e6, *z));
             for b in b_pole {
-                k.push(StarKernel::new(&geom, *b, nu_obs, model, n_mu, n_phi));
+                for (g, k) in out.iter_mut().zip(StarKernel::family(&geom, *b, nu_obs, model, n_mu, n_phi)) {
+                    g.k.push(k);
+                }
             }
         }
-        KernelGrid { opz: opz.to_vec(), ln_b: b_pole.iter().map(|b| b.ln()).collect(), k, label: model.label() }
+        out
     }
     /// Take the frequency columns `nodes` from another grid: a surface that is
     /// one model in the optical and another in X-rays.
@@ -224,34 +253,38 @@ impl KernelGrid {
     /// be recomputed.
     pub fn save(&self, path: &std::path::Path) {
         let mut b = Vec::new();
-        let mut put = |v: &[f64]| {
-            b.extend_from_slice(&(v.len() as u64).to_le_bytes());
+        let head = |b: &mut Vec<u8>, n: usize| b.extend_from_slice(&(n as u64).to_le_bytes());
+        let put = |b: &mut Vec<u8>, v: &[f64]| {
+            head(b, v.len());
             v.iter().for_each(|x| b.extend_from_slice(&x.to_le_bytes()));
         };
-        put(&self.label.bytes().map(|c| c as f64).collect::<Vec<_>>());
-        put(&self.opz);
-        put(&self.ln_b);
+        put(&mut b, &self.label.bytes().map(|c| c as f64).collect::<Vec<_>>());
+        put(&mut b, &self.opz);
+        put(&mut b, &self.ln_b);
         for k in &self.k {
-            put(&k.x);
-            put(&k.pre);
-            put(&k.ln_t);
-            put(&k.g.iter().map(|v| *v as f64).collect::<Vec<_>>());
+            put(&mut b, &k.x);
+            put(&mut b, &k.pre);
+            put(&mut b, &k.ln_t);
+            head(&mut b, k.g.len());
+            k.g.iter().for_each(|x| b.extend_from_slice(&x.to_le_bytes()));
         }
         let tmp = path.with_extension("tmp");
         std::fs::write(&tmp, &b).and_then(|_| std::fs::rename(&tmp, path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     }
     pub fn load(path: &std::path::Path) -> Option<KernelGrid> {
         let b = std::fs::read(path).ok()?;
-        let mut p = 0;
-        let mut take = || -> Vec<f64> {
-            let n = u64::from_le_bytes(b[p..p + 8].try_into().unwrap()) as usize;
-            let v = b[p + 8..p + 8 + 8 * n].chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect();
-            p += 8 + 8 * n;
-            v
+        let p = std::cell::Cell::new(0usize);
+        let bytes = |n: usize| {
+            let a = p.get();
+            p.set(a + n);
+            &b[a..a + n]
         };
+        let len = || u64::from_le_bytes(bytes(8).try_into().unwrap()) as usize;
+        let take = || -> Vec<f64> { let n = len(); bytes(8 * n).chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect() };
+        let take32 = || -> Vec<f32> { let n = len(); bytes(4 * n).chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect() };
         let label = take().into_iter().map(|c| c as u8 as char).collect();
         let (opz, ln_b) = (take(), take());
-        let k = (0..opz.len() * ln_b.len()).map(|_| StarKernel { x: take(), pre: take(), ln_t: take(), g: take().into_iter().map(|v| v as f32).collect() }).collect();
+        let k = (0..opz.len() * ln_b.len()).map(|_| StarKernel { x: take(), pre: take(), ln_t: take(), g: take32() }).collect();
         Some(KernelGrid { opz, ln_b, k, label })
     }
     pub fn scratch(&self) -> StarKernel {

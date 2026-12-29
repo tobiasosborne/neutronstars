@@ -16,10 +16,14 @@ use crate::consts::*;
 use crate::engine::*;
 use crate::ism::sigma_mm83;
 use crate::xray::*;
+use crate::infer::Rng;
+use ns_phot::harness::OBSERVATIONS;
 use ns_phot::{FastPhot, MAX_BANDS, R5Harness};
 use std::path::Path;
+use std::sync::Arc;
 
 /// chi^2 = c0 - 2 b.f + f.G.f in the photon spectrum f at the nodes.
+#[derive(Clone)]
 pub struct Quadratic {
     pub name: String,
     pub bins: usize,
@@ -27,6 +31,8 @@ pub struct Quadratic {
     b: Vec<f64>,
     /// G = R^T R by pivoted Cholesky, `rank` rows of length n_nodes
     r: Vec<f64>,
+    /// whitened response L^-1 R, for synthetic data
+    white: Vec<f64>,
     /// expected-count response, kept for residuals
     pub resp: Vec<f64>,
     pub data: Vec<f64>,
@@ -136,13 +142,28 @@ impl Quadratic {
             }
         }
         let r = pivoted_cholesky(g, nn, scale, 1e-2);
-        Quadratic { name: name.into(), bins: n, c0, b, r, resp, data, sigma, e_bin }
+        let white = w.chunks_exact(nn + 1).flat_map(|row| row[1..].to_vec()).collect();
+        Quadratic { name: name.into(), bins: n, c0, b, r, white, resp, data, sigma, e_bin }
     }
     pub fn chi2(&self, f: &[f64]) -> f64 {
         let n = self.b.len();
         assert_eq!(f.len(), n);
         let q: f64 = self.r.chunks_exact(n).map(|row| dot(row, f).powi(2)).sum();
         self.c0 - 2.0 * dot(&self.b, f) + q
+    }
+    /// The same instrument with data drawn from the photon spectrum `f`:
+    /// counting noise and calibration errors with the full covariance.
+    pub fn synthetic(&self, f: &[f64], rng: &mut Rng) -> Quadratic {
+        let n = self.b.len();
+        let mut q = self.clone();
+        (q.c0, q.b) = (0.0, vec![0.0; n]);
+        for row in self.white.chunks_exact(n) {
+            let d = dot(row, f) + rng.normal();
+            q.c0 += d * d;
+            q.b.iter_mut().zip(row).for_each(|(b, r)| *b += d * r);
+        }
+        q.data.clear(); // the unwhitened counts are not drawn
+        q
     }
     pub fn rank(&self) -> usize {
         self.r.len() / self.b.len()
@@ -185,8 +206,11 @@ pub struct Joint {
     pub sigma_h: Vec<f64>,
     pub letg: Quadratic,
     pub pn: Quadratic,
-    pub hst: R5Harness,
-    pub fast: FastPhot,
+    pub hst: Arc<R5Harness>,
+    pub fast: Arc<FastPhot>,
+    /// STMAG and error of the voting bands
+    pub observed: Vec<(f64, f64)>,
+    pub pulse: (f64, f64),
     /// observed frequencies: X-ray nodes, then the photometry nodes
     pub nu: Vec<f64>,
     pub n_x: usize,
@@ -271,7 +295,7 @@ impl Joint {
         let fast = hst.fast_smooth().expect("fast photometry");
         let mut nu: Vec<f64> = e_kev.iter().map(|e| kev_to_hz(*e)).collect();
         nu.extend_from_slice(fast.nodes_hz());
-        Joint { sigma_h: e_kev.iter().map(|e| sigma_mm83(*e)).collect(), n_x: n, e_kev, letg, pn, hst, fast, nu, pulse_row }
+        Joint { sigma_h: e_kev.iter().map(|e| sigma_mm83(*e)).collect(), n_x: n, e_kev, letg, pn, observed: OBSERVATIONS.iter().map(|o| (o.st(), o.sigma())).collect(), pulse: PULSE, fast: Arc::new(fast), hst: Arc::new(hst), nu, pulse_row }
     }
 
     /// Phase-averaged unabsorbed spectrum and its first cosine harmonic from
@@ -300,8 +324,30 @@ impl Joint {
         let (f0, f1) = self.view(moments, v);
         let (x0, x1) = (self.absorbed(&f0, v.n_h20), self.absorbed(&f1, v.n_h20));
         let amplitude = dot(&self.pulse_row, &x1).abs() / dot(&self.pulse_row, &x0);
-        let hst = self.hst.chi2(&self.fast, &f0[self.n_x..], v.a_v).expect("photometry");
-        Chi2 { letg: self.letg.chi2(&x0), pn: self.pn.chi2(&x0), hst, pulse: ((amplitude - PULSE.0) / PULSE.1).powi(2), amplitude }
+        let mut m = [0.0; MAX_BANDS];
+        self.fast.mags_into(&f0[self.n_x..], v.a_v, &mut m).expect("photometry");
+        let hst = m.iter().zip(&self.observed).map(|(m, o)| ((m - o.0) / o.1).powi(2)).sum();
+        Chi2 { letg: self.letg.chi2(&x0), pn: self.pn.chi2(&x0), hst, pulse: ((amplitude - self.pulse.0) / self.pulse.1).powi(2), amplitude }
+    }
+
+    /// All data sets redrawn from one model star.
+    pub fn synthetic(&self, moments: &[f64], v: &View, rng: &mut Rng) -> Joint {
+        let (f0, _) = self.view(moments, v);
+        let x = self.absorbed(&f0, v.n_h20);
+        let a = self.chi2(moments, v).amplitude;
+        Joint {
+            e_kev: self.e_kev.clone(),
+            sigma_h: self.sigma_h.clone(),
+            letg: self.letg.synthetic(&x, rng),
+            pn: self.pn.synthetic(&x, rng),
+            hst: self.hst.clone(),
+            fast: self.fast.clone(),
+            observed: self.magnitudes(moments, v).iter().zip(&self.observed).map(|(m, o)| (m + o.1 * rng.normal(), o.1)).collect(),
+            pulse: (a + self.pulse.1 * rng.normal(), self.pulse.1),
+            nu: self.nu.clone(),
+            n_x: self.n_x,
+            pulse_row: self.pulse_row.clone(),
+        }
     }
 
     /// Model and observed ST magnitudes are compared by the harness; this

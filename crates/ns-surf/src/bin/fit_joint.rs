@@ -17,7 +17,7 @@ fn main() {
         println!("== {} {}", grid.label, if xray_only { "(HST left out)" } else { "" });
         for (n, m) in [("uniform", MapChoice::Uniform), ("slab", MapChoice::Slab), ("tube", MapChoice::Tube), ("caps", MapChoice::Caps)] {
             if map.is_empty() || map == n {
-                let pr = Problem { j: &j, grid: &grid, map: m, optical, xray_only, pins: vec![] };
+                let pr = Problem { j: &j, grid: &grid, map: m, optical, xray_only, pins: vec![], timing: false };
                 println!("{}", pr.report(&pr.best(12).0));
             }
         }
