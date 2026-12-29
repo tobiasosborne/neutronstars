@@ -1,4 +1,5 @@
 pub mod consts;
+pub mod diffuse;
 pub mod fast;
 pub mod grid;
 pub mod ionised;

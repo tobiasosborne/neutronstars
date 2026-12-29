@@ -13,6 +13,7 @@
 //! Each half column is eliminated towards the resonance, which leaves one scalar per mode and
 //! face; the interface is then a 2x2 solve that is regular for every P in [0, 1].
 use crate::consts::*;
+use crate::diffuse::Diffusion;
 use crate::linalg::Lu;
 use crate::lines::{Chunk, LineSet};
 use crate::medium::{Medium, ModeState, Response, Vacuum};
@@ -123,8 +124,9 @@ pub enum Conversion {
 #[derive(Clone, Copy, Debug)]
 pub struct MeshOptions {
     pub conversion: Conversion,
-    /// split elements so that h nu / kT changes by less than this per element (0 = never), where the emission
-    /// of the element is not smaller than e^-wien_range times what leaves the visible layers
+    /// split elements so that h nu / kT changes by less than this per element (0 = never) where the emission of the
+    /// element is not smaller than e^-wien_range times what leaves the visible layers; so that the light of deeper
+    /// layers decays by less than this exponent elsewhere
     pub wien_step: f64,
     pub wien_range: f64,
     pub derivatives: bool,
@@ -425,10 +427,12 @@ impl Nodes {
         breaks.iter().enumerate().filter(|(i, b)| ok(*i, b)).map(|(_, b)| *b).collect()
     }
     /// h nu / kT of the layer that dominates the emergent radiation, from the optical depth of the most
-    /// transparent ray: smallest value of h nu / kT + tau - ln(min(tau, 1)) over the column.
-    fn visible_wien(col: &Column, nu: f64) -> f64 {
+    /// transparent ray: smallest value of h nu / kT + tau - ln(min(tau, 1)) over the column; and that optical
+    /// depth at the element boundaries.
+    fn visible_wien(col: &Column, nu: f64) -> (f64, Vec<f64>) {
         let v = &col.mesh.v;
         let mut tau = 0.0;
+        let mut taus = vec![];
         let mut best = f64::INFINITY;
         let mut last = 0.0;
         for (i, &x) in v.iter().enumerate() {
@@ -444,9 +448,10 @@ impl Nodes {
             let g = k * x.exp();
             tau += if i == 0 { g } else { 0.5 * (g + last) * (x - v[i - 1]) };
             last = g;
+            taus.push(tau);
             best = best.min(H * nu / (KB * t) + tau - tau.clamp(1e-300, 1.0).ln());
         }
-        best
+        (best, taus)
     }
     /// Build the frequency-dependent mesh: global elements, a double node at the vacuum resonance
     /// with geometric refinement of the opacity spike, optional Wien refinement.
@@ -508,12 +513,23 @@ impl Nodes {
         }
         if opts.wien_step > 0.0 {
             let xi = H * nu / KB;
-            let limit = Self::visible_wien(col, nu) + opts.wien_range;
+            let (visible, taus) = Self::visible_wien(col, nu);
+            let limit = visible + opts.wien_range;
             let mut out = vec![breaks[0]];
             for w in breaks.windows(2) {
                 let (a, b) = (w[0].0, w[1].0);
                 let (ya, yb) = (xi * (-mesh.interp(col.theta, a)).exp(), xi * (-mesh.interp(col.theta, b)).exp());
-                let n = if ya.min(yb) > limit { 1 } else { (((ya - yb).abs() / opts.wien_step).ceil() as usize).clamp(1, 64) };
+                // Above the visible layers the light of deeper ones dominates. It falls outwards by no more than
+                // e^(-sqrt(3) tau) of the most transparent ray, and an element must resolve that decay instead.
+                let dy = (ya - yb).abs();
+                let step = if ya.min(yb) > limit {
+                    let (g, _) = mesh.locate(0.5 * (a + b));
+                    let (ga, gb) = (mesh.v[g].exp(), mesh.v[g + 1].exp());
+                    dy.min(3f64.sqrt() * (taus[g + 1] - taus[g]) * (b.exp() - a.exp()) / (gb - ga))
+                } else {
+                    dy
+                };
+                let n = ((step / opts.wien_step).ceil() as usize).clamp(1, 64);
                 for k in 1..n {
                     out.push((a + (b - a) * k as f64 / n as f64, false));
                 }
@@ -1148,6 +1164,7 @@ pub struct NuSystem<S> {
     pub iterations: usize,
     /// LU of 1 - Lambda (scaled) for frequencies where the iteration is slow
     dense: OnceLock<Lu>,
+    diffuse: OnceLock<Diffusion>,
     /// even-parity intensities etc. [(chunk*2+j)*nq + q]
     f: Field,
 }
@@ -1178,13 +1195,24 @@ impl Totals {
     }
 }
 
-/// Krylov steps after which the scattering matrix is factored instead.
+/// Krylov steps after which the scattering matrix is factored instead: at least this many, and one per `SLOW_N`
+/// unknowns (the assembly costs one formal solution per unknown).
 const SLOW: usize = 90;
+const SLOW_N: usize = 6;
 
-/// Restarted GMRES for x = A x + b given `apply(v, out)` = A v; weights `sc` scale the norm.
+/// Restarted GMRES for x = A x + b given `apply(v, out)` = A v and the preconditioner `pre(v, out)` ~ (1 - A)^-1 v;
+/// weights `sc` scale the norm.
 /// Returns (iterations, relative residual, rounding floor of that residual). In a conservative column x is ~ tau^2
 /// times b, so |b + A x - x| / |b| cannot fall below ~ eps |x| / |b|; the iteration stops there.
-pub fn gmres_fixed_point(mut apply: impl FnMut(&[f64], &mut [f64]), b: &[f64], x: &mut [f64], sc: &[f64], tol: f64, maxit: usize) -> (usize, f64, f64) {
+pub fn gmres_fixed_point(
+    mut apply: impl FnMut(&[f64], &mut [f64]),
+    mut pre: impl FnMut(&[f64], &mut [f64]),
+    b: &[f64],
+    x: &mut [f64],
+    sc: &[f64],
+    tol: f64,
+    maxit: usize,
+) -> (usize, f64, f64) {
     let n = x.len();
     let mut r = vec![0.0; n];
     let dot = |a: &[f64], b: &[f64]| -> f64 { a.iter().zip(b).map(|(x, y)| x * y).sum() };
@@ -1196,7 +1224,7 @@ pub fn gmres_fixed_point(mut apply: impl FnMut(&[f64], &mut [f64]), b: &[f64], x
     let mut its = 0;
     let mut last = f64::INFINITY;
     // the vectors are short (3 or 6 moments per node): long recurrences are cheaper than restarts
-    let m = 150;
+    let m = 400;
     loop {
         apply(x, &mut r);
         for i in 0..n {
@@ -1212,6 +1240,7 @@ pub fn gmres_fixed_point(mut apply: impl FnMut(&[f64], &mut [f64]), b: &[f64], x
             return (its, beta / bn, floor / bn);
         }
         let mut v: Vec<Vec<f64>> = vec![r.iter().map(|a| a / beta).collect()];
+        let mut z: Vec<Vec<f64>> = vec![];
         let mut h: Vec<Vec<f64>> = vec![];
         let mut g = vec![beta];
         let mut rot: Vec<(f64, f64)> = vec![];
@@ -1221,11 +1250,14 @@ pub fn gmres_fixed_point(mut apply: impl FnMut(&[f64], &mut [f64]), b: &[f64], x
             for i in 0..n {
                 t[i] = v[k][i] / sc[i];
             }
-            apply(&t, &mut w);
+            let mut zk = vec![0.0; n];
+            pre(&t, &mut zk);
+            apply(&zk, &mut w);
             its += 1;
             for i in 0..n {
-                w[i] = v[k][i] - w[i] * sc[i];
+                w[i] = (zk[i] - w[i]) * sc[i];
             }
+            z.push(zk);
             let mut hk = vec![];
             for vi in &v {
                 let c = dot(vi, &w);
@@ -1260,7 +1292,7 @@ pub fn gmres_fixed_point(mut apply: impl FnMut(&[f64], &mut [f64]), b: &[f64], x
                 }
                 for (j, yj) in y.iter().enumerate() {
                     for i in 0..n {
-                        x[i] += yj * v[j][i] / sc[i];
+                        x[i] += yj * z[j][i];
                     }
                 }
                 break;
@@ -1314,6 +1346,7 @@ impl<S: Num> NuSystem<S> {
             x1: { let [a, _, _] = x1; a },
             iterations: 0,
             dense: OnceLock::new(),
+            diffuse: OnceLock::new(),
             f: Field::default(),
         }
     }
@@ -1413,7 +1446,12 @@ impl<S: Num> NuSystem<S> {
         let mut sc = vec![0.0; n];
         let warm = self.x.iter().any(|x| *x != 0.0);
         if !warm {
+            let nc = self.main.lines.ncomp;
+            let nm = self.n.nq * nc;
             self.x.copy_from_slice(&b);
+            let mut x = vec![0.0; nm];
+            self.diffusion_operator().estimate(self.n.bh[self.n.nq - 1], nc, &mut x);
+            self.x[..nm].copy_from_slice(&x);
         }
         unsafe { self.formal(&self.x, false, &mut sc, None) };
         sc.iter_mut().zip(&b).for_each(|(s, b)| *s += b);
@@ -1447,7 +1485,13 @@ impl<S: Num> NuSystem<S> {
     fn couple(&self, b: &[f64], x: &mut [f64], sc: &[f64], tol: f64) -> (usize, f64, f64) {
         let mut done = 0;
         if self.dense.get().is_none() {
-            let r = gmres_fixed_point(|v, o| unsafe { self.formal(v, false, o, None) }, b, x, sc, tol, SLOW);
+            let d = self.diffusion_operator();
+            let nm = self.n.nq * self.main.lines.ncomp;
+            let pre = |v: &[f64], o: &mut [f64]| {
+                o[nm..].copy_from_slice(&v[nm..]);
+                d.apply(&v[..nm], self.main.lines.ncomp, &mut o[..nm]);
+            };
+            let r = gmres_fixed_point(|v, o| unsafe { self.formal(v, false, o, None) }, pre, b, x, sc, tol, SLOW.max(b.len() / SLOW_N));
             if r.1 <= tol.max(r.2) {
                 return r;
             }
@@ -1477,6 +1521,9 @@ impl<S: Num> NuSystem<S> {
             }
             last = e;
         }
+    }
+    fn diffusion_operator(&self) -> &Diffusion {
+        self.diffuse.get_or_init(|| Diffusion::new(&self.n, &self.main))
     }
     /// 1/size of the moments at each depth.
     fn scale(&self, x: &[f64]) -> Vec<f64> {

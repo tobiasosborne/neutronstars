@@ -120,7 +120,7 @@ pub struct Build {
 }
 
 /// Increase with every change of the solver or the opacities that changes results: older tables are then ignored.
-const PHYSICS: u32 = 1;
+const PHYSICS: u32 = 2;
 /// Tabulated values per cell of the angle-mu tables and per angle of the depth table.
 const LANES: usize = 6;
 const DEPTH: usize = 5;
@@ -138,6 +138,7 @@ impl Build {
     /// Solve and tabulate every model, in the order of `Axes::point`; models at one field share the medium.
     /// `store`: directory where finished tables are kept under a fingerprint of what they contain, so that an
     /// interrupted build continues and a finer grid takes over the nodes it shares with a coarser one.
+    /// A model that fails does not stop the others: the error at the end names every failure.
     pub fn compute(&self, medium: &dyn Fn(f64) -> Box<dyn Medium>, base: Option<&dyn Fn(f64) -> Box<dyn LowerBoundary>>, store: Option<&Path>) -> Result<Vec<Raw>, AtmError> {
         assert_eq!(base.is_some(), self.axes.column.is_some(), "Build: finite columns and only they need a base");
         let nb = self.axes.b.nodes.len();
@@ -146,6 +147,7 @@ impl Build {
         // nested order: the store holds a complete grid of every second field long before all fields are done
         let mut order: Vec<usize> = (0..nb).collect();
         order.sort_by_key(|i| std::cmp::Reverse(if *i == 0 || i + 1 == nb { 64 } else { i.trailing_zeros() }));
+        let mut failed: Vec<String> = vec![];
         for (done_b, ib) in order.into_iter().enumerate() {
             let b = self.axes.b.nodes[ib];
             let med = medium(b);
@@ -154,29 +156,46 @@ impl Build {
             let bound: Option<&dyn LowerBoundary> = bound.as_deref();
             let done = AtomicUsize::new(0);
             let start = std::time::Instant::now();
-            let some: Vec<Raw> = (0..per_b)
+            let model = |p: &ModelPoint| -> Result<Raw, AtmError> {
+                let file = store.map(|d| d.join(self.name(p)));
+                if let Some(f) = file.as_ref().filter(|f| f.exists()) {
+                    return Raw::load(f, &self.layout).map_err(|e| AtmError::Domain(e.to_string()));
+                }
+                let cfg = SolverConfig { parallel: false, ..self.config.clone() };
+                let atm = solve(med, bound, &p.spec(), &cfg)?;
+                let r = atm.raw(med, bound, &self.layout)?;
+                if let Some(f) = &file {
+                    r.save(f).map_err(|e| AtmError::Domain(format!("{}: {e}", f.display())))?;
+                    let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                    if n % 20 == 0 {
+                        eprintln!("B {b:.3e} G ({}/{nb}): {n} of {per_b} models in {:.0} s; last: {} rows, {} refinements, flux error {:.1e}", done_b + 1, start.elapsed().as_secs_f64(), atm.report.history.len(), atm.report.refinements, atm.report.flux_error);
+                    }
+                }
+                Ok(r)
+            };
+            let some: Vec<Result<Raw, String>> = (0..per_b)
                 .into_par_iter()
                 .map(|c| {
-                    let m = ib * per_b + c;
-                    let p = self.axes.point(m);
-                    let file = store.map(|d| d.join(self.name(&p)));
-                    if let Some(f) = file.as_ref().filter(|f| f.exists()) {
-                        return Raw::load(f, &self.layout).map_err(|e| AtmError::Domain(e.to_string()));
-                    }
-                    let cfg = SolverConfig { parallel: false, ..self.config.clone() };
-                    let atm = solve(med, bound, &p.spec(), &cfg).map_err(|e| AtmError::Domain(format!("model {m} {p:?}: {e:?}")))?;
-                    let r = atm.raw(med, bound, &self.layout)?;
-                    if let Some(f) = &file {
-                        r.save(f).map_err(|e| AtmError::Domain(format!("{}: {e}", f.display())))?;
-                        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                        if n % 20 == 0 {
-                            eprintln!("B {b:.3e} G ({}/{nb}): {n} of {per_b} models in {:.0} s; last: {} rows, {} refinements, flux error {:.1e}", done_b + 1, start.elapsed().as_secs_f64(), atm.report.history.len(), atm.report.refinements, atm.report.flux_error);
-                        }
-                    }
-                    Ok(r)
+                    let p = self.axes.point(ib * per_b + c);
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| model(&p)));
+                    let e = match r {
+                        Ok(Ok(r)) => return Ok(r),
+                        Ok(Err(e)) => e.to_string(),
+                        Err(e) => format!("panic: {}", e.downcast_ref::<String>().map(|s| s.as_str()).or(e.downcast_ref::<&str>().copied()).unwrap_or("?")),
+                    };
+                    eprintln!("FAILED {p:?}: {e}");
+                    Err(format!("{p:?}: {e}"))
                 })
-                .collect::<Result<_, AtmError>>()?;
-            all[ib] = some;
+                .collect();
+            for r in some {
+                match r {
+                    Ok(r) => all[ib].push(r),
+                    Err(e) => failed.push(e),
+                }
+            }
+        }
+        if !failed.is_empty() {
+            return Err(AtmError::Domain(format!("{} of {} models failed\n{}", failed.len(), self.axes.count(), failed.join("\n"))));
         }
         Ok(all.into_iter().flatten().collect())
     }

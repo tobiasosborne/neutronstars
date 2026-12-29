@@ -23,7 +23,7 @@ const T_HI: f64 = 5.4e7;
 const WIDTH: f64 = 0.85;
 const NC: usize = 7;
 
-const MAGIC: u64 = u64::from_le_bytes(*b"NSATMR04");
+const MAGIC: u64 = u64::from_le_bytes(*b"NSATMR05");
 /// FNV-1a over words
 fn fnv(w: &[u64]) -> u64 {
     w.iter().fold(0xcbf29ce484222325, |h, w| (h ^ w).wrapping_mul(0x100000001b3).rotate_left(29))
@@ -105,10 +105,10 @@ fn coulomb_logs_cold(u: f64, ze: f64) -> (f64, f64) {
     let c = 0.75 / r.sqrt() * DV;
     (c * s.0, c * s.1)
 }
-/// Panels of the non-Born ratio, `WIDE` in ln nu and in ln T: from NU_LO to 2.4e20 Hz and from T_LO to 5.4e7 K.
+/// Panels of the non-Born ratio, `WIDE` in ln nu and in ln T: from NU_LO to 7.2e20 Hz and from T_LO to 5.4e7 K.
 const WIDE: f64 = 1.7;
-const NU_LO: f64 = 1e13;
-const NU_PANELS: usize = 10;
+const NU_LO: f64 = 1e12;
+const NU_PANELS: usize = 12;
 const PANELS: usize = 6;
 
 /// The two costly factors of the collision rates, computed when first needed and shared by all fields:
@@ -168,10 +168,15 @@ impl CoulombTable {
         let c: Vec<Vec<f64>> = (0..NC).map(|n| Cheb::from_nodes(a, a + WIDE, &rows.iter().map(|r| r[n]).collect::<Vec<_>>()).to_monomial()).collect();
         std::array::from_fn(|m| std::array::from_fn(|n| c[n][m]))
     }
+    /// Whether the non-Born ratio is interpolated at this frequency and temperature (outside, it is computed exactly).
+    pub fn tabulates(nu: f64, t: f64) -> bool {
+        let (x, y) = ((nu / NU_LO).ln() / WIDE, (t / T_LO).ln() / WIDE);
+        (0.0..NU_PANELS as f64).contains(&x) && (0.0..PANELS as f64).contains(&y)
+    }
     /// ln of the non-Born ratio (exact outside the tabulated photon energies).
     fn ln_ratio(&self, nu: f64, t: f64) -> f64 {
         let (x, y) = ((nu / NU_LO).ln() / WIDE, (t / T_LO).ln() / WIDE);
-        if !((0.0..NU_PANELS as f64).contains(&x) && (0.0..PANELS as f64).contains(&y)) {
+        if !Self::tabulates(nu, t) {
             return Self::ln_ratio_exact(nu, t);
         }
         let (i, j) = (x as usize, y as usize);

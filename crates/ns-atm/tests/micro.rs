@@ -168,3 +168,18 @@ fn rate_table_round_trips_and_refuses_foreign_tables() {
     assert!(medium(Rates::Exact).1.load(&f).unwrap_err().to_string().contains("checksum"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The exact non-Born ratio costs as much as a hundred table look-ups: no frequency of the solver may need it.
+#[test]
+fn the_ratio_table_covers_every_frequency_of_the_solver() {
+    use ns_atm::{consts::{KB, KEV}, solver::frequency_grid};
+    for teff in [5e4, 1e5, 5e6] {
+        for b in [0.0, 3e12, 1e14] {
+            let kt = KB * teff / KEV;
+            let g = frequency_grid(3e-3 * kt, 32.0 * kt, b, 4, 4.0, (0.1 * kt, 20.0 * kt));
+            let (lo, hi) = g.iter().fold((f64::INFINITY, 0.0f64), |s, x| (s.0.min(x.0), s.1.max(x.0)));
+            println!("T_eff {teff:e} B {b:e}: {lo:.2e} to {hi:.2e} Hz");
+            assert!(g.iter().all(|x| CoulombTable::tabulates(x.0, 2.1e3) && CoulombTable::tabulates(x.0, 5e7)));
+        }
+    }
+}

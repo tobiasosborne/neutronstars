@@ -1,5 +1,6 @@
 //! Mesh refinement in the Wien tail: cheap where the layer's own emission cannot matter, accurate all the same.
 use ns_atm::consts::*;
+use ns_atm::ionised::IonisedMicro;
 use ns_atm::medium::IonisedStub;
 use ns_atm::solver::*;
 use ns_atm::transfer::*;
@@ -46,4 +47,35 @@ fn refinement_of_visible_layers_suffices() {
             }
         }
     }
+}
+
+/// Cold plasma in a weak field: the light of 10 to 20 keV comes from a hundred thermal energies deep and falls by
+/// many powers of ten on its way through opaque layers whose own emission is negligible. The profile is that of the
+/// converged model at T_eff = 1e5 K, whose flux came out negative above 11 keV.
+#[test]
+fn light_from_far_below_keeps_its_sign_and_relative_accuracy() {
+    let med = IonisedMicro::new(3e12, true);
+    let mesh = Mesh::uniform(1e-7, 1e4, 26);
+    let th: Vec<f64> = mesh.nodes().iter().map(|x| 0.25 * (3e4f64.powi(4) + (5.7e5 * ((x.exp() / 100.0).powf(2.0 / 7.0))).powi(4)).ln()).collect();
+    let col = Column::new(&med, 6e13, &mesh, &th);
+    let dirs = [(0.95, 0.3), (0.5, 2.0), (0.7, 0.0), (0.15, 1.0)];
+    let cases: Vec<(f64, f64)> = [60.0f64, 90.0].iter().flat_map(|t| [5.0, 11.0, 14.0].map(|e| (t.to_radians(), e))).collect();
+    let rows: Vec<_> = cases
+        .par_iter()
+        .map(|&(theta, e)| {
+            let lines = AnyLines::new(true, theta, 8, 4, false);
+            let f = |step: f64, range: f64| {
+                let mut s = lines.system(&col, e * KEV / H, None, theta, MeshOptions { wien_step: step, wien_range: range, derivatives: false, ..Default::default() });
+                s.solve(1e-10);
+                (s.nodes(), s.emergent(&col, &dirs, theta, None))
+            };
+            let ((n0, want), (n, i)) = (f(1.0, 100.0), f(2.0, 25.0));
+            let err = i.iter().zip(&want).map(|(a, b)| ((a[0] + a[1]) / (b[0] + b[1]) - 1.0).abs()).fold(0.0, f64::max);
+            (theta, e, n0, n, want[1][0] + want[1][1], err)
+        })
+        .collect();
+    for (theta, e, n0, n, i, err) in &rows {
+        println!("theta_Bn {theta:.2} E {e} keV: I = {i:.3e} on {n0} nodes, relative difference {err:.1e} on {n} nodes (tol 1e-3)");
+    }
+    assert!(rows.iter().all(|r| r.4 > 0.0 && r.5 < 1e-3));
 }
