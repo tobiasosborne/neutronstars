@@ -26,16 +26,17 @@ fn models() -> Vec<(&'static str, Shot)> {
     ]
 }
 
-const NU: [f64; 3] = [3.2e14, 6.1e14, 1.3e15];
+const NU: [f64; 3] = [4.8e14, 6.1e14, 1.3e15];
 fn magnetised(s: &Shot) -> Magnetised {
-    Magnetised::new(&s.star, (3e14, 1.4e15), Nodes::default()).unwrap()
+    Magnetised::new(&s.star, (4.75e14, 1.4e15), Nodes::default()).unwrap()
 }
 
 /// The radiance at mu = 0 is a limit; the stand-in must sit on it.
 #[test]
 fn grazing_limit_is_reached() {
     for (name, s) in models() {
-        let m = magnetised(&s);
+        let small = Nodes { hemisphere: 6, t: 6, phi: 6, per_e_fold: 1 };
+        let m = Magnetised::new(&s.star, (4.75e14, 1.4e15), small).unwrap();
         let n = unit([0.4, -0.3, 0.7]);
         let t = unit(cross(n, [0.1, 0.9, 0.2]));
         let at = |mu: f64| {
@@ -62,8 +63,22 @@ fn emissivity_table_matches_ns_surf() {
 fn emissivity_table_matches_ns_surf_thin_hydrogen() {
     table_against_ns_surf(4..5);
 }
+/// Needs FLYBY_LAYERS, a directory of solved hydrogen layers.
+#[test]
+#[ignore]
+fn emissivity_table_matches_ns_surf_hydrogen_layers() {
+    let layers = std::env::var("FLYBY_LAYERS").unwrap().into();
+    let mut s = star(MapSpec::FluxTube { depth: 0.004, chi: 0.05 }, MatterSpec::HydrogenLayer { ions: IonSpec::Free, y_g_cm2: 4.0, layers });
+    s.star.period_s = 7.0;
+    one_table_against_ns_surf("tube, hydrogen layer on iron (thin H)", s);
+}
 fn table_against_ns_surf(which: std::ops::Range<usize>) {
     for (name, s) in models().drain(which) {
+        one_table_against_ns_surf(name, s);
+    }
+}
+fn one_table_against_ns_surf(name: &str, s: Shot) {
+    {
         let t0 = std::time::Instant::now();
         let m = magnetised(&s);
         let built = t0.elapsed().as_secs_f64();

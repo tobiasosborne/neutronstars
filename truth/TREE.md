@@ -1,6 +1,6 @@
 # Recomputation tree (rendered by truth/check.py; do not edit)
 
-roots: 88; nodes: 546; green: 268, yellow: 278, red: 0
+roots: 89; nodes: 547; green: 268, yellow: 279, red: 0
 
 - 🟡 **colour.planckian-locus-end** [owned/derivable] Colour of an infinitely hot blackbody — 1 stub(s) below
   - 🟡 **rt.planck-function-bnu** [stub/derivable] Planck function B_nu(T) (per unit frequency)
@@ -1661,6 +1661,122 @@ roots: 88; nodes: 546; green: 268, yellow: 278, red: 0
       - (see above)
     - 🟢 **obs.rxj1856-xray-nh-chandra** [leaf/measured] RX J1856.5-3754 hydrogen column density (Burwitz+2003, Chandra LETGS)
       - (see above)
+
+- 🟡 **pipeline.time-remapping** [leaf/convention] Map between camera proper time and video time — 112 stub(s) below
+  - 🟡 **pipeline.camera-worldline** [stub/derivable] Camera worldline (hyperbolic timelike geodesic)
+    - 🟡 **gr.schwarzschild-line-element** [stub/derivable] Schwarzschild line element (a = 0 reduction), exterior metric
+      - 🟡 **gr.kerr-line-element-bl** [stub/derivable] Kerr line element, Boyer-Lindquist form (as printed)
+      - 🟢 **gr.schwarzschild-radius** [leaf/convention] Schwarzschild radius r_g
+    - 🟡 **gr.timelike-constants-schwarzschild** [stub/derivable] Timelike Schwarzschild geodesic: E, L per unit rest mass; affine parameter is proper time
+      - 🟡 **gr.schwarzschild-line-element** [stub/derivable] Schwarzschild line element (a = 0 reduction), exterior metric
+        - (see above)
+    - 🟡 **gr.timelike-radial-equation-schwarzschild** [stub/derivable] Radial equation of a timelike Schwarzschild geodesic
+      - 🟡 **gr.timelike-constants-schwarzschild** [stub/derivable] Timelike Schwarzschild geodesic: E, L per unit rest mass; affine parameter is proper time
+        - (see above)
+      - 🟡 **gr.schwarzschild-line-element** [stub/derivable] Schwarzschild line element (a = 0 reduction), exterior metric
+        - (see above)
+    - 🟡 **gr.timelike-dt-dtau-schwarzschild** [stub/derivable] dt/dtau on a timelike Schwarzschild geodesic
+      - 🟡 **gr.timelike-constants-schwarzschild** [stub/derivable] Timelike Schwarzschild geodesic: E, L per unit rest mass; affine parameter is proper time
+        - (see above)
+      - 🟡 **gr.timelike-radial-equation-schwarzschild** [stub/derivable] Radial equation of a timelike Schwarzschild geodesic
+        - (see above)
+    - 🟡 **gr.timelike-dphi-dtau-schwarzschild** [stub/derivable] dphi/dtau on a timelike Schwarzschild geodesic
+      - 🟡 **gr.timelike-constants-schwarzschild** [stub/derivable] Timelike Schwarzschild geodesic: E, L per unit rest mass; affine parameter is proper time
+        - (see above)
+    - 🟡 **gr.timelike-proper-time-quadrature** [stub/derivable] Proper-time quadrature along a timelike Schwarzschild geodesic
+      - 🟡 **gr.timelike-radial-equation-schwarzschild** [stub/derivable] Radial equation of a timelike Schwarzschild geodesic
+        - (see above)
+      - 🟡 **gr.timelike-dt-dtau-schwarzschild** [stub/derivable] dt/dtau on a timelike Schwarzschild geodesic
+        - (see above)
+      - 🟡 **gr.timelike-dphi-dtau-schwarzschild** [stub/derivable] dphi/dtau on a timelike Schwarzschild geodesic
+        - (see above)
+      - 🟡 **gr.timelike-periastron-cubic** [stub/derivable] Periastron condition R(r_p) = 0 as a cubic
+        - 🟡 **gr.timelike-radial-equation-schwarzschild** [stub/derivable] Radial equation of a timelike Schwarzschild geodesic
+          - (see above)
+    - 🟡 **gr.timelike-periastron-cubic** [stub/derivable] Periastron condition R(r_p) = 0 as a cubic
+      - (see above)
+    - 🟡 **gr.timelike-angular-momentum-from-periastron** [stub/derivable] Specific angular momentum from periastron and energy
+      - 🟡 **gr.timelike-periastron-cubic** [stub/derivable] Periastron condition R(r_p) = 0 as a cubic
+        - (see above)
+      - 🟡 **gr.timelike-radial-equation-schwarzschild** [stub/derivable] Radial equation of a timelike Schwarzschild geodesic
+        - (see above)
+    - 🟡 **gr.timelike-unbound-condition** [stub/derivable] Unbound (hyperbolic) timelike orbit: E > 1
+      - 🟡 **gr.timelike-radial-equation-schwarzschild** [stub/derivable] Radial equation of a timelike Schwarzschild geodesic
+        - (see above)
+    - 🟡 **gr.timelike-speed-at-infinity** [stub/derivable] Asymptotic speed of a hyperbolic orbit, v^infinity = sqrt(1 - 1/E^2)
+      - 🟡 **gr.timelike-dt-dtau-schwarzschild** [stub/derivable] dt/dtau on a timelike Schwarzschild geodesic
+        - (see above)
+      - 🟡 **gr.timelike-unbound-condition** [stub/derivable] Unbound (hyperbolic) timelike orbit: E > 1
+        - (see above)
+      - 🟡 **gr.schwarzschild-line-element** [stub/derivable] Schwarzschild line element (a = 0 reduction), exterior metric
+        - (see above)
+      - 🟡 **gr.timelike-constants-schwarzschild** [stub/derivable] Timelike Schwarzschild geodesic: E, L per unit rest mass; affine parameter is proper time
+        - (see above)
+    - 🟢 **const.gm-sun-nominal-cgs** [owned/derivable] (GM)^N_sun in CGS
+      - 🟢 **const.gm-sun-nominal** [leaf/convention] Nominal solar mass parameter (GM)^N_sun
+    - 🟢 **const.m-sun-nominal-cgs** [owned/derivable] Solar mass from (GM)^N_sun / G in grams
+      - 🟢 **const.gm-sun-nominal** [leaf/convention] Nominal solar mass parameter (GM)^N_sun
+        - (see above)
+      - 🟢 **const.newtonian-gravitation** [leaf/measured] Newtonian constant of gravitation
+    - 🟡 **pipeline.ns-exterior-spacetime** [stub/derivable] Schwarzschild exterior of RX J1856
+      - 🟢 **gr.schwarzschild-radius** [leaf/convention] Schwarzschild radius r_g
+        - (see above)
+      - 🟡 **gr.approx-schwarzschild-exterior** [stub/derivable] Static Schwarzschild exterior for a slowly rotating star
+        - 🟡 **gr.schwarzschild-line-element** [stub/derivable] Schwarzschild line element (a = 0 reduction), exterior metric
+          - (see above)
+      - 🟡 **gr.apparent-quantities** [stub/derivable] Redshifted (apparent) stellar quantities
+        - 🟢 **gr.schwarzschild-radius** [leaf/convention] Schwarzschild radius r_g
+          - (see above)
+      - 🟢 **surface.ppp15-redshifted-quantities** [owned/derivable] Redshifted (apparent) radius, temperature and luminosity (PPP15 eq. 40)
+        - 🟢 **surface.notation-observer-frame** [?/?] Local-frame versus observer-frame quantities and compactness
+      - 🟢 **surface.phc16-redshift-relations** [owned/derivable] Gravitational redshift relations for thermal emission (PHC16)
+        - 🟢 **surface.notation-observer-frame** [?/?] Local-frame versus observer-frame quantities and compactness
+          - (see above)
+      - 🟡 **gr.schwarzschild-line-element** [stub/derivable] Schwarzschild line element (a = 0 reduction), exterior metric
+        - (see above)
+      - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
+        - 🟢 **const.speed-of-light** [leaf/measured] Speed of light in vacuum
+        - 🟢 **const.newtonian-gravitation** [leaf/measured] Newtonian constant of gravitation
+          - (see above)
+        - 🟢 **const.planck** [leaf/measured] Planck constant
+        - 🟢 **const.hbar** [leaf/measured] Reduced Planck constant
+        - 🟢 **const.elementary-charge** [leaf/measured] Elementary charge
+        - 🟢 **const.boltzmann** [leaf/measured] Boltzmann constant
+        - 🟢 **const.electron-mass** [leaf/measured] Electron mass
+        - 🟢 **const.electron-mass-energy-mev** [leaf/measured] Electron mass energy equivalent in MeV
+        - 🟢 **const.proton-mass** [leaf/measured] Proton mass
+        - 🟢 **const.proton-electron-mass-ratio** [leaf/measured] Proton-electron mass ratio
+        - 🟢 **const.atomic-mass-constant** [leaf/measured] Atomic mass constant (unified atomic mass unit)
+        - 🟢 **const.unified-atomic-mass-unit** [leaf/measured] Unified atomic mass unit u
+        - 🟢 **const.electron-volt** [leaf/measured] Electron volt in joules
+        - 🟢 **const.stefan-boltzmann** [leaf/measured] Stefan-Boltzmann constant
+        - 🟢 **const.first-radiation-constant** [leaf/measured] First radiation constant
+        - 🟢 **const.second-radiation-constant** [leaf/measured] Second radiation constant
+        - 🟢 **const.vacuum-permeability** [leaf/measured] Vacuum magnetic permeability
+        - 🟢 **const.vacuum-permittivity** [leaf/measured] Vacuum electric permittivity
+        - 🟢 **const.fine-structure** [leaf/measured] Fine-structure constant
+        - 🟢 **const.classical-electron-radius** [leaf/measured] Classical electron radius
+        - 🟢 **const.thomson-cross-section** [leaf/measured] Thomson cross section
+        - 🟢 **const.bohr-radius** [leaf/measured] Bohr radius
+        - 🟢 **const.rydberg-constant** [leaf/measured] Rydberg constant
+        - 🟢 **const.rydberg-frequency** [leaf/measured] Rydberg frequency
+        - 🟢 **const.rydberg-energy-joule** [leaf/measured] Rydberg energy in joules
+        - 🟢 **const.rydberg-energy-ev** [leaf/measured] Rydberg energy in electronvolts
+        - 🟢 **const.hartree-energy** [leaf/measured] Hartree energy in joules
+        - 🟢 **const.bohr-magneton** [leaf/measured] Bohr magneton
+        - 🟢 **const.au** [leaf/convention] Astronomical unit (IAU 2012 B2, exact)
+        - 🟢 **const.parsec** [leaf/convention] Parsec (IAU 2015 B2, exact 648000/pi au)
+          - 🟢 **const.au** [leaf/convention] Astronomical unit (IAU 2012 B2, exact)
+            - (see above)
+        - 🟢 **const.gm-sun-nominal** [leaf/convention] Nominal solar mass parameter (GM)^N_sun
+          - (see above)
+        - 🟢 **const.gm-sun-nominal-cgs** [owned/derivable] (GM)^N_sun in CGS
+          - (see above)
+        - 🟢 **const.m-sun-nominal-cgs** [owned/derivable] Solar mass from (GM)^N_sun / G in grams
+          - (see above)
+        - 🟢 **const.erg-joule** [leaf/convention] Erg in joules (CGS energy unit)
+        - 🟢 **const.gauss-tesla** [leaf/convention] Gauss in tesla (CGS magnetic flux density)
+        - 🟢 **const.notation-atomic** [leaf/measured] Notation: atomic and electromagnetic constants (CODATA 2018)
 
 - 🟡 **rt.cond-equilibrium-layer** [owned/derivable] Hydrogen layers in radiative equilibrium over condensed iron (computed here) — 21 stub(s) below
   - 🟢 **rt.cond-inner-bc** [owned/derivable] Inner boundary condition of a thin atmosphere on a condensed surface, Potekhin 2012 eqs. 29-30

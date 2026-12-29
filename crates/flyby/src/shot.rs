@@ -71,12 +71,17 @@ pub enum MapSpec {
 }
 
 /// What radiates: `ns-surf`'s `ModelKind`.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum MatterSpec {
     BlackBody,
     CondensedIron { ions: IonSpec, eta_rho: f64 },
+    /// Isothermal ionised hydrogen, a limit.
     ThinHydrogen { ions: IonSpec, eta_rho: f64, y_g_cm2: f64 },
+    /// Ionised hydrogen in radiative equilibrium over iron; `y_g_cm2` is one of
+    /// `ns_surf::atmos::TABLE_Y`, `layers` the directory written by
+    /// `ns-surf`'s program `layer_table`.
+    HydrogenLayer { ions: IonSpec, y_g_cm2: f64, layers: PathBuf },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -224,7 +229,7 @@ fn overlay(base: &mut toml::Value, over: &toml::Value) {
 /// Weights must add up to one and labels must be unique.
 pub fn ensemble_members(text: &str, dir: &Path) -> Result<Vec<(String, f64, Shot)>, String> {
     let v: toml::Value = toml::from_str(text).map_err(|e| e.to_string())?;
-    if let Some(k) = v.as_table().unwrap().keys().find(|k| !["shot", "member", "members"].contains(&k.as_str())) {
+    if let Some(k) = v.as_table().unwrap().keys().find(|k| !["shot", "member", "members", "layers"].contains(&k.as_str())) {
         return Err(format!("unknown key {k:?}"));
     }
     let base = dir.join(v.get("shot").and_then(|s| s.as_str()).ok_or("ensemble lacks shot = \"file\"")?);
@@ -232,7 +237,7 @@ pub fn ensemble_members(text: &str, dir: &Path) -> Result<Vec<(String, f64, Shot
     match (v.get("members"), v.get("member")) {
         (Some(m), None) if m.as_str() == Some("ns-surf") => {
             let base: Shot = base.try_into().map_err(|e| e.to_string())?;
-            return posterior(&base, &ns_surf::ensemble::ensemble());
+            return posterior(&base, &ns_surf::ensemble::ensemble(), v.get("layers").and_then(|l| l.as_str()).map(Path::new));
         }
         (Some(m), _) => return Err(format!("members = {m}: only \"ns-surf\", and no [[member]] beside it")),
         _ => {}
@@ -255,14 +260,15 @@ pub fn ensemble_members(text: &str, dir: &Path) -> Result<Vec<(String, f64, Shot
     weighed(out)
 }
 
-/// The members of `ns-surf`'s ensemble on a base shot.
-pub fn posterior(base: &Shot, stars: &[ns_surf::ensemble::StarParams]) -> Result<Vec<(String, f64, Shot)>, String> {
+/// The members of `ns-surf`'s ensemble on a base shot. `layers`: directory of
+/// solved hydrogen layers, for the members that have one.
+pub fn posterior(base: &Shot, stars: &[ns_surf::ensemble::StarParams], layers: Option<&Path>) -> Result<Vec<(String, f64, Shot)>, String> {
     if stars.is_empty() {
         return Err("ns-surf's ensemble table is empty in this build".into());
     }
     let sum: f64 = stars.iter().map(|p| p.weight).sum();
     let member = |p: &ns_surf::ensemble::StarParams| {
-        let shot = Shot { label: format!("{}, {}", base.label, p.label), star: crate::surface::star_spec(p, &base.star), ..base.clone() };
+        let shot = Shot { label: format!("{}, {}", base.label, p.label), star: crate::surface::star_spec(p, &base.star, layers)?, ..base.clone() };
         shot.check().map_err(|e| format!("{}: {e}", p.label))?;
         // The table prints weights with few digits; it checks their sum itself.
         Ok((p.label.clone(), p.weight / sum, shot))

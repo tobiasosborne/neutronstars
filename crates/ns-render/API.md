@@ -50,12 +50,17 @@ pub trait SurfaceRadiance: Sync {
     /// n_hat, k_hat in star axes, mu = n.k in [0, 1]; Stokes on the basis
     /// s = n x k/|n x k| (Q > 0: E along s), p = s x k, as in ns-surf.
     fn radiance(&self, n_hat: [f64;3], k_hat: [f64;3], phi_rot: f64, nu: &[f64], out: &mut [[f64;4]]);
+    /// Optional: an axisymmetric temperature map with a cusp at its equator.
+    fn heat(&self, phi_rot: f64) -> Option<HeatMap<'_>> { None }
 }
+pub struct HeatMap<'a> { pub axis: [f64;3], pub t: Box<dyn Fn(f64) -> f64 + Sync + 'a> } // T(n.axis)
 ```
 It is evaluated on a polar grid over the visible surface (a few thousand
 points per frame), never per pixel, so it may cost tens of microseconds.
-It must be smooth in (mu, position) on the grid scale; the renderer measures
-the interpolation residual and writes it in the manifest.
+It must be smooth in (mu, position) on the grid scale. Temperature maps are
+not (a dipole's heat conduction leaves a cold line at the magnetic equator):
+return them from `heat`. The grid then holds `I/B_nu(T)` and the renderer
+evaluates `B_nu(T)` for every pixel, averaged over the pixel.
 
 ### `sky`: `PointCatalogue` + `DiffuseSky`
 
@@ -129,9 +134,15 @@ star's box, `NU` (f64) and `MANIFEST` (JSON).
 |---|---|---|
 | point sources | every star transformed; chunks of 64 share a quintic for the lens map; stars near the lens axis one by one | flux < 2e-7 of a frame's total, summed differences to an f64 star-by-star reference 3e-5 |
 | crowds of images below 0.05 px | a chunk's summed spectrum at its flux centroid | flux 4e-8 |
-| star, limb radius < 20 px | quadrature nodes through the PSF | flux 7e-8 |
-| star, larger | 33 x 64 polar grid in sqrt(1 - mu), cubic; limb in closed form | flux 4e-7, pixels 1.6e-5 of the peak |
+| star, limb radius < 20 px (64 px with a heat map) | quadrature nodes through the PSF | flux 7e-8 |
+| star, larger | polar grid (t, azimuth), mu = ((1 - t^2)/(1 + t^2))^2, cubic; limb in closed form | flux 4e-7, pixels 1.6e-5 of the peak |
+| star with a heat map | the same for the emissivity, temperature per pixel | flux 4e-6 at the switch, pixels 2e-6 of the peak |
+| condensed iron, grid [65,128] / [129,256] | emissivity changes fast at the magnetic equator | pixels there 2e-3 / 3e-4 of the peak (free ions), 6e-3 / 2e-3 (fixed ions) |
 | diffuse light | exact rays on 8 px blocks, bilinear | invariance of I/nu^3 to 1e-6 |
+
+The grid is `disc_grid = [n_t, n_azimuth]` in the shot file: [33, 64] by default,
+[65, 128] for the video, [513, 1024] for an iron hero that must beat 256 samples
+per pixel everywhere.
 
 Every sum runs in a fixed order: frames are bit-identical for any number of threads.
 

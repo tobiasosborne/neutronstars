@@ -1,4 +1,4 @@
-//! Proper time to video time.
+//! Proper time to video time (`pipeline.time-remapping`).
 //!
 //! The close passage lasts about a millisecond of camera proper time, the
 //! approach from an unresolved star takes seconds. The map is

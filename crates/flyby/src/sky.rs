@@ -150,13 +150,26 @@ impl CubeSky {
             }
             for c in 1..=n {
                 let o = &mut row[c * k..][..k];
+                // Neighbouring samples mostly share a pixel: read each run once.
+                let (mut last, mut run) = (u64::MAX, 0u32);
+                let mut flush = |p: u64, run: u32| {
+                    if run > 0 {
+                        let w = run as f32 / (SUB * SUB) as f32;
+                        o.iter_mut().zip(sky.diffuse_coeffs(p as usize)).for_each(|(o, v)| *o += v * w);
+                    }
+                };
                 for a in 0..SUB * SUB {
                     let t = |i: usize, a: usize| 2.0 * ((i - 1) as f64 + (a as f64 + 0.5) / SUB as f64) / n as f64 - 1.0;
-                    let p = healpix::vec2pix(lvl, from_face(f, t(c, a % SUB), t(r, a / SUB)));
-                    for (o, v) in o.iter_mut().zip(sky.diffuse_coeffs(p as usize)) {
-                        *o += v * (1.0 / (SUB * SUB) as f32);
+                    // To and fro, so that a run goes on from row to row.
+                    let x = if a / SUB % 2 == 0 { a % SUB } else { SUB - 1 - a % SUB };
+                    let p = healpix::vec2pix(lvl, from_face(f, t(c, x), t(r, a / SUB)));
+                    if p != last {
+                        flush(last, run);
+                        (last, run) = (p, 0);
                     }
+                    run += 1;
                 }
+                flush(last, run);
             }
         });
         let mut levels = vec![Level { n, v }];

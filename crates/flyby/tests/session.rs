@@ -171,7 +171,7 @@ fn posterior_members_keep_their_parameters() {
     let text = "a\t0.25\t1.4\t12.5\t123\t2e13\t7e5\ttube\t0.004\t0.001\t0.7\t0.3\tfree\t1.0\t0\t1e20\t0.02\t10\t1\n\
                 b\t0.75\t1.2\t11.0\t120\t1e13\t8e5\tcaps\t0.8\t0.5\t1.1\t0.2\tfixed+H\t1.1\t1.5\t1e20\t0.02\t10\t1\n";
     let stars = ns_surf::ensemble::parse(text);
-    let v = shot::posterior(&shot(64, 36), &stars).unwrap();
+    let v = shot::posterior(&shot(64, 36), &stars, None).unwrap();
     assert_eq!(v.iter().map(|m| (m.0.as_str(), m.1)).collect::<Vec<_>>(), [("a", 0.25), ("b", 0.75)]);
     for (p, (label, _, s)) in stars.iter().zip(&v) {
         let q = surface::params(&s.star).unwrap();
@@ -184,5 +184,5 @@ fn posterior_members_keep_their_parameters() {
         let again: Shot = serde_json::from_str(&serde_json::to_string(s).unwrap()).unwrap();
         assert_eq!(*s, again);
     }
-    assert!(shot::posterior(&shot(64, 36), &[]).is_err());
+    assert!(shot::posterior(&shot(64, 36), &[], None).is_err());
 }

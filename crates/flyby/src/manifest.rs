@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Equations the renderer itself applies.
-pub const RENDER_TRUTH: [&str; 13] = [
+pub const RENDER_TRUTH: [&str; 14] = [
     "gr.static-tetrad",
     "gr.camera-four-velocity-static-frame",
     "gr.tetrad-lorentz-transformation",
@@ -20,6 +20,7 @@ pub const RENDER_TRUTH: [&str; 13] = [
     "gr.approx-opaque-surface",
     "pipeline.camera-tetrad-projection",
     "pipeline.star-scale-adaptive",
+    "pipeline.time-remapping",
 ];
 
 /// What is assumed, in the reader's words.
