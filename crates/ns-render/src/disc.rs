@@ -498,13 +498,18 @@ impl<const NB: usize> DiscImage<NB> {
             }
             return out;
         }
+        // The turn of the cosine along the sides of the cell. A kink parallel to
+        // a side then stays outside the cells beside it.
+        let across = |h: &Heat<NB>| {
+            let at = |p: Spot| h.cosine(t_of(p.mu) as f32, p.x as f32, p.y as f32);
+            let mid = |i: usize, j: usize| at(spot(0.5 * (poly[i].0 + poly[j].0), 0.5 * (poly[i].1 + poly[j].1)));
+            h.mean(at(p), mid(1, 2) - mid(3, 0), mid(2, 3) - mid(0, 1), e)
+        };
         if let Some(h) = &self.heat
             && rho < 2.0 * side
         {
-            // No azimuth to speak of: the turn of the cosine from the edges.
-            let at = |p: Spot| h.cosine(t_of(p.mu) as f32, p.x as f32, p.y as f32);
-            let mid = |i: usize, j: usize| at(spot(0.5 * (poly[i].0 + poly[j].0), 0.5 * (poly[i].1 + poly[j].1)));
-            take(t_of(mu_c), a0, Some(h.mean(at(p), mid(1, 2) - mid(3, 0), mid(2, 3) - mid(0, 1), e)));
+            // No azimuth to speak of.
+            take(t_of(mu_c), a0, Some(across(h)));
             return out;
         }
         // mu = S h with S constant over the cell: mean and variance of mu in
@@ -530,7 +535,18 @@ impl<const NB: usize> DiscImage<NB> {
             // Halves of the cell meet in its middle, a quarter of its width
             // from their centres, where the nodes stand 1/sqrt(12) of it away.
             let f = 0.75f32.sqrt();
-            [0, 1].map(|k| h.mean(f.mul_add(c[k] - mid, mid), f * (c[1] - c[0]), b[k], e))
+            let mut p = [0, 1].map(|k| h.mean(f.mul_add(c[k] - mid, mid), f * (c[1] - c[0]), b[k], e));
+            if side < 0.03 * h_c * h_c && a0 > 1.0 - 1e-9 {
+                // Clear of the limb the cosine is linear over the cell: its
+                // sides give the mean, the halves only their difference.
+                let all = across(h);
+                for k in 0..NB {
+                    let d = all[k] - 0.5 * (p[0][k] + p[1][k]);
+                    p[0][k] += d;
+                    p[1][k] += d;
+                }
+            }
+            p
         });
         for k in 0..2 {
             take(t_of(mu[k]), 0.5 * a0, heat.map(|h| h[k]));

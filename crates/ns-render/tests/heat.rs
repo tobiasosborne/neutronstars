@@ -71,11 +71,10 @@ fn a_smooth_map_changes_nothing() {
 }
 
 /// Midpoint samples of the radiance itself, PSF included, across the cusp.
-#[test]
-fn a_cusp_is_averaged_over_its_pixels() {
+fn cusp_error(tilt: [f64; 3], pixels: impl Fn((f64, f64)) -> Vec<(usize, usize)>) -> (usize, f64) {
     let (o, c) = (optics(1e7), camera());
     let ev = o.event(0.0);
-    let axis = unit(add(comb(ev.r_hat, 0.25, ev.orbit_normal, 0.7), scale(cross(ev.r_hat, ev.orbit_normal), 0.7)));
+    let axis = unit(add(comb(ev.r_hat, tilt[0], ev.orbit_normal, tilt[1]), scale(cross(ev.r_hat, ev.orbit_normal), tilt[2])));
     let s = Mapped { axis, t: cusp, split: true };
     let sc = scene(&o, &s, None, None);
     let f = render_frame(&sc, &c, 0.0, &NU8);
@@ -84,11 +83,8 @@ fn a_cusp_is_averaged_over_its_pixels() {
     let lens = o.lens(ev.r_cm);
     let geom = DiscGeom::new(&c, &view, &lens::LensTable::new(&*lens));
     let top = f.i.iter().copied().fold(0f32, f32::max) as f64;
-    let (cx, cy) = geom.center_px.unwrap();
     let (mut worst, mut across) = (0f64, 0);
-    for y in ((cy - 100.0) as usize..(cy + 100.0) as usize).step_by(3) {
-        // A slanted line of pixels.
-        let x = cx as usize + 13 + y / 9;
+    for (x, y) in pixels(geom.center_px.unwrap()) {
         const N: usize = 64;
         let (mut sum, mut lo, mut hi) = (0.0, f64::MAX, f64::MIN);
         for j in 0..4 * N {
@@ -115,8 +111,28 @@ fn a_cusp_is_averaged_over_its_pixels() {
         across += (lo < 0.0 && hi > 0.0) as usize;
         worst = worst.max((got - sum).abs() / top);
     }
-    println!("cusp: {across} pixels across it, largest error {worst:.1e} of the peak (tol 1e-4)");
-    assert!(across > 0 && worst < 1e-4);
+    (across, worst)
+}
+
+#[test]
+fn a_cusp_is_averaged_over_its_pixels() {
+    // A slanted column of pixels, and the middle of the disc, where cells have
+    // no azimuth, with the cusp running through it in three directions.
+    let column = |(cx, cy): (f64, f64)| ((cy - 100.0) as usize..(cy + 100.0) as usize).step_by(3).map(|y| (cx as usize + 13 + y / 9, y)).collect::<Vec<_>>();
+    let middle = |(cx, cy): (f64, f64)| (0..25).map(|k| (cx as usize + k % 5 - 2, cy as usize + k / 5 - 2)).collect::<Vec<_>>();
+    // Pixels half way to the limb, the cusp along their rows: the worst case,
+    // because the weight of the PSF is constant over each half-pixel cell. The
+    // error then swings with the place of the cusp in its cell, to 3e-4 for
+    // this cusp, which is steeper than heat conduction makes it.
+    let rows = |(cx, cy): (f64, f64)| (0..8).flat_map(|k| (0..60).step_by(3).map(move |j| (cx as usize + 40 + k, cy as usize - 30 + j))).collect::<Vec<_>>();
+    let mut cases = vec![("column", cusp_error([0.25, 0.7, 0.7], column), 1e-4), ("rows", cusp_error([0.2, 1.0, 0.0], rows), 4e-4), ("rows", cusp_error([-0.2, 1.0, 0.0], rows), 4e-4)];
+    for tilt in [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.003, 0.8, -0.6]] {
+        cases.push(("middle", cusp_error(tilt, middle), 1e-4));
+    }
+    for (name, (across, worst), tol) in cases {
+        println!("{name}: {across} pixels across the cusp, largest error {worst:.1e} of the peak (tol {tol:.0e})");
+        assert!(across > 0 && worst < tol);
+    }
 }
 
 fn bspline(x: f64) -> f64 {
