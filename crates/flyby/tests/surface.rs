@@ -247,3 +247,47 @@ fn mapped_star_flux_through_the_transition() {
         assert!(jump.abs() < 1e-6);
     }
 }
+#[test]
+#[ignore]
+fn zz_thin_probe() {
+    let (_, s) = models().remove(4);
+    let t0 = std::time::Instant::now();
+    let node = |k: &str, d: usize| std::env::var(k).map_or(d, |v| v.parse().unwrap());
+    let nd = Nodes { hemisphere: node("NH", 21), t: node("NT", 49), phi: node("NP", 32), per_e_fold: node("NE", 8) };
+    let m = Magnetised::new(&s.star, (4.75e14, 1.4e15), nd).unwrap();
+    println!("built {:.1} s", t0.elapsed().as_secs_f64());
+    let mut rows = vec![];
+    for i in 0..3000u64 {
+        let u = |k: u64| mock::uniform(11 + k, i);
+        let z = 2.0 * u(0) - 1.0;
+        let (r, a) = ((1.0 - z * z).sqrt(), 6.2831853 * u(1));
+        let n = unit([r * a.cos(), r * a.sin(), z]);
+        let (e1, e2) = perp_basis(n);
+        let mu = u(2);
+        let b = 6.2831853 * u(3);
+        let k = unit(comb(n, mu, comb(e1, b.cos(), e2, b.sin()), (1.0 - mu * mu).sqrt()));
+        let q = m.star.patch(n, 0.0);
+        let (mut x, mut y) = ([[0.0; 4]; 3], [[0.0; 4]; 3]);
+        m.radiance(n, k, 0.0, &NU, &mut x);
+        m.direct(n, k, 0.0, &NU, &mut y);
+        let kb = dot(k, q.b_hat).abs().clamp(0.0, 1.0).acos();
+        for j in 0..3 {
+            let p = ns_core::spectral::planck_nu(NU[j], q.t_s);
+            let e = |c: usize| (x[j][c] - y[j][c]) / p;
+            rows.push((e(0), e(1), e(2), y[j][0] / p, kb, dot(m.star.magnetic_axis(0.0), n), mu, NU[j]));
+        }
+    }
+    let rms = |f: &dyn Fn(&(f64, f64, f64, f64, f64, f64, f64, f64)) -> bool, c: usize| { let v: Vec<f64> = rows.iter().filter(|r| f(r)).map(|r| [r.0, r.1, r.2][c]).collect(); (v.iter().map(|v| v * v).sum::<f64>() / v.len().max(1) as f64).sqrt() };
+    for (a, b) in [(0.0, 0.05), (0.05, 0.1), (0.1, 0.2), (0.2, 0.4), (0.4, 0.8), (0.8, 1.6)] {
+        println!("angle k,B {a}..{b}: rms I {:.1e} Q {:.1e} U {:.1e}, n {}", rms(&|r| r.4 >= a && r.4 < b, 0), rms(&|r| r.4 >= a && r.4 < b, 1), rms(&|r| r.4 >= a && r.4 < b, 2), rows.iter().filter(|r| r.4 >= a && r.4 < b).count());
+    }
+    for (a, b) in [(0.0, 0.01), (0.01, 0.05), (0.05, 0.2), (0.2, 0.6), (0.6, 1.0)] {
+        println!("|cos theta_B| {a}..{b}: rms I {:.1e}", rms(&|r| r.5.abs() >= a && r.5.abs() < b, 0));
+    }
+    for (a, b) in [(0.0, 0.05), (0.05, 0.2), (0.2, 0.6), (0.6, 0.9), (0.9, 1.0)] {
+        println!("mu {a}..{b}: rms I {:.1e}", rms(&|r| r.6 >= a && r.6 < b, 0));
+    }
+    for v in NU { println!("nu {v:e}: rms I {:.1e}, mean I {:.3}", rms(&|r| r.7 == v, 0), rows.iter().filter(|r| r.7 == v).map(|r| r.3).sum::<f64>() / (rows.len() / 3) as f64); }
+    rows.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+    for r in &rows[..14] { println!("{:+.2e} I {:.3} angle kB {:.3} cosB {:+.4} mu {:.3} nu {:.1e}", r.0, r.3, r.4, r.5, r.6, r.7); }
+}
