@@ -15,7 +15,7 @@ use crate::frame::{Frame, RUN, Spin};
 use crate::pixel::*;
 use crate::real::{Dd, Real};
 use crate::simd::{Op, Portable, Scalar, Vector, Wide};
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
 /// The arithmetic of the bounds is `f64` itself; every result is widened by
@@ -35,9 +35,12 @@ impl<const F: u32> Iv<F> {
     const UNIT: f64 = 1.0 / (1u64 << (F + 1)) as f64;
     /// Below this, products lose relative precision.
     const TINY: f64 = if F == 52 { f64::MIN_POSITIVE } else { f32::MIN_POSITIVE as f64 };
+    /// Above this, they are lost.
+    const HUGE: f64 = if F == 52 { f64::MAX } else { f32::MAX as f64 };
 
     pub fn new(lo: f64, hi: f64, err: f64) -> Self {
         assert!(lo <= hi && err >= 0.0 && err.is_finite(), "interval [{lo}, {hi}] with error {err}");
+        assert!(lo.abs().max(hi.abs()) + err < Self::HUGE, "[{lo:e}, {hi:e}] leaves the range of the format");
         Iv { lo, hi, err, mask: 0 }
     }
     /// A number that is held exactly.
@@ -116,9 +119,11 @@ impl<const F: u32> Scalar for Iv<F> {
     const MISS: u8 = 0;
     const FRACTION: u32 = F;
     const U: f64 = Self::UNIT;
-    /// A literal. The multiples of pi are not `f64` numbers.
+    /// A literal: exact if it is a short binary fraction, otherwise (multiples of
+    /// pi, thirds) an `f64` within half a unit of what is meant.
     fn of(x: f64) -> Self {
-        let e = if [PI, FRAC_PI_2, FRAC_PI_4].contains(&x.abs()) { 4e-17 * x.abs() } else { 0.0 };
+        let short = x.to_bits() & 0xF_FFFF == 0;
+        let e = if short { 0.0 } else { 0.5 * f64::EPSILON * x.abs() };
         Iv::new(x, x, e + if F == 52 { 0.0 } else { (x - x as f32 as f64).abs() })
     }
     fn val(self) -> f64 {
@@ -135,7 +140,14 @@ impl<const F: u32> Scalar for Iv<F> {
     }
     fn madd(self, a: Self, b: Self) -> Self {
         let ([lo, hi], e) = self.times(a);
-        Self::round(lo + b.lo, hi + b.hi, e + b.err)
+        // the sum may cancel: widen the product by its own rounding first
+        let w = WIDEN * lo.abs().max(hi.abs());
+        Self::round(lo - w + b.lo, hi + w + b.hi, e + b.err)
+    }
+    fn square(self) -> Self {
+        let p = self * self;
+        let least = nearest_zero((self.lo, self.hi)).powi(2) * (1.0 - WIDEN);
+        Iv { lo: p.lo.max(least), ..p }
     }
     /// Root of an exact value `>= 0`.
     fn root(self) -> Self {
@@ -369,31 +381,90 @@ fn nearest_zero((a, b): (f64, f64)) -> f64 {
     if a > 0.0 { a } else { (-b).max(0.0) }
 }
 
-/// Sight stage of a frame, `(star pixels, sky pixels)`, over the whole image.
+/// Sight stage for unit vectors of any direction, which [`Frame::trace_sights`],
+/// [`Frame::trace_points`] and equidistant rows use.
+///
+/// Relative error of the components, first two cases:
+/// - a given vector is divided by its length: 2.5 u for the length, 1 u;
+/// - a pinhole position has 3 u (difference, `invf`, product), so `q + 1` has at
+///   most 9 u, `k = 1/sqrt(q + 1)` 6.5 u and `x k` 10.5 u.
+/// - an equidistant position is a sum of two such numbers below `3 pi`
+///   (`x0 + i invf`) with less than `6 pi u`; the rest is audited.
+fn sight_errors_anywhere(f: &Frame, e_lo: f64) -> SightErrors {
+    type D = Iv<52>;
+    const U: f64 = Iv::<52>::UNIT;
+    let c = wide(&constants::<52>(&f.c));
+    let m3 = [0, 1, 2, 3].map(|j| f.c.form[j][3]);
+    // one box per lane
+    let mut out = SightErrors::default();
+    let mut add = |n: Sights<D>, len: usize| {
+        let n = Sights(n.0.map(|a| a.map(|x| x.within(-1.0, 1.0))));
+        for i in 0..len {
+            out = out.max(SightErrors::of(&n.sight(i, lane(D::exact(0.0, 0.0)), &c), 1.0, e_lo, 0.0, m3));
+        }
+    };
+    let none = D::exact(0.0, 0.0);
+    let boxes = |a: f64, b: f64, n: usize, c: f64, d: f64, m: usize| -> Vec<[(f64, f64); 2]> {
+        parts(a, b, n).flat_map(|x| parts(c, d, m).map(move |y| [x, y])).collect()
+    };
+    for some in boxes(0.0, PI, 16, 0.0, TAU, 16).chunks(RUN) {
+        let mut n = Sights([[none; RUN]; 3]);
+        for (i, [t, p]) in some.iter().enumerate() {
+            let ([ct, st], [cp, sp]) = (cos_sin(t.0, t.1), cos_sin(p.0, p.1));
+            let side = |a: [f64; 2]| [(a[0] * st[1]).min(a[0] * st[0]), (a[1] * st[1]).max(a[1] * st[0])];
+            for (k, a) in [side(cp), side(sp), ct].into_iter().enumerate() {
+                n.0[k][i] = D::new(a[0], a[1], 11.0 * U * a[0].abs().max(a[1].abs()));
+            }
+        }
+        add(n, some.len());
+    }
+    if f.equidistant {
+        let near = |[x, y]: &[(f64, f64); 2]| nearest_zero(*x).hypot(nearest_zero(*y)) <= PI * (1.0 + 1e-9);
+        let all: Vec<_> = boxes(-PI, PI, 32, -PI, PI, 32).into_iter().filter(near).collect();
+        for some in all.chunks(RUN) {
+            let (mut x, mut y) = ([none; RUN], [none; RUN]);
+            for (i, [a, b]) in some.iter().enumerate() {
+                (x[i], y[i]) = (D::new(a.0, a.1, 6.0 * PI * U), D::new(b.0, b.1, 6.0 * PI * U));
+            }
+            let mut n = Sights([[none; RUN]; 3]);
+            project::<Lane<52>>(&x, &y, true, &mut n);
+            add(n, some.len());
+        }
+    }
+    out
+}
+
+/// Sight stage of a frame, `(star pixels, sky pixels)`: the rows of the image
+/// and, in double precision, any other sight line.
 fn sight_errors(f: &Frame, single: bool) -> (SightErrors, SightErrors) {
     type D = Iv<52>;
     let (beta, gamma) = speed(&f.cam);
-    let e_lo = gamma * (1.0 - beta);
+    // gamma (1 - beta) without cancellation
+    let e_lo = 1.0 / (gamma * (1.0 + beta)) * (1.0 - 1e-15);
     let cd = constants::<52>(&f.c);
     let cw = wide(&cd);
-    let cs = wide(&constants::<23>(&f.c));
+    let cs = single.then(|| wide(&constants::<23>(&f.c)));
     let (hx, hy, run) = (f.cam.cx, f.cam.cy, RUN as f64);
     let m3 = [0, 1, 2, 3].map(|j| f.c.form[j][3]);
     let invf = f.c.invf;
     let pos = Iv::exact(0.0, run - 1.0);
     let mut out = (SightErrors::default(), SightErrors::default());
+    if !single {
+        let e = sight_errors_anywhere(f, e_lo);
+        out = (e, e);
+    }
     for (y0, y1) in parts(-hy, hy, 8) {
         let y = D::exact(y0, y1) * cd.invf;
         // x0: first pixel of a run
         for (x0, x1) in parts(-hx, hx, 8) {
             let l_lo = 1f64.hypot(nearest_zero((x0, x1 + run)) * invf).hypot(nearest_zero((y0, y1)) * invf);
             let x = D::exact(x0, x1) * cd.invf;
-            if single {
+            if let Some(cs) = &cs {
                 let half = 0.5 * run * invf;
                 // remainder of the series of |n|, DERIVATION.md
                 let lost = 1.0 / 7.0 * (half / l_lo).powi(7) * l_lo * 1.11;
                 let row = Row32::<Iv<23>>::new(&cd, x, y);
-                let far = SightErrors::of(&row.sight(0, lane(pos.cast()), &cs), l_lo, e_lo, lost, m3);
+                let far = SightErrors::of(&row.sight(0, lane(pos.cast()), cs), l_lo, e_lo, lost, m3);
                 // on a star pixel |q| <= E, so the middle of its run is not far
                 let mut near = Row32::<Iv<23>>::new(&cd, x, y);
                 let long = Row32::<D>::new(&cd, x, y);
@@ -404,7 +475,7 @@ fn sight_errors(f: &Frame, single: bool) -> (SightErrors, SightErrors) {
                     // rounded to f32, and once more by the nudge
                     near.k[j] = Iv::with_bounds([-size, size, long.k[j].err]).plus(Iv::<23>::U * size);
                 }
-                out.0 = out.0.max(SightErrors::of(&near.sight(0, lane(pos.cast()), &cs), l_lo, e_lo, lost, m3));
+                out.0 = out.0.max(SightErrors::of(&near.sight(0, lane(pos.cast()), cs), l_lo, e_lo, lost, m3));
                 out.1 = out.1.max(far);
                 continue;
             }
@@ -413,14 +484,6 @@ fn sight_errors(f: &Frame, single: bool) -> (SightErrors, SightErrors) {
                 let e = SightErrors::of(&s, l_lo, e_lo, 0.0, m3);
                 out = (out.0.max(e), out.1.max(e));
             }
-            // trace_points and equidistant rows: unit vectors
-            let mut n = Sights([[D::exact(0.0, 0.0); RUN]; 3]);
-            project::<Lane<52>>(&[x; RUN], &[y; RUN], f.equidistant, &mut n);
-            for a in &mut n.0 {
-                a[0] = a[0].within(-1.0, 1.0);
-            }
-            let e = SightErrors::of(&n.sight(0, lane(pos), &cw), 1.0, e_lo, 0.0, m3);
-            out = (out.0.max(e), out.1.max(e));
         }
     }
     let nudge = if single { NUDGE32 } else { NUDGE } / e_lo;
@@ -474,7 +537,7 @@ fn node_errors<S: Scalar, const N: usize>(f: &Frame, m: &Maps<S, N>, fit: &crate
                 let y = arg(mid, inv, t) + of(y0);
                 let y = if y.hi > 2.0 { of(2.0) } else { y };
                 let sx = (y * (of(2.0) - y)).sqrt();
-                let (cc, ss) = if sx.hi < 1e-12 {
+                let (cc, ss) = if sx.hi < 1e-12 && y.hi > 1.0 {
                     (one, ends.vc / Ends::rtq(ends.vc))
                 } else {
                     let (s, c) = exact::sweep(ends.vc, sx, one - y).sin_cos();
@@ -527,8 +590,8 @@ fn certify<S: Scalar, const F: u32, const N: usize>(
     let l = lane::<F>;
     let one = Iv::<F>::exact(1.0, 1.0);
     let kappa = f.kappa;
-    // relative change of E with the static direction of the sight line
-    let drift = beta / (1.0 - beta);
+    // relative change of E with the static direction: gamma beta/(gamma (1 - beta))
+    let drift = beta * (1.0 + beta) * gamma * gamma;
     let mode = Mode { spin: m.spin, vectors: true, near: f.near };
     // series in the spin, see `Spin::of`
     let series = if m.spin == Spin::Fast { 2e-17 } else { u };
@@ -568,6 +631,7 @@ fn certify<S: Scalar, const F: u32, const N: usize>(
                 let e = star_in.q + star_in.e;
                 // K_in against the one that belongs to q/E
                 let slip = star_in.k_in + star_in.e + kappa * kappa * s1 / kin(w0) * e;
+                let cos_lo = kin(w0);
                 let k_in = Iv::exact(kin(w0), kin(w1).min(1.0 + 1e-15)).plus(if f.near { slip } else { 0.0 });
                 let leg = |k: usize, d: f64| {
                     let size = star_in.size[k];
@@ -583,15 +647,27 @@ fn certify<S: Scalar, const F: u32, const N: usize>(
                 let (nu, kk_err) = (get(num).err, get(kk).err);
                 let (w2, s2) = (Iv::<F>::exact(w0 * w0, w1 * w1), [s0 * s0, s1 * s1]);
                 // near the limb the displaced sight line is the one with this
-                // cos(alpha), elsewhere the one with this q/E
-                let (d, num, eta) = if w0 < 0.5 {
-                    let radial = nu / (2.0 * s0);
-                    (radial.hypot(e) + e * nu, w2, radial / s0)
+                // cos(alpha) and the azimuth of this q, elsewhere the one with
+                // this q/E. `turn`: its angle to the true one. sin(xi) = kappa |q|/E,
+                // so a radial step d takes kappa d/cos(xi), one across kappa d
+                let (turn, num, eta) = if w0 >= 0.5 {
+                    (e / (cos_lo / kappa - 2.0 * e), w2.plus(nu), 0.0)
+                } else if f.near {
+                    // cos(alpha) comes from K_in/E = cos(xi) alone; the products
+                    // that turn one into the other add below 3.1 u cos(xi)
+                    let cos_hi = kin(w1).min(1.0);
+                    let dk = star_in.k_in + (star_in.e + 3.1 * u) * cos_hi;
+                    let square = dk * (2.0 * cos_hi + dk) / (kappa * kappa);
+                    let radial = square / (2.0 * s0 - square);
+                    ((dk / (kappa * s0 - dk)).hypot(kappa * e), w2, (radial + e) / s0)
                 } else {
-                    (e, w2.plus(nu), 0.0)
+                    let radial = nu / (2.0 * s0 - nu);
+                    let d = radial + e;
+                    (d / (cos_lo / kappa - 2.0 * d), w2, radial / s0)
                 };
-                shift = shift.max(d);
-                let camera = d * kappa * gamma * (1.0 + beta);
+                assert!(turn >= 0.0 && turn.is_finite(), "no bound for sight lines at cos(alpha) = {w0}: {star_in:?}");
+                shift = shift.max(turn);
+                let camera = turn * gamma * (1.0 + beta);
                 let kk = Iv::new(s2[0], s2[1], kk_err + 2.0 * eta * s2[1] * (1.0 + eta));
                 let p = sight(q1.plus(eta * q1.mag()), q2.plus(eta * q2.mag()), camera);
                 let mut a = emission(&p, l(num), &c);
@@ -617,6 +693,9 @@ fn certify<S: Scalar, const F: u32, const N: usize>(
                 let [dir, k] = vectors(&c, mode, &r);
                 out.direction = out.direction.max(e3(dir) + map_error).max(e3(k) + tilt * map_error);
                 let place = e3([r.x, r.y, r.z]) + map_error;
+                // a displacement p at distance rho from the spin axis turns the
+                // longitude by at most asin(p/rho), or pi if p > rho
+                let place = PI * place;
                 // rho = hypot(x, y)(1 + 2 u)
                 let azimuth = l(Iv::exact(-PI, PI));
                 let lon = get(longitude(&c, &r, &Angles { colat: azimuth, azimuth, ip: azimuth })).err;
@@ -625,17 +704,25 @@ fn certify<S: Scalar, const F: u32, const N: usize>(
                 out.cos_em = out.cos_em.max(get(r.cos_em).err + series);
                 out.delay = out.delay.max(get(r.delay).err);
                 let g = get(r.g);
-                out.g_rel = out.g_rel.max(g.err / g.lo + star_in.e + drift * kappa * d + series);
+                out.g_rel = out.g_rel.max(g.err / g.lo + star_in.e + drift * turn + series);
                 // |(az, bz)| = |q| sqrt(1 - n_right^2), |(ce, sn)| = |q| G sin(alpha_em)
                 let chi = length(&[r.pa, r.pb].map(|x| get(x).err)) * get(a[2]).hi / (POL_SCALE * s0 * s0);
                 out.pol = out.pol.max(2.0 * chi + angle.doubling);
             }
         }
     }
-    out.shift_star = shift * kappa * gamma * (1.0 + beta);
+    out.shift_star = shift * gamma * (1.0 + beta);
 
     let map = m.sky.cast::<Iv<F>>();
     let mut shift = 0f64;
+    // change of xi when 1 - cos(xi) changes by dy, xi in a box with sin >= s0:
+    // dy >= h (s0 - h), and dy >= 1 - cos h as long as xi <= pi/2; used for
+    // Y < 1.6, where s0 < 0.8 means xi < pi/2
+    let turn_of = |dy: f64, s0: f64| {
+        assert!(dy < 0.08, "no bound for sky sight lines: 1 - cos(xi) is uncertain by {dy}");
+        let z = dy / (s0 * s0);
+        if z <= 0.125 { dy / s0 * (1.0 + 1.4 * z) } else { 1.12 * (2.0 * dy).sqrt() }
+    };
     // from here on the sight line is found from q, not from Y
     const BACK: f64 = 1.6;
     for i in 0..map.len() {
@@ -690,11 +777,11 @@ fn certify<S: Scalar, const F: u32, const N: usize>(
                         // of a sight line with this q only through K_in
                         let c0 = 1.0 - yb;
                         let k_slip = |c: f64| c * (sky_in.k_in + sky_in.e) + kappa * s1 * slip;
-                        (dy / s0, q * (k_slip(1.0 - ya) / (1.0 + c0).powi(2) + 4.0 * u), 0.0)
+                        (turn_of(dy, s0), q * (k_slip(1.0 - ya) / (1.0 + c0).powi(2) + 5.0 * u), 0.0)
                     } else if ya < BACK {
-                        // Y = 1 - K_in/E
-                        let d = dy / s0;
-                        (d, slip + cos * d / kappa, 0.0)
+                        // Y = 1 - K_in/E; across the plane of the ray q decides
+                        let d = turn_of(dy, s0);
+                        (d.hypot(kappa * slip), slip + cos * d / kappa, 0.0)
                     } else {
                         let d = kappa * slip / (BACK - 1.0);
                         (d, 0.0, dy + s1 * d)

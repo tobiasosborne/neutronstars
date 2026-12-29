@@ -5,10 +5,13 @@ use ns_gr::frame::*;
 mod common;
 use common::*;
 
-/// Upper limits: shift of the sight line on the star (star radii) and on the
+/// Upper limits: shift of the sight line on the star (star radii, at least 0.01 rad) and on the
 /// sky (rad), direction, angles, cos_em, g (relative), delay (of the light time), pol.
-const F64: [f64; 8] = [1e-13, 3e-13, 4e-13, 1e-13, 1e-13, 2e-13, 1e-13, 1e-14];
-const F32: [f64; 8] = [3e-6, 1e-5, 1e-5, 1e-5, 1e-6, 6e-6, 1e-5, 1e-6];
+/// These are sizes to notice a regression by, a little above what the printed table shows.
+/// The largest come from the camera at 0.4 c (all shifts), from the pulsar with f32
+/// (long f32 products in g) and from the camera 1.2 cm above the surface (cos_em).
+const F64: [f64; 8] = [5e-13, 1.2e-12, 1e-12, 2e-13, 1.5e-13, 8e-13, 1e-13, 1e-14];
+const F32: [f64; 8] = [4e-6, 1.2e-5, 1.2e-5, 2e-5, 1e-6, 7e-6, 1e-5, 1e-6];
 
 #[test]
 fn certificates_are_small_for_all_scenes() {
@@ -17,7 +20,7 @@ fn certificates_are_small_for_all_scenes() {
         let f = Frame::new(&star, &cam);
         for (tier, c, limit) in [("f64", f.certificate(), F64), ("f32", f.certificate32(), F32)] {
             let unit = cam.event().r / ns_gr::exact::C_CGS;
-            let x = [c.shift_star / f.limb().radius, c.shift_sky, c.direction, c.angles, c.cos_em, c.g_rel, c.delay / unit, c.pol];
+            let x = [c.shift_star / f.limb().radius.max(1e-2), c.shift_sky, c.direction, c.angles, c.cos_em, c.g_rel, c.delay / unit, c.pol];
             println!("{tier} {name:26} {}", x.map(|v| format!("{v:.1e}")).join(" "));
             assert!(x.iter().zip(limit).all(|(x, l)| *x > 0.0 && *x <= l), "limits {limit:?}");
         }
@@ -32,11 +35,12 @@ fn sweep(seed: u64) {
     let mut worst = [[0f64; 8]; 2];
     let mut at = [[0usize; 8]; 2];
     const N: usize = 40;
-    // The direction of the star's centre is given to f64 rounding: 1e-16 rad
-    // is 1e-16 r/R star radii, however exact the kernel. 5e-15 rad is allowed.
+    // Any sight line, inside the image or not, is given to f64 rounding: 1e-16 rad
+    // is 1e-16 r/R star radii, however exact the kernel. 1.5e-14 rad is allowed
+    // (some ten roundings, times gamma^2 (1 + beta)^2 = 4 at 0.6 c).
     let limits = |t: usize, distance: f64| match t {
-        0 => [5e-13 + 5e-15 * distance, 3e-13, 1e-12, 3e-13, 1.5e-13, 2e-13, 2e-13, 1e-14],
-        _ => [4e-5, 4e-5, 6e-5, 3e-5, 2e-5, 3e-5, 2e-5, 1e-6],
+        0 => [5e-13 + 1.5e-14 * distance, 3e-13, 1e-12, 4e-13, 1.5e-13, 2e-13, 2e-13, 1e-14],
+        _ => [4e-5, 4e-5, 6e-5, 6e-5, 2e-5, 3e-5, 2e-5, 1e-6],
     };
     for i in 0..N {
         let comp = if i % 4 == 0 { 1.6 } else { 1.6 * 25f64.powf(rng.u().powi(2)) };

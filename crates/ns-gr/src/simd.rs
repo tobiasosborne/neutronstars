@@ -35,6 +35,11 @@ pub trait Scalar:
     fn next_down(self) -> Self;
 
     fn madd(self, a: Self, b: Self) -> Self;
+    /// The audit scalar knows that a square is not negative.
+    #[inline(always)]
+    fn square(self) -> Self {
+        self * self
+    }
     fn root(self) -> Self;
     fn round_even(self) -> Self;
     fn arith(self, o: Self, op: Op) -> Self;

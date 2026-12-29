@@ -47,7 +47,7 @@ pub struct Frame {
     vectors: bool,
     pub(crate) equidistant: bool,
     pub(crate) near: bool,
-    /// the `f32` rows converge for this focal length
+    /// the frame fits the range of the `f32` rows, see [`Frame::trace_run32`]
     pub(crate) narrow: bool,
 }
 
@@ -97,6 +97,13 @@ fn sky_functions(vc: f64, kappa: f64, y: f64) -> [f64; 2] {
     [c, kappa * s / sx]
 }
 
+/// Range of the `f32` rows: longest `|n|` in focal lengths (field angle 86
+/// degrees), Lorentz factor (the certified displacement grows like `gamma^3`),
+/// and `sin` of the star's angular radius (its inverse is squared).
+const CORNER_32: f64 = 16.0;
+const GAMMA_32: f64 = 2.0;
+const KAPPA_32: f64 = 1e-12;
+
 impl Frame {
     pub fn new(star: &Star, cam: &Camera) -> Frame {
         let ev = &cam.ev;
@@ -120,7 +127,11 @@ impl Frame {
         let avx = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
         #[cfg(not(target_arch = "x86_64"))]
         let avx = false;
+        // refuses stars that are too compact now, not at the first pixel
+        bound::row(x_r);
         let half_run = 0.5 * RUN as f64 / f_px;
+        let corner = 1f64.hypot(cam.cx / f_px).hypot(cam.cy / f_px);
+        let fits32 = corner <= CORNER_32 && ev.gamma <= GAMMA_32 && kappa >= KAPPA_32;
         Frame {
             cam: *cam,
             star: *star,
@@ -141,7 +152,7 @@ impl Frame {
             vectors: true,
             equidistant,
             near: c.kappa2 > 0.5,
-            narrow: half_run <= ROW32_MAX,
+            narrow: half_run <= ROW32_MAX && fits32,
         }
     }
 
@@ -232,8 +243,10 @@ impl Frame {
     }
 
     /// The same in single precision, twice as many pixels per instruction.
-    /// Bounds: [`Frame::certificate`]. Wide fields (focal length below 330 px)
-    /// and equidistant images are traced in double precision and rounded.
+    /// Bounds: [`Frame::certificate32`]. What single precision cannot hold is
+    /// traced in double precision and rounded: focal lengths below 696 px,
+    /// equidistant images, field angles beyond 86 degrees, cameras with
+    /// `gamma > 2` or farther than `1e12` star radii.
     pub fn trace_run32(&self, i0: u32, j: u32, len: usize, out: &mut Run32) {
         if self.equidistant || !self.narrow {
             let mut run = Run::new();
@@ -257,7 +270,8 @@ impl Frame {
         kernel::<Lanes32, _, N32>(m, mode, &Row32::<f32>::new(&self.c, x0, y), len, out);
     }
 
-    /// Trace arbitrary continuous pixel positions (at most RUN).
+    /// Trace arbitrary continuous pixel positions (at most RUN), inside the
+    /// image or not.
     pub fn trace_points(&self, xs: &[f64], ys: &[f64], out: &mut Run) {
         assert!(xs.len() == ys.len() && xs.len() <= RUN, "{} x and {} y positions, RUN = {RUN}", xs.len(), ys.len());
         let (mut px, mut py) = ([0.0; RUN], [0.0; RUN]);
@@ -265,10 +279,12 @@ impl Frame {
             assert!(x.is_finite() && y.is_finite(), "pixel position ({x}, {y})");
             px[i] = (x - self.cam.cx) * self.c.invf;
             py[i] = (self.cam.cy - y) * self.c.invf;
+            let field = px[i].hypot(py[i]);
             assert!(
-                !self.equidistant || px[i].hypot(py[i]) <= std::f64::consts::PI,
+                !self.equidistant || field <= std::f64::consts::PI,
                 "equidistant position ({x}, {y}) is beyond a field angle of pi"
             );
+            assert!(field < 1e100, "position ({x}, {y}) is {field:e} focal lengths off the axis");
         }
         self.trace_plane(&px, &py, xs.len(), out);
     }
@@ -286,16 +302,18 @@ impl Frame {
         self.trace_vectors(&n, len, out);
     }
 
-    /// Trace unit sight directions in camera axes (at most RUN).
+    /// Trace unit sight directions in camera axes (at most RUN). The length may
+    /// be off by `1e-12`; it is divided out.
     pub fn trace_sights(&self, n: &[V3], out: &mut Run) {
         assert!(n.len() <= RUN, "{} sight directions, RUN = {RUN}", n.len());
         let mut src = Sights([[0.0; RUN]; 3]);
         for (i, v) in n.iter().enumerate() {
-            assert!((norm(*v) - 1.0).abs() < 1e-12, "sight direction {v:?} is not a unit vector");
+            let len = norm(*v);
+            assert!((len - 1.0).abs() < 1e-12, "sight direction {v:?} is not a unit vector");
             // The kernel works on whole vectors: the last sight fills the rest.
             let end = if i + 1 == n.len() { RUN } else { i + 1 };
             for k in 0..3 {
-                src.0[k][i..end].fill(v[k]);
+                src.0[k][i..end].fill(v[k] / len);
             }
         }
         self.trace_vectors(&src, n.len(), out);
