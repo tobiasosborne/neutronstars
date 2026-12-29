@@ -7,6 +7,7 @@ pub mod atoms;
 pub mod bound;
 pub mod constants;
 pub mod coulomb;
+pub mod distorted;
 pub mod dual;
 pub mod eos;
 mod excess_table;

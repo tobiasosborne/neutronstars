@@ -1,6 +1,6 @@
 # Recomputation tree (rendered by truth/check.py; do not edit)
 
-roots: 67; nodes: 508; green: 210, yellow: 298, red: 0
+roots: 68; nodes: 512; green: 212, yellow: 300, red: 0
 
 - 🟡 **colour.reinhard-lwhite-limits** [stub/derivable] Limits of the Lwhite operator — 1 stub(s) below
   - 🟢 **colour.reinhard-white-operator** [leaf/convention] Global operator with burn-out Lwhite, Reinhard eq. 4
@@ -251,30 +251,55 @@ roots: 67; nodes: 508; green: 210, yellow: 298, red: 0
     - 🟢 **opacity.quantisation-parameter-beta-e** [owned/derivable] Electron quantisation parameter beta_e
       - (see above)
 
-- 🟡 **opacity.ff-force-correlator** [owned/derivable] Free-free logarithm as a force correlation function (derived here) — 1 stub(s) below
-  - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
-    - 🟢 **opacity.quantisation-parameter-beta-e** [owned/derivable] Electron quantisation parameter beta_e
-      - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
-      - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
-        - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
-        - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+- 🟡 **opacity.pair-absorption-weights** [owned/derivable] Bound electrons absorb with their bare Boltzmann factor (derived here) — 1 stub(s) below
+  - 🟢 **opacity.bound-response** [owned/derivable] Absorption, dispersion and scattering of moving atoms from one dipole response (derived here)
+    - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
+      - 🟢 **opacity.h-finite-mass-scaling** [owned/derivable] Finite proton mass for an atom at rest
+        - 🟢 **opacity.h-ground-state-transform** [owned/derivable] Hydrogen in a magnetic field with the Landau function divided out (derived here)
+          - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
+            - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
+      - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
+        - (see above)
+    - 🟢 **eos.saha-moving-atoms** [owned/derivable] Ionisation equilibrium with atoms at every transverse pseudomomentum
+      - 🟢 **eos.ideal-landau-gas** [owned/derivable] Ideal gas of electrons and protons in Landau levels
+        - 🟢 **eos.notation-electron-gas** [?/?] Magnetised degenerate-electron-gas symbols
+      - 🟢 **eos.occupation-probability** [owned/derivable] Occupation probability of an atomic state in the plasma (derived here)
+        - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
           - (see above)
-    - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
-      - 🟢 **opacity.notation-opacity-symbols** [?/?] Opacity, cross-section and collision-frequency symbols
-  - 🟡 **opacity.ff-cross-section-finite-proton-mass** [owned/derivable] Free-free cross section with finite proton mass (PC03 main result)
-    - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
+      - 🟢 **eos.coulomb-linear-response** [owned/derivable] Coulomb free energy of electrons and protons with linearly responding electrons
+        - 🟢 **eos.hnc-functional** [owned/derivable] Hypernetted-chain free energy of a one-component plasma
+      - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
+        - (see above)
+  - 🟢 **eos.saha-moving-atoms** [owned/derivable] Ionisation equilibrium with atoms at every transverse pseudomomentum
+    - (see above)
+  - 🟡 **opacity.ff-distorted-waves** [owned/derivable] Free-free absorption with the exact motion along a quantising field (derived here)
+    - 🟡 **opacity.ff-force-correlator** [owned/derivable] Free-free logarithm as a force correlation function (derived here)
       - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
-        - (see above)
-      - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
-        - (see above)
-    - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
-      - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
-        - (see above)
-    - 🟡 **opacity.approx-ff-non-born-correction** [stub/fit] Born free-free Coulomb logarithm rescaled to the non-Born Gaunt factor
-      - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
-        - (see above)
-      - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
-        - (see above)
+        - 🟢 **opacity.quantisation-parameter-beta-e** [owned/derivable] Electron quantisation parameter beta_e
+          - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+          - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
+            - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
+              - (see above)
+            - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+              - (see above)
+        - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+          - 🟢 **opacity.notation-opacity-symbols** [?/?] Opacity, cross-section and collision-frequency symbols
+      - 🟡 **opacity.ff-cross-section-finite-proton-mass** [owned/derivable] Free-free cross section with finite proton mass (PC03 main result)
+        - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
+          - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
+            - (see above)
+          - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+            - (see above)
+        - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
+          - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
+            - (see above)
+        - 🟡 **opacity.approx-ff-non-born-correction** [stub/fit] Born free-free Coulomb logarithm rescaled to the non-Born Gaunt factor
+          - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+            - (see above)
+          - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
+            - (see above)
+    - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
+      - (see above)
 
 - 🟡 **opacity.vacuum-coeffs-fit** [stub/fit] Analytic fits to the vacuum polarisation coefficients — 3 stub(s) below
   - 🟡 **opacity.vacuum-coeffs-weak-field** [owned/derivable] Vacuum polarisation coefficients, weak-field limit
@@ -1708,29 +1733,48 @@ roots: 67; nodes: 508; green: 210, yellow: 298, red: 0
 
 - 🟢 **obs.rxj1856-xray-pulsed-fraction-limit** [leaf/measured] RX J1856.5-3754 X-ray periodic variation upper limit (Burwitz+2003)
 
-- 🟢 **opacity.bound-response** [owned/derivable] Absorption, dispersion and scattering of moving atoms from one dipole response (derived here)
-  - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
-    - 🟢 **opacity.h-finite-mass-scaling** [owned/derivable] Finite proton mass for an atom at rest
-      - 🟢 **opacity.h-ground-state-transform** [owned/derivable] Hydrogen in a magnetic field with the Landau function divided out (derived here)
-        - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
-          - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
-    - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
-      - (see above)
-  - 🟢 **eos.saha-moving-atoms** [owned/derivable] Ionisation equilibrium with atoms at every transverse pseudomomentum
-    - 🟢 **eos.ideal-landau-gas** [owned/derivable] Ideal gas of electrons and protons in Landau levels
-      - 🟢 **eos.notation-electron-gas** [?/?] Magnetised degenerate-electron-gas symbols
-    - 🟢 **eos.occupation-probability** [owned/derivable] Occupation probability of an atomic state in the plasma (derived here)
+- 🟢 **opacity.autoionising-wing** [owned/derivable] False cyclotron wing of a state that autoionises (derived here)
+  - 🟢 **opacity.bound-response** [owned/derivable] Absorption, dispersion and scattering of moving atoms from one dipole response (derived here)
+    - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
+      - 🟢 **opacity.h-finite-mass-scaling** [owned/derivable] Finite proton mass for an atom at rest
+        - 🟢 **opacity.h-ground-state-transform** [owned/derivable] Hydrogen in a magnetic field with the Landau function divided out (derived here)
+          - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
+            - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
+      - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
+        - (see above)
+    - 🟢 **eos.saha-moving-atoms** [owned/derivable] Ionisation equilibrium with atoms at every transverse pseudomomentum
+      - 🟢 **eos.ideal-landau-gas** [owned/derivable] Ideal gas of electrons and protons in Landau levels
+        - 🟢 **eos.notation-electron-gas** [?/?] Magnetised degenerate-electron-gas symbols
+      - 🟢 **eos.occupation-probability** [owned/derivable] Occupation probability of an atomic state in the plasma (derived here)
+        - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
+          - (see above)
+      - 🟢 **eos.coulomb-linear-response** [owned/derivable] Coulomb free energy of electrons and protons with linearly responding electrons
+        - 🟢 **eos.hnc-functional** [owned/derivable] Hypernetted-chain free energy of a one-component plasma
       - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
         - (see above)
-    - 🟢 **eos.coulomb-linear-response** [owned/derivable] Coulomb free energy of electrons and protons with linearly responding electrons
-      - 🟢 **eos.hnc-functional** [owned/derivable] Hypernetted-chain free energy of a one-component plasma
-    - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
-      - (see above)
+  - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
+    - (see above)
 
 - 🟢 **opacity.gaunt-thermal-average** [owned/derivable] Maxwell average of the Gaunt factor
   - 🟢 **opacity.gaunt-ode** [owned/derivable] Gaunt factor as a real boundary problem (derived here)
     - 🟢 **opacity.gaunt-exact** [owned/derivable] Exact zero-field free-free Gaunt factor
       - 🟢 **const.rydberg-energy-joule** [leaf/measured] Rydberg energy in joules
+
+- 🟢 **opacity.pair-screening** [owned/derivable] Free pairs are rarer in a screening plasma (derived here)
+  - 🟢 **eos.coulomb-linear-response** [owned/derivable] Coulomb free energy of electrons and protons with linearly responding electrons
+    - 🟢 **eos.hnc-functional** [owned/derivable] Hypernetted-chain free energy of a one-component plasma
+  - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
+    - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
+      - 🟢 **opacity.quantisation-parameter-beta-e** [owned/derivable] Electron quantisation parameter beta_e
+        - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+        - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
+          - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
+          - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+            - (see above)
+      - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+        - 🟢 **opacity.notation-opacity-symbols** [?/?] Opacity, cross-section and collision-frequency symbols
+    - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+      - (see above)
 
 - 🟢 **opacity.two-fluid-response** [owned/derivable] Two-fluid dielectric response with friction (derived here)
   - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances

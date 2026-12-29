@@ -1024,6 +1024,83 @@ verified_by = "crates/ns-micro/tests/ffmag.rs"
 depends_on = ["opacity.coulomb-log-born-magnetic", "opacity.ff-cross-section-finite-proton-mass"]
 
 [[entry]]
+id = "opacity.ff-distorted-waves"
+kind = "equation"
+domain = "opacity"
+name = "Free-free absorption with the exact motion along a quantising field (derived here)"
+statement = "A pair of an electron and a proton keeps its guiding-centre distance r_c in a dipole transition. With both in given Landau levels it moves along the field in a one-dimensional potential V_NN(r_c,z); the exact waves of that potential, normalised in energy, replace the plane waves of the Born approximation. Free pairs then absorb several times less than Born: the attraction speeds the electrons up along the field and thins them out near the proton. The bound states of the same potential carry the difference, and the trace over both is the Born result times about exp(|V|/kT)."
+latex = '''\Lambda_\alpha=\frac{3\pi^2}{2\sqrt\mu\,Z}\int\!r_c\,dr_c\sum_{NN'}e^{-N\hbar\omega_{\rm cp}/kT}\!\int\!dE\,e^{-E/kT}\sum\left|\langle E'N'|F_\alpha|EN\rangle\right|^2,\quad E'=E+\hbar\omega-(N'-N)\hbar\omega_{\rm cp}'''
+source = "potekhin_chabrier_2003_ff_opacity"
+locator = "Sect. 4.3.3 and Appendix B"
+anchor = "However, we will restrict to the first Born approximation."
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/distorted.rs"
+verified_by = "crates/ns-micro/tests/distorted.rs"
+depends_on = ["opacity.ff-force-correlator", "opacity.h-moving-coupled-channels"]
+notes = "Replaces opacity.approx-ff-non-born-correction for partially ionised matter. That ansatz takes the zero-field ratio, where attraction focuses the electrons and enhances absorption (1 to 3.6 times here): in a quantising field the free pairs absorb 4 to 13 times less than Born at 2e5 to 1e6 K, 1e13 G. Checked against diagonalisation in a box."
+
+[[entry]]
+id = "opacity.pair-absorption-weights"
+kind = "equation"
+domain = "opacity"
+name = "Bound electrons absorb with their bare Boltzmann factor (derived here)"
+statement = "The absorption coefficient is a trace over all states of a pair with weights exp(-E/kT). Which states thermodynamics books as atoms (Planck-Larkin factor, occupation probability) moves free energy between two names of the same electrons and does not change the trace. The density of pairs per unit of that trace is n_H/Z_H of the ionisation equilibrium, the same number as n_e n_p times the thermal volumes and the Coulomb factor."
+latex = '''\rho\kappa_\alpha^{\rm bound}=\frac{n_{\rm H}}{Z_{\rm H}}\left(1-e^{-\hbar\omega/kT}\right)\sum_i\int\!\frac{K\,dK}{2\pi\hbar^2}\,e^{-E_i(K)/kT}\,\sigma_{\alpha,i}(\omega,K)'''
+source = "potekhin_chabrier_2003_ff_opacity"
+locator = "Sect. 4.2, text on the pseudo-continuum"
+anchor = "These perturbed levels effectively dissolve and merge"
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/bound.rs"
+verified_by = "crates/ns-micro/tests/partial.rs"
+depends_on = ["opacity.bound-response", "eos.saha-moving-atoms", "opacity.ff-distorted-waves"]
+notes = "PC03 weight absorbers with an optical occupation probability and drop initial states that are perturbed. Exact for photon energies above the scale on which the neighbours perturb the pair, where absorption depends only on the electron density at the proton."
+
+[[entry]]
+id = "opacity.autoionising-wing"
+kind = "equation"
+domain = "opacity"
+name = "False cyclotron wing of a state that autoionises (derived here)"
+statement = "Far from the cyclotron line a pair absorbs circular light only through the Coulomb force. For an exact transition of energy w the dipole and the force elements obey (w - c) <f|b^+|i> = <f|[V, b^+]|i> with c = +-w_cp. If the initial state is a resonance of width Gamma, broadening every pole by the sum of both widths keeps a Lorentz wing that the decay of the initial state does not produce, because it interferes with the decay of the final one. The wing in excess equals the imaginary part of the first moment of the response divided by (w - c)^2."
+latex = '''{\rm Im}\sum_p\frac{d_p^2}{w_p-w}\;\to\;{\rm Im}\sum_p\frac{d_p^2}{w_p-w}+\frac{{\rm Im}\sum_p d_p^2 w_p}{(w-c)^2+\theta}'''
+source = "potekhin_pavlov_1997_photoionization"
+locator = "Appendix, interaction matrix elements"
+anchor = "Velocity and length representations of the operator of interaction of a moving hydrogen atom with radiation"
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/atoms.rs"
+verified_by = "crates/ns-micro/tests/partial.rs"
+depends_on = ["opacity.bound-response", "opacity.h-moving-coupled-channels"]
+notes = "Without it the proton level s of a pair at 0.3 a0 absorbs (s+1)(2s+1) times more alpha = +1 light than the level s = 0, up to a factor 100. With it six levels agree with the independent single-channel result within 3 % at 4 Ha and above, and within 37 % at 1.9 Ha, next to the line at 2.32 Ha. theta = 9 |w_line - c|^2 switches the correction off near the line."
+
+[[entry]]
+id = "opacity.pair-screening"
+kind = "approximation"
+domain = "opacity"
+name = "Free pairs are rarer in a screening plasma (derived here)"
+statement = "The potential between an electron and a proton at distance r in a plasma is higher than -e^2/r by e^2 (1 - e^{-kappa r})/r. Close pairs are rarer than n_e n_p by the Coulomb factor exp(d(n f_C)/dn) that also enters the ionisation equilibrium. A photon of frequency w probes distances up to v/w, so the exponent is reduced by (1 - e^{-x})/x with x = w_pe/w, taken as 1/(1 + x/2)."
+validity = "First order in the screening for w > w_pe. Below the plasma frequency the logarithm itself is screened as well, which is neglected."
+latex = '''\nu_{ei}\to\nu_{ei}\exp\left[\frac{\partial(nf_{\rm C})}{\partial n}\,\frac{1}{1+\omega_{\rm pe}/2\omega}\right]'''
+source = "potekhin_chabrier_2000_eos"
+locator = "Sect. on the electron-ion interaction, screened inter-ion potential"
+anchor = '''effective screened inter-ion potential $V_{\rm eff}$,'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/opacity.rs"
+verified_by = "crates/ns-micro/tests/partial.rs"
+depends_on = ["eos.coulomb-linear-response", "opacity.ff-effective-frequency"]
+notes = "The published opacities omit it: they take the free-free part proportional to n_e n_p."
+
+[[entry]]
 id = "opacity.two-fluid-response"
 kind = "equation"
 domain = "opacity"
@@ -1132,4 +1209,4 @@ ownership = "owned"
 impl = "crates/ns-micro/src/bound.rs"
 verified_by = "crates/ns-micro/tests/partial.rs"
 depends_on = ["opacity.h-moving-coupled-channels", "eos.saha-moving-atoms"]
-notes = "PC03 keep the normal modes of the fully ionised plasma and call the partially ionised case unexplored; here the atoms enter the dielectric tensor."
+notes = "PC03 keep the normal modes of the fully ionised plasma and call the partially ionised case unexplored; here the atoms enter the dielectric tensor. Transverse dipole elements carry the factor [(1 + m_e/m_p)/(1 + alpha w/w_ce)]^2 for virtual electron cyclotron excitation, which the lowest Landau level lacks: at rest it brings the coupled channels from +12 % to -1.7 % of the two-dimensional solution at gamma = 1000, 60 Hartree."

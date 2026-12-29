@@ -11,9 +11,11 @@
 //! Atomic units; energies from `(hbar w_ce + hbar w_cp)/2`.
 
 use crate::constants::ME_MP;
+use crate::constants::{KB, RY};
+use crate::distorted::{CHI_NEAR, Distant, FAR, Pairs};
 use crate::hydrogen::{Mesh, at_rest};
 use crate::linalg::{C64, Num, c64};
-use crate::moving::{Chan, Channels, Solved, ZMesh};
+use crate::moving::{Chan, Channels, Solved, State, ZMesh, electron_drift};
 
 /// Numerical resolution of the table.
 #[derive(Clone, Copy, Debug)]
@@ -27,18 +29,21 @@ pub struct Grid {
     pub levels: usize,
     /// Channels above the highest initial level.
     pub extra: usize,
-    /// Largest guiding-centre distance, a0.
+    /// Largest guiding-centre distance, a0, or 15 magnetic lengths if that is more:
+    /// beyond it the proton levels of a pair no longer mix.
     pub rc_max: f64,
+    /// Lowest photon energy, Hartree.
+    pub w_min: f64,
 }
 impl Default for Grid {
     fn default() -> Self {
-        Grid { dk: 0.07, e_cut: 70.0, z: ZMesh { z_max: 11.0, ..Default::default() }, levels: 10, extra: 3, rc_max: 3.0 }
+        Grid { dk: 0.07, e_cut: 70.0, z: ZMesh { z_max: 11.0, ..Default::default() }, levels: 10, extra: 3, rc_max: 0.5, w_min: 0.01 }
     }
 }
 
 /// One pole of a dipole response: position above the initial state, strength,
 /// and the slope of the position with `K`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pole {
     pub w: C64,
     pub d2: C64,
@@ -57,6 +62,20 @@ pub struct Level {
     pub width: f64,
     /// Response for alpha = -1, 0, +1.
     pub poles: [Vec<Pole>; 3],
+    /// False wing of the response to alpha = -1, +1, see [`false_wing`].
+    pub wing: [Wing; 2],
+}
+/// `m/((w - c)^2 + theta)`, to be subtracted from the imaginary part of a response.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wing {
+    pub m: f64,
+    pub c: f64,
+    pub theta: f64,
+}
+impl Wing {
+    pub fn at(&self, w: f64) -> f64 {
+        if self.m == 0.0 { 0.0 } else { self.m / ((w - self.c).powi(2) + self.theta) }
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Cell {
@@ -76,14 +95,14 @@ pub struct Atoms {
     /// End of the basis, Hartree: the continuum is complete some way below it.
     pub e_cut: f64,
     pub cells: Vec<Cell>,
+    /// Absorption by pairs that are in no bound state of the table.
+    pub pairs: Pairs,
 }
 
 /// Largest width of a state that is counted as bound, Hartree.
 const WIDTH: f64 = 0.03;
 /// Widths below this are noise of the contracted basis, Hartree.
 const REAL: f64 = 1e-4;
-/// Smallest binding energy that is followed, Hartree.
-const CHI_MIN: f64 = 0.05;
 
 impl Atoms {
     pub fn new(b_gauss: f64, g: &Grid) -> Atoms {
@@ -100,7 +119,8 @@ impl Atoms {
         let spread = |k: f64| (0.5 * k * k / gamma + 0.7 * k / gamma.sqrt()).ceil() as usize;
         let ns = g.levels + g.extra + spread(k_x);
         let mut edges: Vec<f64> = (0..=(k_x / dk).round() as usize).map(|i| i as f64 * dk).collect();
-        while *edges.last().unwrap() < g.rc_max * gamma {
+        let end = g.rc_max.max(1.07 * FAR * am) * gamma;
+        while *edges.last().unwrap() < end {
             let k = *edges.last().unwrap();
             edges.push(k * (1.0 + 2.5 * g.dk));
         }
@@ -120,22 +140,40 @@ impl Atoms {
             } else {
                 // Smooth displaced potentials: every state of a grid scaled to r_c.
                 let rc = mid / gamma;
-                let ch: Vec<Chan> = (0..g.levels + if rc < 10.0 * am { g.extra } else { 1 }).map(|s| Chan { n: 0, s }).collect();
+                let ch: Vec<Chan> = (0..g.levels + if rc < 10.0 * am { g.extra } else { g.extra.min(2) }).map(|s| Chan { n: 0, s }).collect();
                 let z = ZMesh { first: g.z.first.max(0.4 * rc / am), ..g.z };
                 Channels::new(gamma, &ch, &z, rc, (40.0 / (rc * rc)).max(1.5 * g.e_cut)).at(mid).solve()
             };
             cell(&solved, k, mid, g.levels as f64 * w_cp, g.e_cut)
         });
-        Atoms { gamma, e0, levels: g.levels, e_cut: g.e_cut, cells }
+        // Temperatures and photon energies of `Matter::Partial`.
+        let kt = [KT_LOW * KB / (2.0 * RY), (g.levels as f64 * w_cp / -TAIL.ln()).min(KT_HIGH)];
+        assert!(kt[1] > 1.2 * kt[0] && g.e_cut > MARGIN, "Atoms::new: {} proton levels cover too few temperatures at B = {b_gauss} G, or e_cut = {} Ha is too low", g.levels, g.e_cut);
+        let pairs = Pairs::new(gamma, edges[edges.len() - 1] / gamma, [g.w_min, g.e_cut - MARGIN], kt);
+        Atoms { gamma, e0, levels: g.levels, e_cut: g.e_cut, cells, pairs }
     }
 }
 
+/// Lowest temperature, K; highest, Hartree; largest fraction of atoms allowed above
+/// the tabulated proton levels.
+pub const KT_LOW: f64 = 1.8e5;
+pub const KT_HIGH: f64 = 10.4;
+pub const TAIL: f64 = 0.02;
+/// Distance of the highest photon energy from `e_cut`, Hartree.
+pub const MARGIN: f64 = 10.0;
+
 fn cell(s: &Solved, k: [f64; 2], mid: f64, e_max: f64, e_cut: f64) -> Cell {
-    let mut st = s.states(e_max, WIDTH);
-    st.retain(|s| s.chi > CHI_MIN);
+    // One proton level more than the initial states need, for the slopes of the lines.
+    let all = s.states(e_max + 1.1 * s.m.gamma * ME_MP, WIDTH);
+    // Weaker binding does not fit into the box. States whose transverse kinetic energy
+    // `E + chi` lies in the last channels lack the levels they would be excited to.
+    let top = e_max - 0.5 * s.m.gamma * ME_MP;
+    let st: Vec<&State> = all.iter().filter(|s| s.e.re + s.chi < top && s.chi > CHI_NEAR).collect();
+    // Nothing decays below the lowest threshold, whatever a finite box says.
+    let decay = |e: C64| if e.re < 0.0 { 0.0 } else { e.im.min(0.0) };
     let mut levels: Vec<Level> = st
         .iter()
-        .map(|s| Level { odd: s.odd, e: s.e.re, de: s.de, chi: s.chi, lz: s.lz, lperp: s.lperp, width: if s.e.im.abs() < REAL { 0.0 } else { -2.0 * s.e.im }, poles: Default::default() })
+        .map(|s| Level { odd: s.odd, e: s.e.re, de: s.de, chi: s.chi, lz: s.lz, lperp: s.lperp, width: if decay(s.e) > -REAL { 0.0 } else { -2.0 * s.e.im }, poles: Default::default(), wing: Default::default() })
         .collect();
     for odd in 0..2 {
         // Vectors that end in this parity.
@@ -156,16 +194,20 @@ fn cell(s: &Solved, k: [f64; 2], mid: f64, e_max: f64, e_cut: f64) -> Cell {
         let total: Vec<f64> = (0..d.len()).map(|j| r.iter().map(|r| r[j].mag()).sum()).collect();
         for (e, r) in e.iter().zip(&r) {
             // Slope of the final state: known for bound ones, small for the continuum.
-            let slope = st.iter().find(|x| x.odd == odd && (x.e - *e).mag() < 1e-7 * (1.0 + e.mag())).map_or(0.0, |x| x.de);
+            let slope = all.iter().find(|x| x.odd == odd && (x.e - *e).mag() < 1e-7 * (1.0 + e.mag())).map_or(0.0, |x| x.de);
             for (j, &(i, a)) in who.iter().enumerate() {
                 let w = *e - st[i].e;
+                // Together the false widths of weakly bound final states are a smooth
+                // continuum with the right strength: they stay.
+                let im = e.im.min(0.0) + decay(st[i].e);
                 // The state itself: a constant dipole moment, no response.
                 if st[i].odd == odd && w.mag() < 1e-7 * (1.0 + e.mag()) {
                     continue;
                 }
                 if r[j].mag() > 1e-9 * total[j] {
-                    let mut p = Pole { w: c64(w.re, e.im.min(0.0) + st[i].e.im.min(0.0)), d2: r[j], dw: slope - st[i].de };
-                    if e.im.abs().max(st[i].e.im.abs()) < REAL {
+                    let d2 = r[j] * electron_drift(s.m.gamma, a as i32 - 1, w);
+                    let mut p = Pole { w: c64(w.re, im), d2, dw: slope - st[i].de };
+                    if im > -REAL {
                         // Both ends are bound: energy and dipole element are real.
                         (p.w.im, p.d2.im) = (0.0, 0.0);
                     }
@@ -174,7 +216,13 @@ fn cell(s: &Solved, k: [f64; 2], mid: f64, e_max: f64, e_cut: f64) -> Cell {
             }
         }
     }
-    levels.iter_mut().for_each(|l| complete(l, e_cut));
+    for l in &mut levels {
+        complete(l, e_cut);
+        // Only a state above the lowest threshold can decay.
+        if l.e > 0.0 {
+            l.wing = [-1.0, 1.0].map(|a| false_wing(&l.poles[(a + 1.0) as usize], a * s.m.gamma * ME_MP));
+        }
+    }
     Cell { k, mid, levels, growth: s.tri[0].growth.max(s.tri[1].growth) }
 }
 
@@ -211,6 +259,33 @@ fn complete(l: &mut Level, e_cut: f64) {
     }
 }
 
+/// Far from the cyclotron line `c = +-w_cp` a pair absorbs circular light through the
+/// Coulomb force alone. For a transition `i -> f` of energy `w`, `(w - c) d = [V, b^+]`
+/// exactly, so with `sum d2 = D` real
+///
+/// `sum d2 (w_p - c)^2/(w_p - w) = (w - c)^2 sum d2/(w_p - w) + sum d2 w_p + (w - 2c) D`.
+///
+/// The left side is the absorption by the force. The first term on the right is the
+/// response itself, and `Im sum d2 w_p` is the part of its wing that is false: it comes
+/// from the width of an autoionising initial state, whose decay interferes with the
+/// decay of the final state. Near the line both widths are real and `theta` hides the
+/// correction.
+fn false_wing(p: &[Pole], c: f64) -> Wing {
+    let Some(line) = p.iter().max_by(|x, y| x.d2.mag().total_cmp(&y.d2.mag())) else {
+        return Wing::default();
+    };
+    let m = -p.iter().map(|p| (p.d2 * p.w).im).sum::<f64>();
+    Wing { m, c, theta: 9.0 * ((line.w.re - c).powi(2) + line.w.im.powi(2)) }
+}
+
+/// Threads for table building: `RAYON_NUM_THREADS` if set, else all cores.
+pub fn threads() -> usize {
+    match std::env::var("RAYON_NUM_THREADS") {
+        Ok(s) => s.parse().ok().filter(|&n| n > 0).unwrap_or_else(|| panic!("RAYON_NUM_THREADS = {s:?} is not a positive integer")),
+        Err(_) => std::thread::available_parallelism().map_or(4, |n| n.get()),
+    }
+}
+
 /// Run `f(0..n)` on all cores and return the results in order.
 pub(crate) fn par<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     // A nested call runs on the thread that makes it.
@@ -219,7 +294,7 @@ pub(crate) fn par<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
         return (0..n).map(f).collect();
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(n.max(1));
+    let threads = threads().min(n.max(1));
     let mut out: Vec<(usize, T)> = std::thread::scope(|s| {
         let h: Vec<_> = (0..threads)
             .map(|_| {
@@ -243,7 +318,7 @@ pub(crate) fn par<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
 }
 
 /// Bump when anything that enters the table changes.
-const VERSION: u64 = 9;
+const VERSION: u64 = 17;
 const MAGIC: u64 = u64::from_le_bytes(*b"nsatoms\0");
 
 impl Atoms {
@@ -283,11 +358,24 @@ impl Atoms {
             f(&[c.k[0], c.k[1], c.mid, c.growth, c.levels.len() as f64]);
             for l in &c.levels {
                 f(&[l.odd as f64, l.e, l.de, l.chi, l.lz, l.lperp, l.width]);
+                l.wing.iter().for_each(|w| f(&[w.m, w.c, w.theta]));
                 for p in &l.poles {
                     f(&[p.len() as f64]);
                     for p in p {
                         f(&[p.w.re, p.w.im, p.d2.re, p.d2.im, p.dw]);
                     }
+                }
+            }
+        }
+        let p = &self.pairs;
+        f(&[p.seam, p.w[0], p.w[1], p.kt[0], p.kt[1], p.c.len() as f64, p.far.len() as f64]);
+        f(&p.c);
+        for d in &p.far {
+            f(&[d.weight, d.h, d.e]);
+            for p in &d.poles {
+                f(&[p.len() as f64]);
+                for p in p {
+                    f(&[p.w.re, p.w.im, p.d2.re, p.d2.im, p.dw]);
                 }
             }
         }
@@ -308,6 +396,7 @@ impl Atoms {
                         lz: f(),
                         lperp: f(),
                         width: f(),
+                        wing: std::array::from_fn(|_| Wing { m: f(), c: f(), theta: f() }),
                         poles: std::array::from_fn(|_| {
                             (0..f() as usize).map(|_| Pole { w: c64(f(), f()), d2: c64(f(), f()), dw: f() }).collect()
                         }),
@@ -316,7 +405,17 @@ impl Atoms {
                 Cell { k, mid, levels, growth }
             })
             .collect();
-        Atoms { gamma, e0, levels, e_cut, cells }
+        let (seam, w, kt, nc, nf) = (f(), [f(), f()], [f(), f()], f() as usize, f() as usize);
+        let c = (0..nc).map(|_| f()).collect();
+        let far = (0..nf)
+            .map(|_| {
+                let (weight, h, e) = (f(), f(), f());
+                let poles = std::array::from_fn(|_| (0..f() as usize).map(|_| Pole { w: c64(f(), f()), d2: c64(f(), f()), dw: f() }).collect());
+                Distant { weight, h, e, poles }
+            })
+            .collect();
+        let pairs = Pairs { seam, w, kt, c, far };
+        Atoms { gamma, e0, levels, e_cut, cells, pairs }
     }
 }
 fn fnv(w: &[u64]) -> u64 {

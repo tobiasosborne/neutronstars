@@ -24,7 +24,7 @@ fn modes_match_wave_equation() {
 fn channel_reduces_to_known_limits() {
     // Energy bookkeeping: ff + se + sp = -Im[(a_p + mu a_e)/D] exactly, computed here
     // with explicit complex arithmetic.
-    let (w, wce, mu) = (1.0, 300.0, 1.0 / 1836.0);
+    let (w, wce, mu) = (1.7, 300.0, 1.0 / 1836.0);
     let wcp = mu * wce;
     for al in [-1.0, 0.0, 1.0] {
         let (ne, np, nei) = (0.01, 0.02, 0.05);

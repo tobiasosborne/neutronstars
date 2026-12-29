@@ -9,7 +9,7 @@
 //! with `A = 2 pi a_m^2`. The atomic partition sum `Z_H(n_0, T)` runs over every
 //! state at every pseudomomentum of [`Atoms`]. All else follows by differentiation.
 
-use crate::atoms::Atoms;
+use crate::atoms::{Atoms, KT_HIGH};
 use crate::constants::*;
 use crate::coulomb::{Excess, Fx, G_RANGE, KT_RANGE};
 use crate::dual::{D2, Real};
@@ -115,10 +115,12 @@ pub struct Balance {
     pub eos: Eos,
     /// Atoms, 1/cm^3.
     pub n_h: D2,
+    /// Pairs per unit of the bare Boltzmann sum [`Saha::boltzmann`], 1/cm^3.
+    pub activity: D2,
+    /// Coulomb part of `ln(n_pair/(n_e n_p))`: the plasma screens the attraction and
+    /// makes a close pair of a proton and an electron rarer, bound or not.
+    pub ln_pair: D2,
 }
-
-/// Largest fraction of atoms allowed above the tabulated proton Landau levels.
-const TAIL: f64 = 0.02;
 
 fn hartree(t: f64) -> f64 {
     KB * t / (2.0 * RY)
@@ -136,7 +138,8 @@ impl Saha {
                 c.levels.iter().map(move |l| Term { e: l.e - e_ref, dh: l.de * h, chi: l.chi, vol: perturbed_volume(l.chi), g })
             })
             .collect();
-        let t_max = a.levels as f64 * HBAR * omega_cp(b) / (KB * -TAIL.ln());
+        let t_max = a.pairs.kt[1] * 2.0 * RY / KB;
+        assert!(a.pairs.kt[1] <= KT_HIGH);
         Saha { b, area: 2.0 * PI / a.gamma, e_ref, terms, t_max }
     }
 
@@ -147,6 +150,14 @@ impl Saha {
         let w: Vec<f64> = self.terms.iter().map(|s| s.weight(beta, n0).0.v).collect();
         let z: f64 = w.iter().sum();
         w.iter().map(|w| w / z).collect()
+    }
+    /// `K dK/(2 pi) exp(-(E - E_0)/kT)` of every state: all electrons that move as this
+    /// state prescribes. For a photon it does not matter which of them the
+    /// thermodynamics counts as bound, nor whether a third particle has merged the
+    /// state with its neighbours in energy.
+    pub fn boltzmann(&self, t: f64) -> Vec<f64> {
+        let beta = 1.0 / hartree(t);
+        self.terms.iter().map(|s| (0..4).map(|i| s.g[i] * (-beta * (s.e + s.dh * GX[i])).exp()).sum()).collect()
     }
     pub fn len(&self) -> usize {
         self.terms.len()
@@ -279,7 +290,7 @@ impl Saha {
         if !(eos.p.v > 0.0 && eos.p.r > 0.0 && eos.u.t > 0.0) {
             return Err(format!("{at}: unstable, P = {:.3e}, dP/dln rho = {:.3e}, du/dln T = {:.3e}", eos.p.v, eos.p.r, eos.u.t));
         }
-        Ok(Balance { eos, n_h: nh.scale(1.0 / v0) })
+        Ok(Balance { eos, n_h: nh.scale(1.0 / v0), activity: (nh / i.z).scale(1.0 / v0), ln_pair: fc + fn_ })
     }
 }
 

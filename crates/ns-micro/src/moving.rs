@@ -256,7 +256,7 @@ pub struct Moving {
     z: Vec<C64>,
 }
 /// Energies and grid vectors of one channel.
-type Spectrum = (Vec<C64>, Vec<Vec<C64>>);
+pub type Spectrum = (Vec<C64>, Vec<Vec<C64>>);
 /// Single-channel states for one basis displacement, shared by all `K`.
 pub struct Channels {
     pub gamma: f64,
@@ -290,6 +290,10 @@ impl Channels {
             })
         });
         Channels { gamma, ch: ch.to_vec(), grid, v, r0, st }
+    }
+    /// Energies and vectors of the uncoupled channel `c`, even (0) or odd (1).
+    pub fn channel(&self, parity: usize, c: usize) -> &Spectrum {
+        &self.st[parity][c]
     }
     /// Lowest even energy of a ground-Landau channel, without the cyclotron term.
     pub fn lowest(&self, s: usize) -> f64 {
@@ -431,6 +435,21 @@ impl Moving {
         }
         to.iter().map(|(c, b)| dot(b, &g[*c][to_p..])).collect()
     }
+}
+/// Correction of `<f|r_pol|i>^2` for virtual excitation of the electron, which the
+/// lowest Landau level cannot represent; `w = E_f - E_i`.
+///
+/// The Coulomb force moves electron and proton oppositely. With both cyclotron
+/// motions the relative position answers a force of frequency `w` as
+/// `(m_e + m_p)/(m_e m_p (w + pol w_ce)(w - pol w_cp))` (`pipeline.free-free-opacity`
+/// has the same two denominators), an electron tied to its field line as
+/// `pol/(m_p w_cp (w - pol w_cp))`. The ratio is exact to first order in the force.
+pub fn electron_drift(gamma: f64, pol: i32, w: C64) -> C64 {
+    if pol == 0 {
+        return c64(1.0, 0.0);
+    }
+    let f = c64(1.0 + ME_MP, 0.0) / (c64(1.0, 0.0) + w.scale(f64::from(pol) / gamma));
+    f * f
 }
 impl Solved {
     /// States with `Re E < e_max` and `|Im E| < width`, by parity then energy.

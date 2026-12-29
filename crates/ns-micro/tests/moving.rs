@@ -1,5 +1,5 @@
 //! Hydrogen moving across the field.
-use ns_micro::constants::ME_MP;
+use ns_micro::constants::{ALPHA_F, ME_MP};
 use ns_micro::hydrogen::{Mesh, Pol, Response, Space, at_rest};
 use ns_micro::linalg::{C64, c64};
 use ns_micro::moving::*;
@@ -163,4 +163,90 @@ fn sum_rule_and_decentred_limit() {
     let f = 2.0 * w0 * -res.re;
     println!("decentred atom, gamma 1000, K = {k}: f(+1, s 0 -> 1) = {f:.6e}, limit 2 m_e/m_p = {:.6e}", 2.0 * ME_MP);
     assert!((f / (2.0 * ME_MP) - 1.0).abs() < 0.01);
+}
+
+#[test]
+fn circular_photoionisation_of_a_moving_atom() {
+    // alpha = -1 is forbidden at rest and opened by the motion. The same operator in
+    // two bases; the displaced one needs a much higher energy cut.
+    let g = 1000.0;
+    let run = |r0: f64, ns: usize, cut: f64, k: f64| {
+        let s = Channels::new(g, &lll(ns), &ZMesh::default(), r0 * k / g, cut).at(k).solve();
+        let i = s.states(0.0, 0.1).into_iter().min_by(|a, b| a.e.re.total_cmp(&b.e.re)).unwrap();
+        let w = c64(-i.e.re + 20.0, 0.0);
+        [-1, 0, 1].map(|p| 1e6 * s.polarisability(&i, p, w).im)
+    };
+    let (a, b) = (run(0.0, 8, 200.0, 30.0), run(1.0, 8, 2e3, 30.0));
+    let worst = (0..3).map(|i| (a[i] / b[i] - 1.0).abs()).fold(0.0, f64::max);
+    println!("K = 30: 10^6 Im P(-1, 0, +1) = {a:.4?} centred, {b:.4?} displaced: worst {worst:.1e}, tolerance 1e-2");
+    assert!(worst < 1e-2);
+}
+
+/// Cross section in Thomson units of the ground state at `k`, photon energy `ry` (Ry).
+fn sigma(s: &Solved, i: &State, pol: i32, ry: f64) -> f64 {
+    let w = c64(0.5 * ry, 0.0);
+    let p = s.polarisability(i, pol, w) * electron_drift(s.m.gamma, pol, w);
+    1.5 * ry * 0.5 * p.im / ALPHA_F.powi(3)
+}
+
+#[test]
+fn virtual_electron_excitation() {
+    // The two-dimensional solver holds all electron Landau levels, the channels only
+    // the lowest. The equation of motion supplies the difference to first order in V/w_ce.
+    let mut worst = 0.0f64;
+    for g in [1000.0, 4254.4] {
+        let s = Channels::new(g, &lll(3), &ZMesh::default(), 0.0, 400.0).at(0.0).solve();
+        let i = s.states(0.0, 1e-3).remove(0);
+        let lam = 1.0 / (1.0 + ME_MP);
+        let gg = g / (lam * lam);
+        let mesh = Mesh { k: 8, p: 9, h_max: 0.35, r_max: 14.0, ecs: Some((1.5, 0.35)), ..Default::default() };
+        let sp = Space::new(gg, 0, false, mesh);
+        let e = Space::new(gg, 0, false, Mesh { ecs: None, ..mesh }).bound(1).0[0];
+        let p = Response::new(&sp, 0, &Space::new(gg, 1, false, mesh), -1, Pol::Plus, e);
+        let z = Response::new(&sp, 0, &Space::new(gg, 0, true, mesh), 0, Pol::Zero, e);
+        for over in [1.0, 8.0, 20.0, 40.0, 60.0] {
+            let w = c64(-i.e.re + g * ME_MP + over, 0.0);
+            let bare = s.polarisability(&i, 1, w);
+            let full = (bare * electron_drift(g, 1, w)).im;
+            let d = p.polarisability(-e + over / lam).im / lam.powi(3);
+            let z = s.polarisability(&i, 0, c64(-i.e.re + over, 0.0)).im / (z.polarisability(-e + over / lam).im / lam.powi(3)) - 1.0;
+            println!("gamma {g}, {over} Ha above threshold: alpha +1 lowest electron level {:+.2} %, corrected {:+.2} % of the full solution (tol 2 %); alpha 0 {:+.2} %", 100.0 * (bare.im / d - 1.0), 100.0 * (full / d - 1.0), 100.0 * z);
+            worst = worst.max((full / d - 1.0).abs());
+        }
+    }
+    assert!(worst < 0.02);
+}
+
+#[test]
+fn moving_atom_cross_sections_of_pp97() {
+    // `potekhin_pavlov_1997_photoionization` Fig. 3, curves + and -, log10 of the cross
+    // section in Thomson units at log10 of the photon energy in Ry, read from the
+    // vector graphics by `oracle/figures.py`.
+    let fig: Vec<(usize, i32, f64, f64)> = include_str!("../oracle/figures.txt")
+        .lines()
+        .filter_map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            (w[0] == "pp97" && w[2] != "dashed").then(|| (w[1].parse().unwrap(), if w[2] == "solid" { 1 } else { -1 }, w[4].parse().unwrap(), w[5].parse().unwrap()))
+        })
+        .collect();
+    let c = Channels::new(1000.0, &lll(9), &ZMesh::default(), 0.0, 200.0);
+    let (mut worst, mut n) = (0.0f64, 0);
+    for (panel, k) in [(0, 20.0), (1, 50.0), (2, 100.0)] {
+        let s = c.at(k).solve();
+        let i = s.states(0.0, 1e-3).remove(0);
+        for pol in [-1, 1] {
+            // Above the resonances at threshold.
+            let d: Vec<f64> = fig.iter().filter(|f| f.0 == panel && f.1 == pol && (1.4..2.3).contains(&f.2)).map(|f| sigma(&s, &i, pol, 10f64.powf(f.2)).log10() - f.3).collect();
+            assert!(d.len() > 4, "K = {k}, alpha = {pol}: {} points", d.len());
+            let (lo, hi) = d.iter().fold((9.0f64, -9.0f64), |a, x| (a.0.min(*x), a.1.max(*x)));
+            // Their curve for K = 20, alpha = -1 lies 0.1 dex above the K^2 law of
+            // perturbation theory drawn from their own K = 50; ours follows the law.
+            let tol = if (k, pol) == (20.0, -1) { 0.15 } else if k == 100.0 { 0.08 } else { 0.04 };
+            println!("K = {k}, alpha = {pol:+}: {} points, ours - PP97 between {lo:+.3} and {hi:+.3} dex (tol {tol})", d.len());
+            worst = worst.max(-lo / tol).max(hi / tol);
+            n += d.len();
+        }
+    }
+    println!("{n} points, worst {worst:.2} of the tolerance");
+    assert!(worst < 1.0);
 }

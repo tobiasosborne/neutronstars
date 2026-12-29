@@ -19,6 +19,7 @@ pub trait Real:
     fn cst(x: f64) -> Self;
     fn val(self) -> f64;
     fn sqrt(self) -> Self;
+    fn exp(self) -> Self;
     /// Multiply by a constant.
     fn scale(self, k: f64) -> Self;
     /// Add a constant.
@@ -42,6 +43,10 @@ impl Real for f64 {
         f64::sqrt(self)
     }
     #[inline(always)]
+    fn exp(self) -> f64 {
+        f64::exp(self)
+    }
+    #[inline(always)]
     fn scale(self, k: f64) -> f64 {
         self * k
     }
@@ -57,6 +62,11 @@ impl Real for f64 {
 
 impl Real for D2 {
     const DUAL: bool = true;
+    #[inline(always)]
+    fn exp(self) -> D2 {
+        let v = self.v.exp();
+        D2 { v, r: v * self.r, t: v * self.t }
+    }
     #[inline(always)]
     fn cst(v: f64) -> D2 {
         D2 { v, r: 0.0, t: 0.0 }
@@ -123,10 +133,6 @@ impl Neg for D2 {
     }
 }
 impl D2 {
-    pub fn exp(self) -> D2 {
-        let v = self.v.exp();
-        D2 { v, r: v * self.r, t: v * self.t }
-    }
     pub fn ln(self) -> D2 {
         D2 { v: self.v.ln(), r: self.r / self.v, t: self.t / self.v }
     }

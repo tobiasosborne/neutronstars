@@ -10,21 +10,24 @@
 //! plain exponential. Contracting them with the responses at one frequency leaves
 //! [`NB`] coefficients per panel and quantity: a thermal average over a thousand
 //! moving states then costs one short scalar product.
+//!
+//! Absorption is simpler still. A photon does not ask whether thermodynamics counts an
+//! electron as bound: every state absorbs with its bare Boltzmann factor, a function of
+//! temperature alone, times the activity of the pairs.
 
-use crate::atoms::{Atoms, Pole, par};
+use crate::atoms::{Atoms, KT_LOW, MARGIN, Pole, par};
 use crate::constants::*;
 use crate::dual::{D2, Real};
 use crate::linalg::{C64, c64};
-use crate::saha::Saha;
+use crate::saha::{Balance, Saha};
 use crate::special::Cheb;
 
-/// Per polarisation -1, 0, +1: absorption, dispersion, scattering of one atom.
-/// `sigma_abs` without stimulated emission in cm^2, `4 pi P` in cm^3, `sigma_sca` in cm^2.
-pub const NQ: usize = 9;
+/// Quantities that need the thermodynamic populations: dispersion and scattering.
+const NQ: usize = 6;
 /// Cross sections in cm^2 lie near the end of the single-precision range.
 const SCALE: f64 = 1e24;
-/// Quantities summed together: `NQ` rounded up to whole vectors.
-const NL: usize = 12;
+/// `NQ` rounded up to whole vectors.
+const NL: usize = 8;
 /// Stored coefficients: `NB` rounded up to whole vectors.
 const NP: usize = 56;
 
@@ -33,7 +36,7 @@ const NP: usize = 56;
 /// Poles with a width stand for the continuum and for the resonances in it. Below the
 /// lowest of them their imaginary parts must cancel; what the solver leaves there is
 /// noise and is dropped.
-fn cell_average(p: &[Pole], h: f64, x: f64) -> C64 {
+pub(crate) fn cell_average(p: &[Pole], h: f64, x: f64) -> C64 {
     let (mut re, mut im, mut im_c, mut edge) = (0.0, 0.0, 0.0, f64::INFINITY);
     for p in p {
         // A width of exactly zero must stay below the real axis: +0 is the wrong branch.
@@ -66,11 +69,20 @@ fn cell_average(p: &[Pole], h: f64, x: f64) -> C64 {
     c64(re, if edge > 0.0 { im } else { im + im_c })
 }
 
+/// Response of one atom, per polarisation -1, 0, +1.
+#[derive(Clone, Debug, Default)]
+pub struct Sections {
+    /// Absorption without stimulated emission, cm^2.
+    pub abs: Vec<[f64; 4]>,
+    /// `4 pi P` in cm^3, then the scattering cross section in cm^2.
+    pub rest: Vec<[f64; NL]>,
+}
+
 /// Response of every state at photon energy `hbar omega = w` Hartree, in the order of
 /// the cells and levels of `a`.
-pub fn sections(a: &Atoms, w: f64) -> Vec<[f64; NL]> {
+pub fn sections(a: &Atoms, w: f64) -> Sections {
     let a2 = A0 * A0;
-    let mut out = vec![];
+    let mut out = Sections::default();
     // Electron excitation to the next Landau level, left out of the coupled channels:
     // alpha = -1 at the electron cyclotron energy, strength a_m^2.
     let landau = |x: f64| 1.0 / (a.gamma * (a.gamma - x));
@@ -80,7 +92,7 @@ pub fn sections(a: &Atoms, w: f64) -> Vec<[f64; NL]> {
             let up: [C64; 3] = std::array::from_fn(|q| cell_average(&l.poles[q], h, w));
             // The counter-rotating half belongs to the opposite polarisation.
             let down: [C64; 3] = std::array::from_fn(|q| cell_average(&l.poles[2 - q], h, -w));
-            let mut o = [0.0; NL];
+            let (mut s, mut o) = ([0.0; 4], [0.0; NL]);
             for q in 0..3 {
                 let extra = match q {
                     0 => landau(w),
@@ -88,11 +100,13 @@ pub fn sections(a: &Atoms, w: f64) -> Vec<[f64; NL]> {
                     _ => 0.0,
                 };
                 let p = up[q] + down[q] + c64(extra, 0.0);
-                o[q] = 4.0 * std::f64::consts::PI * ALPHA_F * w * up[q].im * a2;
-                o[3 + q] = 4.0 * std::f64::consts::PI * p.re * a2 * A0;
-                o[6 + q] = sigma_t() * w.powi(4) * p.norm2();
+                let wing = if q == 1 { 0.0 } else { l.wing[q / 2].at(w) };
+                s[q] = 4.0 * std::f64::consts::PI * ALPHA_F * w * (up[q].im - wing) * a2;
+                o[q] = 4.0 * std::f64::consts::PI * p.re * a2 * A0;
+                o[3 + q] = sigma_t() * w.powi(4) * p.norm2();
             }
-            out.push(o);
+            out.abs.push(s);
+            out.rest.push(o);
         }
     }
     out
@@ -100,6 +114,8 @@ pub fn sections(a: &Atoms, w: f64) -> Vec<[f64; NL]> {
 
 /// Chebyshev degrees kept: `i + j < DEG`.
 const DEG: usize = 10;
+/// Coefficients per panel of the absorption, a polynomial in `1/T`.
+const NA: usize = 12;
 /// Coefficients per panel.
 pub const NB: usize = DEG * (DEG + 1) / 2;
 /// Panel edges in `log10 rho`. States dissolve faster where it is dense.
@@ -107,10 +123,8 @@ const LG_RHO: [f64; 17] = [-8.0, -6.0, -5.0, -4.25, -3.5, -2.75, -2.0, -1.5, -1.
 /// Widest panel in `1/kT`, 1/Hartree.
 const D_BETA: f64 = 0.15;
 /// Lowest temperature, K.
-pub const T_LOW: f64 = 1.8e5;
+pub const T_LOW: f64 = KT_LOW;
 pub const RHO_LOW: f64 = 1e-8;
-/// Distance of the highest photon energy from the end of the atomic basis, Hartree.
-const MARGIN: f64 = 10.0;
 
 fn beta(t: f64) -> f64 {
     2.0 * RY / (KB * t)
@@ -126,6 +140,8 @@ pub struct Partial {
     nt: usize,
     /// Share of each state among all atoms: `[panel][basis][state]`, flat.
     c: Vec<f64>,
+    /// Bare Boltzmann weights, monomials on the panels: `[panel][power][state]`, flat.
+    a: Vec<f64>,
     /// States off the nodes, for the certificate.
     probes: Vec<Probe>,
 }
@@ -134,6 +150,7 @@ pub struct Probe {
     pub rho: f64,
     pub t: f64,
     pub share: Vec<f64>,
+    pub boltzmann: Vec<f64>,
 }
 /// Where a state `(rho, T)` lies in the panels.
 #[derive(Clone, Copy, Debug)]
@@ -141,19 +158,37 @@ pub struct Place {
     panel: usize,
     /// Value, d/dln rho, d/dln T of each basis function.
     phi: [[f32; NP]; 3],
+    /// Temperature panel and position in it.
+    pt: usize,
+    xt: D2,
     /// Atoms per cm^3 and per gram.
     pub n_h: D2,
     pub per_g: D2,
+    /// [`Balance::activity`] per gram.
+    pub pairs_per_g: D2,
 }
-/// Coefficients of the nine thermal averages at one frequency, in single precision:
-/// the rounding, 6e-8 of the largest value in a panel, is part of the certificate.
+/// Coefficients of the thermal averages at one frequency. Dispersion and scattering in
+/// single precision: the rounding, 6e-8 of the largest value in a panel, is part of the
+/// certificate.
 #[derive(Clone, Debug)]
 pub struct Averages {
     c: Vec<[[f32; NP]; NQ]>,
+    a: Vec<[[f64; 3]; NA]>,
     /// Largest negative absorption that was set to zero, by probe and polarisation, cm^2.
     pub removed: Vec<[f64; 3]>,
     /// Exact averages at the probes.
-    pub exact: Vec<[f64; NL]>,
+    pub exact: Vec<Mean<f64>>,
+}
+
+/// Thermal averages per polarisation -1, 0, +1.
+#[derive(Clone, Copy, Debug)]
+pub struct Mean<R> {
+    /// Absorption without stimulated emission summed with [`Saha::boltzmann`], cm^2:
+    /// times the activity it is an absorption coefficient.
+    pub abs: [R; 3],
+    /// `4 pi P` in cm^3 and scattering in cm^2 per atom.
+    pub chi: [R; 3],
+    pub sca: [R; 3],
 }
 
 impl Partial {
@@ -191,16 +226,34 @@ impl Partial {
             c
         })
         .concat();
+        // The same in one variable for the bare weights, down to monomials.
+        let nodes = Cheb::nodes(-1.0, 1.0, NA);
+        let to: Vec<Vec<f64>> = (0..NA)
+            .map(|j| {
+                let mut e = vec![0.0; NA];
+                e[j] = 1.0;
+                Cheb::from_nodes(-1.0, 1.0, &e).to_monomial()
+            })
+            .collect();
+        let mut a = vec![0.0; nt * NA * n];
+        for (p, a) in a.chunks_exact_mut(NA * n).enumerate() {
+            for (j, x) in nodes.iter().enumerate() {
+                let w = saha.boltzmann(beta(b_lo + (p as f64 + 0.5 * (1.0 + x)) * db));
+                for k in 0..NA {
+                    a[k * n..(k + 1) * n].iter_mut().zip(&w).for_each(|(a, w)| *a += to[j][k] * w);
+                }
+            }
+        }
         let mut probes = vec![];
         for (i, r) in LG_RHO.windows(2).enumerate() {
             for k in 0..2 {
                 // Spread over the temperature panels by a golden-ratio sequence.
                 let x = (0.618_034 * (2 * i + k) as f64 + 0.03).fract();
                 let (rho, t) = (10f64.powf(r[0] + (r[1] - r[0]) * [0.96, 0.31][k]), beta(b_lo + x * (b_hi - b_lo)));
-                probes.push(Probe { rho, t, share: saha.shares(rho, t) });
+                probes.push(Probe { rho, t, share: saha.shares(rho, t), boltzmann: saha.boltzmann(t) });
             }
         }
-        Ok(Partial { atoms, saha, b_lo, db, nt, c, probes })
+        Ok(Partial { atoms, saha, b_lo, db, nt, c, a, probes })
     }
     pub fn t_max(&self) -> f64 {
         self.saha.t_max
@@ -212,8 +265,8 @@ impl Partial {
     pub fn probes(&self) -> &[Probe] {
         &self.probes
     }
-    /// Locate `(rho, T)`; `n_h` from [`Saha::balance`].
-    pub fn place(&self, rho: f64, t: f64, n_h: D2) -> Result<Place, String> {
+    /// Locate `(rho, T)`, given the equilibrium there.
+    pub fn place(&self, rho: f64, t: f64, b: &Balance) -> Result<Place, String> {
         let y = (beta(t) - self.b_lo) / self.db;
         let l = rho.log10();
         if !(-1e-9..=self.nt as f64 + 1e-9).contains(&y) || !(LG_RHO[0]..=LG_RHO[LG_RHO.len() - 1]).contains(&l) {
@@ -230,31 +283,44 @@ impl Partial {
             let f = ft[i] * fr[j];
             (phi[0][k], phi[1][k], phi[2][k]) = (f.v as f32, f.r as f32, f.t as f32);
         }
-        let q = D2 { v: n_h.v / rho, r: (n_h.r - n_h.v) / rho, t: n_h.t / rho };
-        Ok(Place { panel: pr * self.nt + pt, phi, n_h, per_g: q })
+        let per_g = |n: D2| D2 { v: n.v / rho, r: (n.r - n.v) / rho, t: n.t / rho };
+        Ok(Place { panel: pr * self.nt + pt, phi, pt, xt, n_h: b.n_h, per_g: per_g(b.n_h), pairs_per_g: per_g(b.activity) })
     }
     /// Thermal averages at photon energy `w` Hartree.
     pub fn averages(&self, w: f64) -> Averages {
         assert!(w > 0.0 && w <= self.w_max(), "Partial::averages: photon energy {w} Ha outside (0, {}]", self.w_max());
         let mut sec = sections(&self.atoms, w);
-        let n = sec.len();
-        let before: Vec<[f64; NL]> = self.probes.iter().map(|p| contract(&sec, &p.share)).collect();
+        let n = sec.abs.len();
+        let before: Vec<[f64; 4]> = self.probes.iter().map(|p| contract(&sec.abs, &p.boltzmann)).collect();
         // Absorption cannot be negative. The solver leaves negative values where
         // complex-scaled poles cancel, far below threshold; their size is reported.
-        for x in &mut sec {
-            for q in 0..3 {
-                x[q] = x[q].max(0.0);
-            }
-        }
-        let exact: Vec<[f64; NL]> = self.probes.iter().map(|p| contract(&sec, &p.share)).collect();
-        let removed = exact.iter().zip(&before).map(|(a, b)| std::array::from_fn(|q| a[q] - b[q])).collect();
+        sec.abs.iter_mut().flatten().for_each(|x| *x = x.max(0.0));
+        let exact: Vec<Mean<f64>> = self
+            .probes
+            .iter()
+            .map(|p| {
+                let (a, o) = (contract(&sec.abs, &p.boltzmann), contract(&sec.rest, &p.share));
+                Mean { abs: [a[0], a[1], a[2]], chi: [o[0], o[1], o[2]], sca: [o[3], o[4], o[5]] }
+            })
+            .collect();
+        let removed = exact.iter().zip(&before).map(|(a, b)| std::array::from_fn(|q| a.abs[q] - b[q])).collect();
+        let a = self
+            .a
+            .chunks_exact(NA * n)
+            .map(|p| {
+                std::array::from_fn(|k| {
+                    let y = contract(&sec.abs, &p[k * n..(k + 1) * n]);
+                    [y[0], y[1], y[2]]
+                })
+            })
+            .collect();
         let c = self
             .c
             .chunks_exact(NB * n)
             .map(|p| {
                 let mut o = [[0.0; NP]; NQ];
                 for k in 0..NB {
-                    let y = contract(&sec, &p[k * n..(k + 1) * n]);
+                    let y = contract(&sec.rest, &p[k * n..(k + 1) * n]);
                     for q in 0..NQ {
                         o[q][k] = (y[q] * SCALE) as f32;
                     }
@@ -262,17 +328,17 @@ impl Partial {
                 o
             })
             .collect();
-        Averages { c, removed, exact }
+        Averages { c, a, removed, exact }
     }
 }
 
 /// `sum_i x_i s_i` for every quantity.
-fn contract(x: &[[f64; NL]], s: &[f64]) -> [f64; NL] {
+fn contract<const N: usize>(x: &[[f64; N]], s: &[f64]) -> [f64; N] {
     assert_eq!(x.len(), s.len());
-    let mut o = [[0.0; NL]; 4];
+    let mut o = [[0.0; N]; 4];
     for (x, s) in x.chunks(4).zip(s.chunks(4)) {
         for (o, (x, s)) in o.iter_mut().zip(x.iter().zip(s)) {
-            for q in 0..NL {
+            for q in 0..N {
                 o[q] += x[q] * s;
             }
         }
@@ -297,7 +363,14 @@ fn chebs(x: D2) -> [D2; DEG] {
 
 impl Averages {
     #[inline(always)]
-    pub fn eval<R: Real>(&self, p: &Place) -> [R; NQ] {
+    pub fn eval<R: Real>(&self, p: &Place) -> Mean<R> {
+        let (mut v, mut d) = ([0.0; 3], [0.0; 3]);
+        for c in self.a[p.pt].iter().rev() {
+            for q in 0..3 {
+                d[q] = d[q] * p.xt.v + v[q];
+                v[q] = v[q] * p.xt.v + c[q];
+            }
+        }
         let c = &self.c[p.panel];
         let k = if R::DUAL { 3 } else { 1 };
         let mut o = [[0.0; NQ]; 3];
@@ -305,10 +378,17 @@ impl Averages {
         if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {
             // SAFETY: the processor has the features.
             unsafe { products_avx(c, &p.phi, k, &mut o) };
-            return std::array::from_fn(|q| R::lift(D2 { v: o[0][q], r: o[1][q], t: o[2][q] }));
+        } else {
+            products(c, &p.phi, k, &mut o);
         }
+        #[cfg(not(target_arch = "x86_64"))]
         products(c, &p.phi, k, &mut o);
-        std::array::from_fn(|q| R::lift(D2 { v: o[0][q], r: o[1][q], t: o[2][q] }))
+        let dual = |q: usize| R::lift(D2 { v: o[0][q], r: o[1][q], t: o[2][q] });
+        Mean {
+            abs: std::array::from_fn(|q| R::lift(D2 { v: v[q], r: 0.0, t: d[q] * p.xt.t })),
+            chi: std::array::from_fn(dual),
+            sca: std::array::from_fn(|q| dual(3 + q)),
+        }
     }
 }
 

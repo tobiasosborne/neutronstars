@@ -14,6 +14,7 @@
 use crate::atoms::{Atoms, Grid};
 use crate::bound::{Averages, Partial, Place, RHO_LOW, T_LOW};
 use crate::constants::*;
+use crate::distorted::PairsAt;
 use crate::dual::{D2, Real};
 use crate::eos::Eos;
 use crate::ffmag::{ZETA_E_GROUND, coulomb_logs, time_domain};
@@ -45,11 +46,19 @@ pub enum Matter {
 /// Correction of the Born free-free logarithm at low photon and thermal energy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum NonBorn {
+    /// The best the composition allows: `DistortedWaves` for [`Matter::Partial`],
+    /// `ZeroFieldRatio` for [`Matter::Ionised`].
+    #[default]
+    Auto,
     /// First Born approximation, exact in the field.
     None,
     /// PC03: multiply by the zero-field ratio exact/Born, from our own exact factor.
-    #[default]
+    /// It enhances absorption. In a quantising field the free pairs absorb less than
+    /// Born instead; without bound states this ansatz has the wrong sign.
     ZeroFieldRatio,
+    /// Exact motion along the field in the Coulomb potential, see [`crate::distorted`].
+    /// Needs the bound states of [`Matter::Partial`], which carry the rest.
+    DistortedWaves,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -80,6 +89,8 @@ pub struct Micro {
     pub b: f64,
     pub vac: Vacuum,
     pub non_born: NonBorn,
+    /// Temperatures covered by a [`Line`], K.
+    pub t_range: [f64; 2],
     wce: f64,
     wcp: f64,
     bound: Option<Arc<Bound>>,
@@ -112,6 +123,8 @@ pub struct Line {
     nu_p: f64,
     vac: Vacuum,
     panels: [Panel; PANELS],
+    /// `d x/d ln T` in a panel.
+    dx: f64,
     bound: Option<Averages>,
 }
 
@@ -124,6 +137,10 @@ pub struct Point {
     /// `4 pi e^2 n_e / m_e` and the same divided by `rho c`.
     wpe2: D2,
     wpe2_rho_c: D2,
+    /// Plasma frequency of the free electrons, `n_e` slopes halved.
+    wpe: D2,
+    /// Coulomb part of the logarithm of the pair density; 0 for `Matter::Ionised`.
+    ln_pair: D2,
     panel: usize,
     /// Position in the panel, [-1, 1].
     x: f64,
@@ -185,23 +202,37 @@ impl Micro {
     pub fn cached(c: Config, dir: &Path) -> Result<Micro, Error> {
         Micro::with(c, Some(dir))
     }
+    /// [`Matter::Partial`] with a given atomic table.
+    pub fn from_atoms(c: Config, atoms: Atoms) -> Result<Micro, Error> {
+        domain!(c.matter == Matter::Partial, "Micro::from_atoms: atoms in {:?} matter", c.matter);
+        Micro::bare(c)?.join(atoms)
+    }
     fn with(c: Config, dir: Option<&Path>) -> Result<Micro, Error> {
-        domain!((1e11..=1e14).contains(&c.b), "Micro::new: B = {} G outside [1e11, 1e14]", c.b);
-        let mut m = Micro { b: c.b, vac: vacuum(c.b), non_born: c.non_born, wce: omega_ce(c.b), wcp: omega_cp(c.b), bound: None };
+        let mut m = Micro::bare(c)?;
         if c.matter == Matter::Partial {
-            domain!((B_PARTIAL..=1e14).contains(&c.b), "Micro::new: Matter::Partial needs B in [{B_PARTIAL}, 1e14] G, got {}", c.b);
             let g = Grid::default();
             let atoms = match dir {
                 None => Atoms::new(c.b, &g),
                 Some(d) => Atoms::cached(c.b, &g, d).map_err(|e| Error(format!("Micro::cached: {}: {e}", d.display())))?,
             };
-            m = m.with_atoms(atoms)?;
+            m = m.join(atoms)?;
         }
         Ok(m)
     }
-    /// Partially ionised matter with a given atomic table.
-    pub fn with_atoms(mut self, atoms: Atoms) -> Result<Micro, Error> {
+    fn bare(c: Config) -> Result<Micro, Error> {
+        domain!((1e11..=1e14).contains(&c.b), "Micro::new: B = {} G outside [1e11, 1e14]", c.b);
+        domain!(c.matter == Matter::Ionised || (B_PARTIAL..=1e14).contains(&c.b), "Micro::new: Matter::Partial needs B in [{B_PARTIAL}, 1e14] G, got {}", c.b);
+        let non_born = match (c.non_born, c.matter) {
+            (NonBorn::Auto, Matter::Ionised) => NonBorn::ZeroFieldRatio,
+            (NonBorn::Auto, Matter::Partial) => NonBorn::DistortedWaves,
+            (x, _) => x,
+        };
+        domain!(non_born != NonBorn::DistortedWaves || c.matter == Matter::Partial, "Micro::new: NonBorn::DistortedWaves without the bound states of Matter::Partial would miss most of the absorption");
+        Ok(Micro { b: c.b, vac: vacuum(c.b), non_born, t_range: [T_MIN, T_MAX], wce: omega_ce(c.b), wcp: omega_cp(c.b), bound: None })
+    }
+    fn join(mut self, atoms: Atoms) -> Result<Micro, Error> {
         let partial = Partial::new(atoms, self.b).map_err(Error)?;
+        self.t_range = [T_LOW, partial.t_max()];
         let bare = Bound { partial, probes: vec![] };
         self.bound = Some(Arc::new(bare));
         let mut probes = vec![];
@@ -221,37 +252,47 @@ impl Micro {
     /// Exact `nu_ei / n_e` for (alpha = 0, |alpha| = 1), cm^3/s: the slow path.
     /// `hot` selects the representation that is valid up to `t_hot >= t`.
     pub fn collision_rate_exact(&self, nu: f64, t: f64, t_hot: f64) -> [f64; 2] {
+        self.collision_rate(nu, t, t_hot, self.pairs_at(nu).as_ref())
+    }
+    fn pairs_at(&self, nu: f64) -> Option<PairsAt> {
+        (self.non_born == NonBorn::DistortedWaves).then(|| self.partial().expect("DistortedWaves needs Matter::Partial").atoms.pairs.at(H * nu / (2.0 * RY)))
+    }
+    fn collision_rate(&self, nu: f64, t: f64, t_hot: f64, pairs: Option<&PairsAt>) -> [f64; 2] {
         let u = H * nu / (KB * t);
         let ze = HBAR * self.wce / (KB * t);
         let (l0, l1) = if ze * t / t_hot >= ZETA_E_GROUND { coulomb_logs(u, ze) } else { time_domain(u, ze, true) };
         let nb = match self.non_born {
-            NonBorn::None => 1.0,
-            NonBorn::ZeroFieldRatio => gaunt_thermal(u, RY / (KB * t)) / gaunt_thermal_born(u),
+            NonBorn::Auto => unreachable!("resolved in Micro::with"),
+            NonBorn::None => [1.0; 2],
+            NonBorn::ZeroFieldRatio => [gaunt_thermal(u, RY / (KB * t)) / gaunt_thermal_born(u); 2],
+            // opacity.ff-distorted-waves
+            NonBorn::DistortedWaves => pairs.unwrap().eval(KB * t / (2.0 * RY)),
         };
         // opacity.ff-effective-frequency (PC03 eq. 41) without n_e
         let pre = 4.0 / 3.0 * (2.0 * std::f64::consts::PI / (ME * KB * t)).sqrt() * E.powi(4) / (H * nu)
-            * -(-u).exp_m1()
-            * nb;
-        [pre * l0, pre * l1]
+            * -(-u).exp_m1();
+        [pre * nb[0] * l0, pre * nb[1] * l1]
     }
 
     /// Prepare one photon frequency (Hz).
     pub fn line(&self, nu: f64) -> Result<Line, Error> {
         domain!((1e13..=1e20).contains(&nu), "Micro::line: nu = {nu} Hz outside [1e13, 1e20]");
         let ha = H * nu / (2.0 * RY);
-if let Some(p) = self.partial() {
-            let kev = 2.0 * RY / EV / 1e3;
-            domain!((0.0..=p.w_max()).contains(&ha), "Micro::line: nu = {nu} Hz, {:.4} keV, above {:.4} keV, the end of the atomic continuum", ha * kev, p.w_max() * kev);
+        if let Some(p) = self.partial() {
+            let ([lo, hi], ev) = (p.atoms.pairs.w, 2.0 * RY / EV);
+            domain!((lo..=hi).contains(&ha), "Micro::line: nu = {nu} Hz, {:.4} eV, outside [{:.4}, {:.1}] eV of Matter::Partial", ha * ev, lo * ev, hi * ev);
         }
         let w = 2.0 * std::f64::consts::PI * nu;
-        let (l0, dl) = (T_MIN.ln(), (T_MAX / T_MIN).ln() / PANELS as f64);
+        let [t0, t1] = self.t_range;
+        let (l0, dl) = (t0.ln(), (t1 / t0).ln() / PANELS as f64);
+        let pairs = self.pairs_at(nu);
         let mut panels = [[[0.0; 2]; NC]; PANELS];
         let mut cert = 0.0f64;
         for (i, panel) in panels.iter_mut().enumerate() {
             let a = l0 + i as f64 * dl;
             let t_hot = (a + dl).exp();
             // The rates vary by decades, their logarithms by little.
-            let ln = |x: f64| self.collision_rate_exact(nu, x.exp(), t_hot).map(f64::ln);
+            let ln = |x: f64| self.collision_rate(nu, x.exp().clamp(t0, t1), t_hot, pairs.as_ref()).map(f64::ln);
             let y: Vec<[f64; 2]> = Cheb::nodes(a, a + dl, NC).iter().map(|&x| ln(x)).collect();
             for k in 0..2 {
                 let c = Cheb::from_nodes(a, a + dl, &y.iter().map(|v| v[k]).collect::<Vec<_>>()).to_monomial();
@@ -277,6 +318,7 @@ if let Some(p) = self.partial() {
             nu_p: g(MP),
             vac: self.vac,
             panels,
+            dx: 2.0 / dl,
             bound: None,
         };
         if let Some(b) = &self.bound {
@@ -288,11 +330,11 @@ if let Some(p) = self.partial() {
             for (i, p) in &b.probes {
                 let place = p.place.as_ref().unwrap();
                 let (s, fast, exact) = (line.slab(p), av.eval::<f64>(place), av.exact[*i]);
-                let k = place.per_g.v * -(-H * nu / (KB * p.t)).exp_m1();
+                let k = place.pairs_per_g.v * -(-H * nu / (KB * p.t)).exp_m1();
                 let chi = s.chi.iter().fold(0.0f64, |a, x| a.max(x.abs()));
                 for q in 0..3 {
-                    let d = |j: usize| (fast[j] - exact[j]).abs();
-                    worst = worst.max(d(q) * k / s.kappa_abs_a[q]).max(d(6 + q) * place.per_g.v / s.sigma_sca[q]).max(d(3 + q) * place.n_h.v / chi);
+                    let d = |f: [f64; 3], e: [f64; 3]| (f[q] - e[q]).abs();
+                    worst = worst.max(d(fast.abs, exact.abs) * k / s.kappa_abs_a[q]).max(d(fast.sca, exact.sca) * place.per_g.v / s.sigma_sca[q]).max(d(fast.chi, exact.chi) * place.n_h.v / chi);
                     removed = removed.max(av.removed[*i][q] * k / s.kappa_abs_a[q]);
                 }
             }
@@ -305,19 +347,21 @@ if let Some(p) = self.partial() {
     pub fn point(&self, rho: f64, t: f64) -> Result<Point, Error> {
         domain!((T_MIN..=T_MAX).contains(&t), "Micro::point: T = {t} K outside [{T_MIN}, {T_MAX}]");
         domain!((1e-9..=1e3).contains(&rho), "Micro::point: rho = {rho} g/cm^3 outside [1e-9, 1e3]");
-        let (eos, place) = match self.partial() {
-            None => (Eos::ionised(rho, t, self.b), None),
+        let (eos, ln_pair, place) = match self.partial() {
+            None => (Eos::ionised(rho, t, self.b), D2::default(), None),
             Some(p) => {
                 domain!((T_LOW..=p.t_max()).contains(&t) && rho >= RHO_LOW, "Micro::point: rho = {rho} g/cm^3, T = {t} K outside [{RHO_LOW}, 1e3] x [{T_LOW}, {:.4e}] of Matter::Partial", p.t_max());
                 let b = p.saha.balance(rho, t).map_err(Error)?;
-                (b.eos, Some(p.place(rho, t, b.n_h).map_err(Error)?))
+                let place = p.place(rho, t, &b).map_err(Error)?;
+                (b.eos, b.ln_pair, Some(place))
             }
         };
         let wpe2 = eos.n_e.scale(4.0 * std::f64::consts::PI * E * E / ME);
         let q = wpe2.scale(1.0 / (rho * C));
-        let y = (t / T_MIN).ln() / ((T_MAX / T_MIN).ln() / PANELS as f64);
+        let [t0, t1] = self.t_range;
+        let y = (t / t0).ln() / ((t1 / t0).ln() / PANELS as f64);
         let panel = (y as usize).min(PANELS - 1);
-        Ok(Point { rho, t, eos, wpe2, wpe2_rho_c: D2 { r: q.r - q.v, ..q }, panel, x: 2.0 * (y - panel as f64) - 1.0, place })
+        Ok(Point { rho, t, eos, wpe2, wpe2_rho_c: D2 { r: q.r - q.v, ..q }, wpe: wpe2.sqrt(), ln_pair, panel, x: 2.0 * (y - panel as f64) - 1.0, place })
     }
 }
 
@@ -338,13 +382,13 @@ impl Line {
     #[inline(always)]
     fn slab_impl<R: Real>(&self, p: &Point) -> Slab<'_, R> {
         let h = horner(&self.panels[p.panel], p.x);
-        // d x / d ln T = 2 PANELS / ln(T_MAX/T_MIN)
-        let dx = 2.0 * PANELS as f64 / LN_T_RANGE;
         let ne = R::lift(p.eos.n_e);
-        let rate = h.map(|(v, d)| {
-            let v = v.exp();
-            ne * R::lift(D2 { v, r: 0.0, t: v * d * dx })
-        });
+        // opacity.pair-screening: a photon of frequency w probes distances up to v/w.
+        // There the plasma has lowered ln n_pair by the mean of (1 - e^-x)/x ~ 1/(1 + x/2)
+        // of its full value, x = kappa v/w = w_pe/w.
+        let near = R::cst(1.0) / R::lift(p.wpe).scale(0.5 / self.w).shift(1.0);
+        let rare = R::lift(p.ln_pair) * near;
+        let rate = h.map(|(v, d)| ne * (R::lift(D2 { v, r: 0.0, t: d * self.dx }) + rare).exp());
         let ch: [Channel<R>; 3] = std::array::from_fn(|a| {
             channel(self.w, self.re[a], self.rp[a], self.nu_e, self.nu_p, ME_MP, rate[usize::from(a != 1)])
         });
@@ -360,11 +404,11 @@ impl Line {
             // 1 - exp(-u), u = h nu/kT, d u/d ln T = -u
             let u = H * self.nu / (KB * p.t);
             let e = (-u).exp();
-            let k = R::lift(at.per_g) * R::lift(D2 { v: 1.0 - e, r: 0.0, t: -u * e });
+            let k = R::lift(at.pairs_per_g) * R::lift(D2 { v: 1.0 - e, r: 0.0, t: -u * e });
             for a in 0..3 {
-                s.kappa_abs_a[a] = s.kappa_abs_a[a] + k * q[a];
-                s.chi[a] = s.chi[a] + R::lift(at.n_h) * q[3 + a];
-                s.sigma_sca[a] = s.sigma_sca[a] + R::lift(at.per_g) * q[6 + a];
+                s.kappa_abs_a[a] = s.kappa_abs_a[a] + k * q.abs[a];
+                s.chi[a] = s.chi[a] + R::lift(at.n_h) * q.chi[a];
+                s.sigma_sca[a] = s.sigma_sca[a] + R::lift(at.per_g) * q.sca[a];
             }
         }
         s
@@ -377,9 +421,8 @@ impl Line {
     pub fn bound_abs(&self, p: &Point) -> [f64; 3] {
         match (&self.bound, &p.place) {
             (Some(b), Some(at)) => {
-                let q = b.eval::<f64>(at);
-                let k = at.per_g.v * -(-H * self.nu / (KB * p.t)).exp_m1();
-                [k * q[0], k * q[1], k * q[2]]
+                let k = at.pairs_per_g.v * -(-H * self.nu / (KB * p.t)).exp_m1();
+                b.eval::<f64>(at).abs.map(|q| k * q)
             }
             _ => [0.0; 3],
         }
@@ -423,9 +466,6 @@ impl Line {
         Err(Error(format!("vacuum_resonance: no convergence at nu = {}, mu_b = {mu_b}, T = {t}, last rho = {rho}", self.nu)))
     }
 }
-
-/// `ln(T_MAX/T_MIN) = ln 200`.
-const LN_T_RANGE: f64 = 5.298_317_366_548_036;
 
 impl<R: Real> Slab<'_, R> {
     #[inline(always)]

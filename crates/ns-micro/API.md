@@ -26,8 +26,8 @@ use ns_micro::{Micro, Config, Matter, Line, Point};
 let m = Micro::new(Config { b: 1.0e13, matter: Matter::Ionised, non_born: NonBorn::default() })?;
 
 // Partially ionised hydrogen, the physical choice below 1e6 K at 1e13 G. The first call
-// for a field solves every atomic state (about 30 s on twelve free cores) and writes a
-// 27 MB file into `dir`; later calls read it. The file is keyed by field, grid and code
+// for a field solves every atomic state (minutes, on RAYON_NUM_THREADS threads) and writes
+// a 30 MB file into `dir`; later calls read it. The file is keyed by field, grid and code
 // version. Share one `Micro` between threads.
 let m = Micro::cached(Config { b: 1.0e13, matter: Matter::Partial, non_born: NonBorn::default() }, dir)?;
 
@@ -65,6 +65,11 @@ pub struct Opacity<R> {          // ModeOpacity = Opacity<f64>, ModeOpacityD = O
     pub beta: [R; 2],            // beta_pol = beta[0]/beta[1]; vacuum resonance: beta[0] = 0
 }
 ```
+
+`NonBorn::default()` is `Auto`: exact electron waves along the field for `Partial`, the
+zero-field ratio of PC03 for `Ionised`. The latter has the wrong sign in a quantising
+field, but it stands in for the bound states that `Ionised` lacks. `NonBorn::None` is the
+Born approximation. `DistortedWaves` with `Ionised` is an error.
 
 Redistribution (dipole, exact for the cold-plasma cross sections, azimuth
 averaged) from (j, mu) to (j', mu'):
@@ -110,7 +115,7 @@ v.p_jump(h_rho)           // exp(-pi/2 gamma): the photon jumps between the cont
 `Matter::Ionised`.
 
 `Matter::Partial`: `2e12 <= b <= 1e14`, `1.8e5 <= T <= m.partial().unwrap().t_max()` (1.87e6 K at
-1e13 G, proportional to B), `1e-8 <= rho <= 1e3`, `h nu <= 1.63 keV`. Inside this box
+1e13 G, proportional to B), `1e-8 <= rho <= 1e3`, `0.272 eV <= h nu <= 1.63 keV`. Inside this box
 `point` also returns `Err` where the gas is unstable or too strongly coupled: at 1e13 G
 above about 300 g/cm^3 at 4e5 K. That is the edge of a first-order transition, not a bug;
 a hot atmosphere does not reach it. No molecules.
