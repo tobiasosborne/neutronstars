@@ -330,3 +330,19 @@ impl SurfaceRadiance for Magnetised {
         }
     }
 }
+
+/// Limits of the surface model of this star, for the manifest.
+pub fn limits(s: &StarSpec) -> Vec<String> {
+    let SurfaceSpec::Magnetised { ref matter, .. } = s.surface else { return vec![] };
+    let mut v = vec![match matter {
+        MatterSpec::HydrogenLayer { .. } => format!("Below an emission cosine of {MU_LAYER:.4} the hydrogen layer radiates as at that cosine: ns-surf has no lower one."),
+        _ => format!("Below an emission cosine of {MU_GRAZING:e} the surface radiates as at that cosine."),
+    }];
+    if matches!(matter, MatterSpec::ThinHydrogen { .. }) {
+        v.push(THIN_H_LIMIT.into());
+    }
+    v
+}
+/// Measured by the audit (all rays of `tests/surface.rs`) and worklog
+/// 2026-12-28-render.md, 2026-12-29 (by angle from the field).
+pub const THIN_H_LIMIT: &str = "The emissivity table of thin hydrogen misses its bar of 1e-2: against ns-surf the rms error of the Stokes parameters over B_nu(T) is 2.9e-2, the largest 0.28. The layer is transparent only to rays close to the magnetic field or to its mirror image, and the table does not follow that: rms error of I 1.1e-1 within 0.05 rad of the field, 3.4e-2 from 0.05 to 0.1 rad, 3e-3 to 5e-3 beyond 0.2 rad.";

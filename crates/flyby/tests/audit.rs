@@ -1,6 +1,6 @@
 //! Audit of lane render, reviews/2026-12-29-render-audit.md.
-//! `red_*`: tests that FAIL on 4d5fc11 and show a defect; ignored so that the
-//! suite stays green, take the attribute away to work on one.
+//! `red_*`: tests that failed on 4d5fc11 and show a defect. The one still
+//! ignored still fails.
 //! `probe_*`: print numbers for the independent scripts next to the review.
 //! Run either with `--ignored --nocapture`.
 mod common;
@@ -309,7 +309,6 @@ impl DiffuseSky for Cavity {
 /// T_star lapse(R) = T_sky at infinity) cannot be seen: every pixel is
 /// B_nu(T_sky D/lapse), on the disc, off it and across the limb.
 #[test]
-#[ignore = "RED, audit finding: the sky at the limb is cut by the pixel, the star by the core PSF"]
 fn red_star_in_equilibrium_with_the_sky_is_invisible() {
     let t_star = 6000.0;
     for w in [640, 1280] {
@@ -346,7 +345,6 @@ fn red_star_in_equilibrium_with_the_sky_is_invisible() {
 
 /// What a reader of the file must be told about the sky and about V.
 #[test]
-#[ignore = "RED, audit finding: the manifest is silent on both"]
 fn red_manifest_names_the_partial_sky_and_the_sign_of_v() {
     let s = Session::open(Shot::read(&manifest::repo().join("shots/hero.toml")).unwrap()).unwrap();
     let r = render_tiles(&s.scene(0.0), &s.camera, 0.0, &s.nu, &|_| ());

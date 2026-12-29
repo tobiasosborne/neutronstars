@@ -37,6 +37,8 @@ const DIFFUSE_DIP_MAX: f32 = 1e-2;
 /// Star pixels at least this far inside the limb take the PSF from samples at
 /// pixel centres; nearer ones integrate half-pixel cells in closed form.
 const SMOOTH_PX: f64 = 4.5;
+/// The half-pixel cells of the PSF reach 1.5 px along each axis, 2.12 px in all.
+const PSF_REACH: f64 = 2.2;
 /// Diffuse light is evaluated at the corners of blocks of this many pixels.
 pub const BLOCK: usize = 8;
 
@@ -156,6 +158,9 @@ struct Buf<const NB: usize> {
     cells: Vec<[f32; NB]>,
     stamp: Vec<u32>,
     epoch: u32,
+    /// The same cells holding the sky that the star leaves open.
+    sky_cells: Vec<[f32; NB]>,
+    sky_stamp: Vec<u32>,
     nodes: Vec<[f32; NB]>,
     hidden: Vec<bool>,
     weights: Vec<f32>,
@@ -169,7 +174,7 @@ struct Buf<const NB: usize> {
 impl<const NB: usize> Buf<NB> {
     fn new() -> Self {
         Buf {
-            pts: vec![], out: vec![], star: vec![], raster: vec![], rows: vec![], r2: vec![], sharp: vec![], cells: vec![], stamp: vec![], epoch: 0, nodes: vec![],
+            pts: vec![], out: vec![], star: vec![], raster: vec![], rows: vec![], r2: vec![], sharp: vec![], cells: vec![], stamp: vec![], epoch: 0, sky_cells: vec![], sky_stamp: vec![], nodes: vec![],
             hidden: vec![], weights: vec![], quv: vec![], pack: vec![], batch: Batch::default(), prints: Default::default(),
             geom: Box::new(RowGeom { r2: [0.0; ROW], t: [0.0; ROW], az: [0.0; ROW], x: [0.0; ROW], y: [0.0; ROW], e: [0.0; ROW] }),
         }
@@ -471,7 +476,7 @@ fn bin_stars<const NB: usize>(ctx: &Ctx<NB>, tw: usize, th: usize) -> Bins<NB> {
     let mut next = start.clone();
     for (j, o) in jobs.iter().enumerate() {
         for (t, v) in &o.tiles {
-            debug_assert!(*v < 1 << 16);
+            assert!(*v < 1 << 16);
             items[next[*t as usize] as usize] = (j as u32) << 16 | v;
             next[*t as usize] += 1;
         }
@@ -662,8 +667,12 @@ fn sky_coef(lens: &LensTable, th: f64) -> [f64; 3] {
     [a, phi.cos() - a * th.cos(), d]
 }
 
-/// Diffuse radiance: exact rays at block corners, bilinear inside. Blocks that
-/// touch the limb are done pixel by pixel.
+/// Diffuse radiance: exact rays at block corners, bilinear inside. In blocks
+/// near the limb every pixel has its own ray, and where the core PSF reaches
+/// the star the sky comes through it as the star does: over the same half-pixel
+/// cells, each with the share of its area that the star leaves open. The two
+/// shares of a cell add up to one, so a star in equilibrium with the sky is
+/// invisible.
 #[inline(never)]
 fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, h: usize, buf: &mut Buf<NB>) -> (u64, f32) {
     let (sky, shift, table) = ctx.diffuse.as_ref().unwrap();
@@ -674,7 +683,7 @@ fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, 
     let pix = 1.0 / ctx.cam.f_px;
     let mut neg = (0u64, 0f32);
     // None inside the star's limb. `clip` moves the ray to the limb instead,
-    // for limb pixels whose centre is covered: a shift below one pixel.
+    // for cells whose centre is covered: a shift below half a pixel.
     let mut ray = |x: f64, y: f64, px: f64, clip: bool| -> Option<[f32; NB]> {
         let (d, m) = ctx.view.to_static(ctx.cam.ray(x, y));
         let s = ctx.view.s_hat;
@@ -723,26 +732,35 @@ fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, 
         }
     }
     let g = &ctx.disc.geom;
+    let at = |x: f64, y: f64| g.plane(ctx.cam.ray(x0 as f64 + x, y0 as f64 + y));
+    let (cw, ch) = (2 * w + 4, 2 * h + 4);
+    let cells = size(&mut buf.sky_cells, cw * ch);
+    buf.sky_stamp.resize(buf.sky_stamp.len().max(cw * ch), 0);
+    buf.epoch += 1;
+    let epoch = buf.epoch;
     let out = &mut buf.out;
     let touches = ctx.disc_box.is_none_or(|(a, b, c, d)| (x0 as f64) < b && (x0 + w) as f64 > a && (y0 as f64) < d && (y0 + h) as f64 > c);
     for by in 0..bh {
         for bx in 0..bw {
             let k = by * (bw + 1) + bx;
             let hid = [k, k + 1, k + bw + 1, k + bw + 2].map(|k| buf.hidden[k]);
-            // The limb is a convex curve: four corners inside it mean the
-            // whole block is hidden.
-            if hid.iter().all(|v| *v) {
-                continue;
-            }
             let (px, py) = (bx * BLOCK, by * BLOCK);
-            let near = hid.iter().any(|v| *v) || touches && {
-                let (x, y, b) = ((x0 + px) as f64, (y0 + py) as f64, BLOCK as f64);
-                match (g.plane(ctx.cam.ray(x + 0.5 * b, y + 0.5 * b)), g.plane(ctx.cam.ray(x, y)), g.plane(ctx.cam.ray(x + b, y))) {
-                    // Closer to the limb than the block's half diagonal.
-                    (Some(m), Some(p), Some(q)) => m.0.hypot(m.1) < 1.0 + 1.5 * (m.0 - p.0).hypot(m.1 - p.1).max((m.0 - q.0).hypot(m.1 - q.1)),
-                    _ => false,
+            // Distance of the block's centre from the limb, in plane units,
+            // and its half diagonal (5.7 px) with 1.6 times the room: the PSF
+            // reaches 2.1 px.
+            let (gap, reach) = {
+                let (x, y, b) = (px as f64, py as f64, BLOCK as f64);
+                match (at(x + 0.5 * b, y + 0.5 * b), at(x, y), at(x + b, y)) {
+                    (Some(m), Some(p), Some(q)) if touches => (m.0.hypot(m.1) - 1.0, 1.6 * (m.0 - p.0).hypot(m.1 - p.1).max((m.0 - q.0).hypot(m.1 - q.1))),
+                    _ => (f64::INFINITY, 0.0),
                 }
             };
+            // The limb is a convex curve: four corners inside it mean the
+            // whole block is hidden.
+            if hid.iter().all(|v| *v) && gap < -reach {
+                continue;
+            }
+            let near = hid.iter().any(|v| *v) || gap < reach;
             if !near {
                 let (a, b, c, d) = (&buf.nodes[k], &buf.nodes[k + 1], &buf.nodes[k + bw + 1], &buf.nodes[k + bw + 2]);
                 for y in 0..BLOCK.min(h - py) {
@@ -762,21 +780,45 @@ fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, 
             }
             for y in 0..BLOCK.min(h - py) {
                 for x in 0..BLOCK.min(w - px) {
-                    let (xx, yy) = ((x0 + px + x) as f64, (y0 + py + y) as f64);
-                    let corner = |i: f64, j: f64| g.plane(ctx.cam.ray(xx + i, yy + j));
-                    let poly = [corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0)];
-                    let open = match poly {
-                        [Some(a), Some(b), Some(c), Some(d)] => {
-                            let p = [a, b, c, d];
-                            1.0 - crate::limb::moments(&p).area / crate::limb::polygon_area(&p)
-                        }
-                        _ => 1.0,
+                    let (x, y) = (px + x, py + y);
+                    let (xx, yy) = (x as f64, y as f64);
+                    let o = &mut out[y * w + x];
+                    // Distance from the limb in pixels, negative on the star.
+                    let gap = match (at(xx + 0.5, yy + 0.5), at(xx + 1.5, yy + 0.5), at(xx + 0.5, yy + 1.5)) {
+                        (Some(m), Some(p), Some(q)) => (m.0.hypot(m.1) - 1.0) / (m.0 - p.0).hypot(m.1 - p.1).max((m.0 - q.0).hypot(m.1 - q.1)),
+                        _ => f64::INFINITY,
                     };
-                    if open > 1e-12 {
-                        let v = ray(xx + 0.5, yy + 0.5, 1.0, true).expect("clipped rays always leave");
-                        let o = &mut out[(py + y) * w + px + x];
-                        for k in 0..NB {
-                            o[k] += v[k] * open as f32;
+                    if gap > PSF_REACH {
+                        let v = ray(x0 as f64 + xx + 0.5, y0 as f64 + yy + 0.5, 1.0, false).expect("rays outside the limb leave");
+                        axpy(o, &v, 1.0);
+                        continue;
+                    }
+                    if gap < -PSF_REACH {
+                        continue;
+                    }
+                    // The cells of `raster_tile`.
+                    for (j, wy) in psf::HALF_CELLS.iter().enumerate() {
+                        for (i, wx) in psf::HALF_CELLS.iter().enumerate() {
+                            let (ci, cj) = (2 * x + i, 2 * y + j);
+                            let k = cj * cw + ci;
+                            if buf.sky_stamp[k] != epoch {
+                                buf.sky_stamp[k] = epoch;
+                                let (cx, cy) = (0.5 * ci as f64 - 1.0, 0.5 * cj as f64 - 1.0);
+                                let open = match [at(cx, cy), at(cx + 0.5, cy), at(cx + 0.5, cy + 0.5), at(cx, cy + 0.5)] {
+                                    [Some(a), Some(b), Some(c), Some(d)] => {
+                                        let p = [a, b, c, d];
+                                        1.0 - crate::limb::moments(&p).area / crate::limb::polygon_area(&p)
+                                    }
+                                    _ => 1.0,
+                                };
+                                cells[k] = if open > 1e-12 {
+                                    let v = ray(x0 as f64 + cx + 0.25, y0 as f64 + cy + 0.25, 0.5, true).expect("clipped rays always leave");
+                                    scaled(&v, open as f32)
+                                } else {
+                                    [0.0; NB]
+                                };
+                            }
+                            axpy(o, &cells[k], (wx * wy) as f32);
                         }
                     }
                 }

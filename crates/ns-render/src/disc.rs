@@ -188,7 +188,8 @@ pub struct DiscSample {
 }
 
 /// Evaluate the surface seen at (q, az), swept angle `psi`: camera-frame Stokes in the frame's
-/// basis (Q > 0 along image up, angle counter-clockwise on screen).
+/// basis (Q > 0 along image up, angle counter-clockwise on screen, V > 0 turning
+/// counter-clockwise on screen).
 #[allow(clippy::too_many_arguments)]
 pub fn sample(
     geom: &DiscGeom, view: &View, ev: &CameraEvent, optics: &dyn Optics, psi: f64, surf: &dyn SurfaceRadiance,
@@ -234,8 +235,10 @@ pub fn sample(
     let g3 = g * g * g;
     for (o, i) in out.iter_mut().zip(st.iter()) {
         assert!(i.iter().all(|v| v.is_finite()) && i[0] >= 0.0, "surface radiance {i:?} at n = {n_hat:?}, mu = {mu}, nu_em = {:e}", nu_em[0]);
-        // s -> p turns clockwise on screen, the frame's angle runs the other way.
-        *o = [g3 * i[0], g3 * (i[1] * c2 + i[2] * s2), g3 * (i[1] * s2 - i[2] * c2), g3 * i[3]];
+        // p lies clockwise of s on screen, the frame's angle runs the other way:
+        // U changes sign with it, and so does the sense of V (pipeline.stokes-iau,
+        // pipeline.polarisation-transport).
+        *o = [g3 * i[0], g3 * (i[1] * c2 + i[2] * s2), g3 * (i[1] * s2 - i[2] * c2), -g3 * i[3]];
     }
     DiscSample { n_cam, d_b, cos_theta: cos_t }
 }
@@ -430,7 +433,7 @@ impl<const NB: usize> DiscImage<NB> {
     /// The same for `NS` blocks of `NB` components, `nc = NS * NB`.
     #[inline(always)]
     pub fn eval_blocks<const NS: usize>(&self, t: f32, az: f32) -> [[f32; NB]; NS] {
-        debug_assert_eq!(self.nc, NS * NB);
+        assert_eq!(self.nc, NS * NB);
         let (i, j, wq, wa) = self.stencil(t, az);
         let stride = (self.naz + 3) * self.nc;
         let w: [[f32; 4]; 4] = wq.map(|r| wa.map(|k| k * r));

@@ -182,7 +182,7 @@ impl<const NB: usize> ShiftTable<NB> {
             let s = -ln_d * self.per_ln_d;
             let fl = s.floor();
             let k = (fl as i32 - self.k0) as usize;
-            debug_assert!(k + 2 < self.n_row, "ln(D_b) = {ln_d} is outside the table");
+            assert!(k < self.n_row - 2, "ln(D_b) = {ln_d} is outside the table");
             let r = &self.v[spec * self.n_row + k..][..3];
             let (t, one) = (F8::splat(s - fl), F8::splat(1.0));
             let mut o = [0f32; NB];
@@ -197,7 +197,7 @@ impl<const NB: usize> ShiftTable<NB> {
             return o;
         }
         let u = (d_b - self.d0) * self.inv_dd;
-        debug_assert!(u > -0.01 && u < self.n_row as f32 - 0.99, "D_b = {d_b} is outside the table");
+        assert!(u > -0.01 && u < self.n_row as f32 - 0.99, "D_b = {d_b} is outside the table");
         let i = ((u as i32) - 1).clamp(0, self.n_row as i32 - 4);
         let t = u - i as f32;
         let (a, b, c, d) = (t, t - 1.0, t - 2.0, t - 3.0);
@@ -221,7 +221,7 @@ impl<const NB: usize> ShiftTable<NB> {
         let s = -ln_d * self.per_ln_d;
         let fl = s.floor();
         let k = (fl as i32 - self.k0) as usize;
-        assert!(k + 2 < self.n_row, "ln(D_b) = {ln_d} is outside the table");
+        assert!(k < self.n_row - 2, "ln(D_b) = {ln_d} is outside the table");
         // Mix the three rows, then interpolate as in `at`.
         let mut r = [[0f32; NB]; 3];
         for c in 0..groups::<NB>() {

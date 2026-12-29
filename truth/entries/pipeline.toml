@@ -785,3 +785,42 @@ ocr = "good"
 status = "proposed"
 depends_on = ["pipeline.camera-worldline"]
 notes = "A choice of display, not physics. Implemented in crates/ns-render/src/clock.rs, verified by clock_is_monotone_and_invertible in crates/ns-render/tests/geometry.rs."
+
+# ---------------------------------------------------------------------------
+# Polarisation: from the surface to the image plane (lane render, 2026-12-29)
+# ---------------------------------------------------------------------------
+
+[[entry]]
+id = "pipeline.stokes-iau"
+kind = "definition"
+domain = "pipeline"
+name = "Stokes parameters on the image plane: IAU sense for Q, U and V"
+statement = "Binding convention for every Stokes image of this project. The wave travels to the viewer; x is image up (it takes the place of North), y is image left as seen by the viewer (it takes the place of East: 90 degrees counter-clockwise from x), fields vary as exp(-i omega t). Then Q > 0 has the electric vector along image up, U > 0 along the diagonal 45 degrees counter-clockwise from up, and V > 0 has the electric vector turning counter-clockwise as the viewer sees it. Sign of ns-surf's V: with e^(-i omega t) and V_surf = -2 Im<E_s E_p*>, p = s x k, take E_s = 1, E_p = i, that is E_s = cos(omega t), E_p = sin(omega t): V_surf = +2 and the vector turns from s to p. Seen against k, p = s x k lies 90 degrees clockwise of s, so V_surf > 0 is clockwise for the viewer and V_image = -g^3 V_surf."
+latex = 'I = \langle|E_x|^2+|E_y|^2\rangle,\quad Q = \langle|E_x|^2-|E_y|^2\rangle,\quad U = \langle 2{\rm Re}[E_xE_y^*]\rangle,\quad V = \langle 2{\rm Im}[E_xE_y^*]\rangle'
+source = "van_straten_2010_stokes"
+locator = "Sect. 2.1, eqs. 9-12 (refs/van_straten_2010_stokes.txt:114-124) and caption of Figure 1 (:161-166)"
+anchor = "direction, the position angle increases; that is, the electric field vector rotates counter-clockwise, as seen"
+ocr = "good"
+status = "proposed"
+provenance = "convention"
+ownership = "leaf"
+depends_on = ["gr.camera-projection-convention"]
+notes = "The same source gives the opposite sign as the pulsar convention: 'leads that of ex , which is opposite to the IAU con-' (line 151). IAU is chosen because Q and U of the image already turn the IAU way (truth/NOTATION_DECISIONS.md, display instrument), so that (Q, U, V) is one standard set. Physical check without any sign convention, crates/flyby/tests/stokes.rs: iron with fixed ions seen along B pointing at the viewer emits mostly the wave that turns with the electrons, counter-clockwise for that viewer."
+
+[[entry]]
+id = "pipeline.polarisation-transport"
+kind = "pipeline"
+domain = "pipeline"
+name = "Transport of the Stokes parameters from the surface to the camera"
+statement = "The polarisation vector of a light ray is parallel transported. In Schwarzschild a ray stays in the plane through the centre, and the reflection at that plane is an isometry that maps the ray onto itself, so the unit normal s of the plane is carried to s. The Stokes frame (s, p) of the surface, p = s x k, is therefore the frame (s, p) of the static observer at the camera, and I, Q, U, V scale with g^3 alone. For the moving camera the field of a wave with E = s, B = k x s is boosted, E' = gamma (E + beta x B) - gamma^2/(gamma + 1) beta (beta . E); the angle chi of E' from image up, counter-clockwise on the screen, gives Q = g^3 (Q_s cos 2chi + U_s sin 2chi), U = g^3 (Q_s sin 2chi - U_s cos 2chi) and V = -g^3 V_s (pipeline.stokes-iau). The minus signs of U_s and V_s have one cause: p lies clockwise of s for the viewer."
+source = "PRD"
+locator = "The shot, Frame"
+anchor = "the camera's local tetrad. Aberration, Doppler, and gravitational"
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-render/src/disc.rs"
+verified_by = "crates/flyby/tests/stokes.rs"
+depends_on = ["pipeline.stokes-iau", "pipeline.camera-tetrad-projection", "gr.tetrad-lorentz-transformation", "gr.intensity-g-cubed", "gr.schwarzschild-line-element"]
+notes = "Parallel transport as printed in refs/muller_grave_2009_spacetimes.txt, Sect. 1.8.3, eq. 1.8.6. Two implementations: disc.rs boosts s as a four-vector and removes the gauge part along the photon momentum, crates/flyby/src/trace.rs boosts E and B. Neglected: rotation of the plane of polarisation by the magnetised vacuum outside the star (manifest, assumptions)."

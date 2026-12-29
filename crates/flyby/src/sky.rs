@@ -9,7 +9,8 @@ use rayon::prelude::*;
 use std::path::Path;
 
 /// `truth/` entries behind the catalogue, as `ns-sky` names them.
-pub const TRUTH: [&str; 11] = [
+pub const TRUTH: [&str; 12] = [
+    "obs.gaia-dr3-astrometric-parameters",
     "obs.gaia-reference-epoch-j2016",
     "obs.gaia-reference-frame-crf3",
     "obs.gaia-standard-model-of-stellar-motion",
@@ -23,7 +24,44 @@ pub const TRUTH: [&str; 11] = [
     "obs.rxj1856-proper-motion-total",
 ];
 
+/// Sources in Gaia DR3, `obs.gaia-dr3-astrometric-parameters`.
+pub const GAIA_SOURCES: u64 = 1_811_709_771;
+
+/// How much of the sky a catalogue holds.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Coverage {
+    pub catalogue: String,
+    /// Sources that went into the catalogue, as stars or as diffuse light.
+    pub sources: u64,
+    pub sources_in_gaia_dr3: u64,
+    /// Files of the Gaia archive read, if the catalogue says.
+    pub files: Option<u64>,
+    pub stars: usize,
+    /// Fraction of the sphere with any diffuse light; None without a map.
+    pub sky_with_diffuse_light: Option<f64>,
+    /// Where and when the catalogue is seen from, in its own words.
+    pub vantage: String,
+}
+
+impl Coverage {
+    /// What a viewer must know: how much of the sky is missing.
+    pub fn statement(&self) -> String {
+        let share = self.sources as f64 / self.sources_in_gaia_dr3 as f64;
+        let lit = self.sky_with_diffuse_light;
+        // A complete catalogue lights nearly every pixel of its map.
+        let partial = share < 0.99 || lit.is_none_or(|l| l < 0.99);
+        let files = self.files.map_or(String::new(), |f| format!(", read from {f} files of the archive"));
+        let map = lit.map_or("There is no diffuse light: fainter stars are missing altogether".to_string(), |l| format!("Diffuse light covers {:.2} % of the sphere", 100.0 * l));
+        format!(
+            "{}: catalogue \"{}\" holds {} of the {} sources of Gaia DR3 ({:.2} %){files}. {map}.{}",
+            if partial { "PARTIAL SKY" } else { "Sky" }, self.catalogue, self.sources, self.sources_in_gaia_dr3, 100.0 * share,
+            if partial { " Where the frame is black, data are missing; the sky there is not dark." } else { "" }
+        )
+    }
+}
+
 pub struct SkyModel {
+    pub coverage: Coverage,
     pub points: PointCatalogue,
     pub diffuse: Option<CubeSky>,
     /// Unit vector from the star to the Sun, ICRS.
@@ -33,7 +71,22 @@ pub struct SkyModel {
 
 pub fn load(dir: &Path) -> Result<SkyModel, String> {
     let sky = Sky::open(dir)?;
-    let name = sky.meta().get("name").cloned().unwrap_or_default();
+    let get = |k: &str| sky.meta().get(k).cloned();
+    let need = |k: &str| get(k).filter(|v| !v.is_empty()).ok_or(format!("{}/meta.txt lacks {k}", dir.display()));
+    let count = |k: &str| get(k).map(|v| v.trim().parse::<u64>().map_err(|e| format!("{}/meta.txt: {k} = {v}: {e}", dir.display()))).transpose();
+    let name = need("name")?;
+    let lit = sky.diffuse_level().map(|l| {
+        let n = healpix::npix(l);
+        (0..n).into_par_iter().filter(|p| sky.diffuse_coeffs(*p).iter().any(|v| *v != 0.0)).count() as f64 / n as f64
+    });
+    let coverage = Coverage {
+        // A catalogue without a total holds its stars and nothing else.
+        sources: count("sources_total")?.unwrap_or(sky.len() as u64),
+        catalogue: name.clone(), sources_in_gaia_dr3: GAIA_SOURCES, files: count("files")?, stars: sky.len() as usize, sky_with_diffuse_light: lit, vantage: need("vantage")?,
+    };
+    if coverage.sources < sky.len() as u64 {
+        return Err(format!("{}: {} stars, but {} sources in all", dir.display(), sky.len(), coverage.sources));
+    }
     let mut files: Vec<_> = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.map(|e| e.unwrap().path()).filter(|p| p.is_file()).collect();
     files.sort();
     let data = files.par_iter().map(|p| Ok((p.display().to_string(), crate::hash::file(p)?))).collect::<Result<Vec<_>, String>>()?;
@@ -57,7 +110,7 @@ pub fn load(dir: &Path) -> Result<SkyModel, String> {
     let diffuse = sky.has_diffuse().then(|| CubeSky::new(&sky, 1024, provenance.clone())).transpose()?;
     let sun = sky.meta().get("sun_dir").ok_or("meta.txt lacks sun_dir")?;
     let v: Vec<f64> = sun.split_whitespace().map(|x| x.parse().map_err(|e| format!("sun_dir: {e}"))).collect::<Result<_, _>>()?;
-    Ok(SkyModel { points, diffuse, sun_dir: unit([v[0], v[1], v[2]]), provenance })
+    Ok(SkyModel { coverage, points, diffuse, sun_dir: unit([v[0], v[1], v[2]]), provenance })
 }
 
 /// Diffuse light resampled on the faces of a cube, with halved copies down to

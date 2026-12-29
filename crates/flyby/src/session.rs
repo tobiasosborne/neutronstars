@@ -32,6 +32,10 @@ pub struct Session {
 /// what `ns-sky` writes into `meta.txt`.
 const SUN_DIR: V3 = [-0.19223148235238560, 0.76529027827662244, 0.61431087176436505];
 
+/// Measured by the auditor's `probe_diffuse_map` (tests/audit.rs) on the shot of
+/// the video, reviews/2026-12-29-render-audit.md.
+pub const DIFFUSE_LIMIT: &str = "Diffuse light is resampled and loses structure: against ns-sky on the exact ray of each pixel the rms error is 9.5 % of the rms signal (cube map 5.3 %, blocks of 8 px 6.8 %), measured on shots/video.toml. The summed light is right to 1.2e-3.";
+
 impl Session {
     pub fn open(shot: Shot) -> Result<Session, String> {
         let sky = shot.sky.as_ref().map(|s| crate::sky::load(&s.catalogue)).transpose()?.map(Arc::new);
@@ -123,6 +127,35 @@ impl Session {
         v.into_iter().filter(|p| p.is_mock()).map(|p| p.label).collect()
     }
 
+    /// Angle the camera moves round the star, seen from its centre, between this
+    /// frame and the next.
+    fn turn_per_frame(&self, tau_s: f64) -> f64 {
+        let v = self.clock.video(tau_s) + 1.0 / self.clock.fps;
+        let (a, b) = (self.optics.event(tau_s).r_hat, self.optics.event(self.clock.tau(v)).r_hat);
+        norm(cross(a, b)).atan2(dot(a, b))
+    }
+
+    /// What this frame assumes, limits included.
+    pub fn assumptions(&self, tau_s: f64, video: bool) -> Vec<String> {
+        let mut v: Vec<String> = ASSUMPTIONS.iter().map(|s| s.to_string()).collect();
+        match &self.sky {
+            Some(s) => {
+                v.push(s.coverage.statement());
+                v.push(format!("The sky is seen from: {}. Radial velocities of the stars and of RX J1856.5-3754 are taken as zero.", s.coverage.vantage));
+                if s.diffuse.is_some() {
+                    v.push(DIFFUSE_LIMIT.into());
+                }
+            }
+            None => v.push("No sky: everything outside the star is black. The direction to the Sun, which fixes the inclination, is the constant that ns-sky writes for its catalogues.".into()),
+        }
+        if video {
+            let a = self.turn_per_frame(tau_s);
+            v.push(format!("Each frame is instantaneous, without motion blur. The camera moves {a:.2e} rad round the star between this frame and the next, {:.1} px at this focal length.", a * self.camera.f_px));
+        }
+        v.extend(crate::surface::limits(&self.shot.star));
+        v
+    }
+
     /// Everything but the pixels. `time` is absent for a still off the clock.
     pub fn manifest(&self, tau_s: f64, time: Option<FrameTime>, report: &FrameReport, hash: &str) -> Result<Value, String> {
         let ev = self.optics.event(tau_s);
@@ -145,14 +178,14 @@ impl Session {
         ids.sort();
         ids.dedup();
         let b = norm(ev.beta);
-        let sky_checks = self.sky.as_ref().map(|s| json!({ "stars_in_catalogue": s.points.len(), "diffuse_deepest_dip": self.diffuse_dip, "diffuse_resampling_error": s.diffuse.as_ref().map(|d| d.resampling_error) }));
+        let sky_checks = self.sky.as_ref().map(|s| json!({ "coverage": s.coverage, "stars_in_catalogue": s.points.len(), "diffuse_deepest_dip": self.diffuse_dip, "diffuse_resampling_error": s.diffuse.as_ref().map(|d| d.resampling_error) }));
         Ok(json!({
             "format": "flyby-manifest-1",
             "units": "CGS-Gaussian; I_nu in erg s^-1 cm^-2 Hz^-1 sr^-1, camera frame; pixel value = mean over the pixel's solid angle after the core PSF",
             "code": { "git_sha": env!("FLYBY_GIT_SHA"), "rustc": env!("FLYBY_RUSTC"), "target_features": "x86-64-v3" },
             "shot": self.shot,
             "mocks": self.mocks(),
-            "assumptions": ASSUMPTIONS,
+            "assumptions": self.assumptions(tau_s, time.is_some()),
             "constants": { "c_cm_s": cgs::C, "h_erg_s": cgs::H, "k_erg_K": cgs::K_B, "GM_sun_N_cm3_s2": cgs::GM_SUN_N },
             "star": { "GM_cm3_s2": self.shot.star.m_star_n * cgs::GM_SUN_N, "r_g_cm": o.r_g_cm(), "radius_cm": o.star_radius_cm(),
                 "one_plus_z": o.star.one_plus_z(), "b_max_cm": o.star.b_max(), "axes_icrs": self.star_axes, "phi_rot_rad": self.pose(tau_s).phi_rot },
@@ -163,7 +196,7 @@ impl Session {
                 "beta_static_frame": ev.beta, "speed_c": b, "gamma": 1.0 / (1.0 - b * b).sqrt(), "lapse": ev.lapse, "gyro": ev.gyro,
                 "slow_motion": self.clock.slow_motion(tau_s) },
             "camera": { "width": self.camera.width, "height": self.camera.height, "f_px": self.camera.f_px, "projection": self.camera.projection, "pointing": self.camera.pointing, "core_psf": "cubic B-spline M4(x) M4(y), one-pixel knots", "core_psf_sigma_px": ns_render::psf::SIGMA_PX,
-                "stokes": "Q > 0: E along image up, projected perpendicular to the line of sight; angle counter-clockwise on screen" },
+                "stokes": "IAU (pipeline.stokes-iau). Q > 0: E along image up, projected perpendicular to the line of sight; U > 0: E 45 degrees counter-clockwise from up on the screen; V > 0: E turns counter-clockwise as the viewer sees it" },
             "nu_hz": self.nu,
             "ingredients": ingredients,
             "sky_checks": sky_checks,

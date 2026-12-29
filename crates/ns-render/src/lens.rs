@@ -160,7 +160,7 @@ impl LensTable {
     /// Image angle theta and dtheta/dPhi for a signed sky angle in [phi_min, pi].
     #[inline]
     pub fn image(&self, phi: f64) -> (f64, f64) {
-        debug_assert!(phi >= self.phi_min - 1e-9 && phi <= PI + 1e-9, "sky angle {phi} outside [{}, pi]", self.phi_min);
+        assert!(phi >= self.phi_min - 1e-9 && phi <= PI + 1e-9, "sky angle {phi} outside [{}, pi]", self.phi_min);
         let y = phi / (2.0 * self.theta_s);
         let u = (y.asinh() - self.p0) / self.dp;
         let i = (u.max(0.0) as usize).min(N_INV - 1);
@@ -212,7 +212,7 @@ impl<const M: usize> BitTable<M> {
     /// NaN where the function had no value; the caller decides what that means.
     #[inline(always)]
     pub fn at(&self, x: f64) -> [f64; M] {
-        debug_assert!(x >= self.x_lo * (1.0 - 1e-9) && x <= 2.0 + 1e-9, "x = {x} outside [{}, 2]", self.x_lo);
+        assert!(x >= self.x_lo * (1.0 - 1e-9) && x <= 2.0 + 1e-9, "x = {x} outside [{}, 2]", self.x_lo);
         let b = x.max(self.x_lo).to_bits();
         let i = ((b >> (52 - SEG)) - self.base).min(self.seg.len() as u64 - 1);
         // Position in the segment, u in [-1, 1].
