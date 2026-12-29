@@ -1,8 +1,12 @@
 //! One line of sight from first principles, with every number on the way.
 //!
-//! This path shares no table, interpolant or tile with the renderer: rays come
-//! straight from `ns-gr`, the surface and the sky straight from their models.
-//! It is both the reviewer's trail and an oracle for the frame.
+//! Rays, shifts and the rotation of polarisation are worked out here anew,
+//! straight from `ns-gr`, without the renderer's lens tables, disc grid, blocks
+//! or tiles: for these the trace is an oracle for the frame. Two tables are
+//! SHARED with it, and an error in them shows in neither: the emissivity table
+//! of a magnetised surface (`surface::Magnetised`, checked against `ns-surf` in
+//! `tests/surface.rs`) and the cube map of the diffuse light (`sky::CubeSky`,
+//! compared with `ns-sky` by `probe_diffuse_map` in `tests/audit.rs`).
 
 use crate::session::Session;
 use ns_render::disc::StarPose;
@@ -119,9 +123,9 @@ impl Session {
             let g3 = g.powi(3);
             let (c, sn) = ((2.0 * chi).cos(), (2.0 * chi).sin());
             // p = s x k lies clockwise of s on screen: a surface angle psi_s
-            // from s towards p is chi - psi_s on screen.
+            // from s towards p is chi - psi_s on screen, and V turns the other way.
             for (o, i) in stokes.iter_mut().zip(&st) {
-                *o = [g3 * i[0], g3 * (i[1] * c + i[2] * sn), g3 * (i[1] * sn - i[2] * c), g3 * i[3]];
+                *o = [g3 * i[0], g3 * (i[1] * c + i[2] * sn), g3 * (i[1] * sn - i[2] * c), -g3 * i[3]];
             }
             if log { steps.push(step("emission angle alpha", alpha, "rad", &["gr.emission-angle-impact-parameter"])); }
             if log { steps.push(step("swept angle psi from the point below the camera", psi, "rad", &["gr.bending-integral-finite-radius"])); }
@@ -131,9 +135,9 @@ impl Session {
             if log { steps.push(step("frequency ratio g = nu_cam/nu_em", g, "1", &["gr.frequency-ratio-general", "gr.frequency-redshift", "gr.doppler-factor-sr"])); }
             if log { steps.push(step("emitted frequency", &nu_em, "Hz", &["gr.frequency-ratio-general"])); }
             let src = self.surface.source();
-            if log { steps.push(json!({ "quantity": "emitted Stokes radiance (I, Q, U, V)", "value": st, "unit": "erg s^-1 cm^-2 Hz^-1 sr^-1", "truth": src.truth, "model": src.label })); }
+            if log { steps.push(json!({ "quantity": "emitted Stokes radiance (I, Q, U, V)", "value": st, "unit": "erg s^-1 cm^-2 Hz^-1 sr^-1", "basis": "s = n x k/|n x k|, p = s x k; V > 0 turns from s to p, clockwise for the viewer", "truth": src.truth, "model": src.label })); }
         }
-        if log { steps.push(step("Stokes radiance at the camera (I, Q, U, V)", &stokes, "erg s^-1 cm^-2 Hz^-1 sr^-1", &["gr.invariant-inu-over-nu3", "gr.intensity-g-cubed"])); }
+        if log { steps.push(step("Stokes radiance at the camera (I, Q, U, V)", &stokes, "erg s^-1 cm^-2 Hz^-1 sr^-1", &["gr.invariant-inu-over-nu3", "gr.intensity-g-cubed", "pipeline.polarisation-transport", "pipeline.stokes-iau"])); }
         Traced { stokes, hit, steps }
     }
 }

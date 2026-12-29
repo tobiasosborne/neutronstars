@@ -1,0 +1,393 @@
+                                                  psrchive and psrfits: Definition of the Stokes Parameters and
+                                                  Instrumental Basis Conventions
+
+                                                    W. van StratenA,C , R. ManchesterB , S. JohnstonB , and J. ReynoldsB
+                                                    A
+                                                      Swinburne University of Technology, PO Box 218, Hawthorn VIC 3122, Australia
+                                                    B
+                                                      CSIRO Astronomy and Space Science, PO Box 76, Epping NSW 1710, Australia
+                                                    C
+                                                      Email: vanstraten.willem@gmail.com
+
+
+                                                  Abstract:
+arXiv:0912.1662v1 [astro-ph.IM] 9 Dec 2009
+
+
+
+
+                                                  This paper defines the mathematical convention adopted to describe an electromagnetic wave and its
+                                                  polarisation state, as implemented in the psrchive software and represented in the psrfits definition.
+                                                  Contrast is made between the convention that has been widely accepted by pulsar astronomers and the
+                                                  IAU/IEEE definitions of the Stokes parameters. The former is adopted as the PSR/IEEE convention,
+                                                  and a set of useful parameters are presented for describing the differences between the PSR/IEEE
+                                                  standard and the conventions (either implicit or explicit) that form part of the design of observatory
+                                                  instrumentation. To aid in the empirical determination of instrumental convention parameters, well-
+                                                  calibrated average polarisation profiles of PSR J0304+1932 and PSR J0742−2822 are presented at
+                                                  radio wavelengths of approximately 10, 20, and 40 cm.
+                                                  Keywords: methods:data analysis — polarisation — pulsars: general — techniques: polarimetric
+
+
+                                             1     Introduction                                         later adopted by the International Astronomical Union
+                                                                                                        (IAU 1974).
+                                             Since the early days of pulsar astronomy, observations         The PSR/IEEE convention is implemented by the
+                                             of the polarisation properties of their radio signal have  psrchive software1 and encoded in the psrfits file
+                                             yielded a diverse range of information about these stars   format, both of which have been openly developed in
+                                             and their environment, including the properties of the     an effort to facilitate the exchange of pulsar astronom-
+                                                                                                        ical data between observatories and research groups
+                                             pulsar emission mechanism (e.g. Taylor et al. 1971; Lyne & Manchester
+                                             1988; Edwards & Stappers 2004), the geometry of the        (Hotan et al. 2004). The psrchive software imple-
+                                             pulsar magnetosphere (e.g. Radhakrishnan & Cooke 1969; ments innovative methods of polarisation calibration
+                                             Johnston et al. 2005), and the properties of the Galac-    (e.g. van Straten 2004, 2006) and Faraday rotation
+                                             tic magnetic field (e.g. Manchester 1974; Han et al.       measure estimation (e.g. Han et al. 2006; Noutsos et al.
+                                             2006). Polarimetry also provides additional informa-       2008). To properly utilise these algorithms, data must
+                                             tion that may be exploited for high-precision pulsar       be input in a form that complies with the PSR/IEEE
+                                             timing (van Straten 2006).                                 convention.
+                                                 Pulsars are typically observed either at the focus of      In the following section, the PSR/IEEE convention
+                                             a single antenna or at the phase centre of an antenna      is defined and contrasted with the IAU/IEEE defini-
+                                             array. In either case, there are effectively two receptors tions of the Stokes parameters. Section 3 introduces
+                                             that ideally respond maximally to orthogonal senses of     a comprehensive set of parameters that can be used
+                                             polarisation. The statistical properties of the voltages   to document the differences between an instrumental
+                                             induced in the receptors are computed as a function of     design and the PSR/IEEE convention. In Section 4,
+                                             topocentric pulse phase, producing a quantity known        polarisation profiles of PSR J0304+1932 (B0301+19)
+                                             as the polarisation profile. Well-calibrated polarisation  and PSR J0742−2822 (B0740−28) are provided as a
+                                             profiles require observations of one or more calibrator    point of reference for astronomers aiming to conform
+                                             signals and a mathematical description of the instru-      to the PSR/IEEE convention.
+                                             mental response (e.g. van Straten 2004).
+                                                 Even after calibration, there is often confusion re-
+                                             garding the definition of left-handed and right-handed     2 Definitions
+                                             circular polarisation (LCP and RCP) as well as the
+                                                                                                        Consider a quasi-monochromatic electromagnetic wave
+                                             sign of Stokes V and/or the position angle of the linear
+                                                                                                        with mean frequency ω, represented at the origin by
+                                             polarisation. The uncertainty arises from the different
+                                                                                                        the transverse electric field vector
+                                             conventions that have persisted in the classical physics                                                    
+                                             and engineering literature. The earliest pulsar polari-                  e0          a0 (t) exp i[φ0 (t) + ωt]
+                                                                                                           e(t) =            =                                . (1)
+                                             sation observations (e.g. Manchester 1971) established                   e1          a1 (t) exp i[φ1 (t) + ωt]
+                                             a convention that is consistent with the Institute of
+                                                                                                        Note that the complex argument increases linearly
+                                             Electrical and Electronics Engineers (IEEE) definition
+                                                                                                        with time; this sign convention is commonly encoun-
+                                             of LCP and RCP and the definition of Stokes V by
+                                             Kraus (1966). This convention differs from the one            1 http://psrchive.sourceforge.net
+
+
+
+
+                                                                                                       1
+2                                                                             Publications of the Astronomical Society of Australia
+
+
+tered in engineering texts (e.g. Papoulis 1962; Bracewell                     transformation of a spacetime event mixes temporal
+1965; Kraus 1966) and is implicit in the definition of                        and spatial dimensions, the polarimetric boost mixes
+most forward discrete Fourier transform (DFT) im-                             total and polarised intensities, thereby altering the de-
+plementations (e.g. Frigo & Johnson 2005). It is also                         gree of polarisation. In contrast, the unitary matrix
+adopted in a seminal series of papers on radio polari-
+metric calibration (Hamaker et al. 1996; Sault et al.                                     Rn̂ (φ) = σ 0 cos φ + in̂ · σ sin φ           (8)
+1996; Hamaker & Bregman 1996). Given the above
+definition, time delays correspond to negative values                         rotates the Stokes polarisation vector about the n̂ axis
+of the phase φ.                                                               by an angle 2φ. As the orthogonal transformation of a
+    The polarisation of an electromagnetic wave is de-                        vector in Euclidean space preserves its length, the po-
+scribed by the second-order statistics of e, as rep-                          larimetric rotation leaves the total intensity and degree
+resented using the complex 2 × 2 coherency matrix                             of polarisation unchanged.
+(Born & Wolf 1980)
+                                                                            2.1     The IAU/IEEE Convention
+                                    he0 e∗0 i   he0 e∗1 i
+         ρ = he ⊗ e† i =                                            .   (2)   As summarised by Hamaker & Bregman (1996) and
+                                    he1 e∗0 i   he1 e∗1 i
+                                                                              depicted in Figure 1, the IAU/IEEE definitions of the
+Here, the angular brackets denote an ensemble aver-                           Stokes parameters are based on a right-handed Carte-
+age, ⊗ is the matrix direct product, and e† is the Her-                       sian coordinate system, in which the plane wave prop-
+mitian transpose of e. The coherency matrix may be                            agates toward the observer in the positive z direction,
+expressed as a linear combination of Hermitian basis                          and e0 = ex and e1 = ey are the components of the
+matrices,                                                                     electric field projected onto North and East, respec-
+                                                                              tively. Noting that the sign of the complex argument in
+                   3
+              1X                                                              equation (1) corresponds to the upper sign convention
+         ρ=      Sk σ k = (S0 σ 0 + S · σ)/2,                           (3)   in equations (2) through (4) of Hamaker & Bregman
+              2
+                  k=0                                                         (1996), the Stokes parameters are defined by
+where S0 is the total intensity, S = (S1 , S2 , S3 ) is the                                   I       =   h|ex |2 + |ey |2 i            (9)
+Stokes polarisation vector, σ 0 is the 2 × 2 identity ma-
+                                                                                              Q       =   h|ex |2 − |ey |2 i           (10)
+trix, and σ = (σ 1 , σ 2 , σ 3 ) is a three-vector with com-
+ponents equal to the Pauli matrices. The four Hermi-                                          U       =   h2Re[ex e∗y ]i               (11)
+tian basis matrices, consisting of the identity matrix                                        V       =   h2Im[ex e∗y ]i               (12)
+and the three Pauli matrices, are defined as
+                                                                          Stokes V is positive for RCP, for which ey lags ex and,
+                  1     0                       1    0                        looking toward the source, the observer sees the elec-
+       σ0 =                         σ1 =
+                  0     1                       0   −1                        tric field rotate counter-clockwise. The position angle
+                                                                          of the linearly polarised component is also measured in
+                  0     1                       0   −i                        a counter-clockwise direction from North toward East.
+       σ2 =                     σ3 =                            .       (4)
+                  1     0                       i   0
+
+The Stokes parameters are the projections of the co-                          2.2     The PSR/IEEE Convention
+herency matrix onto the basis matrices, given by
+                                                                              In the majority of published pulsar polarisation ob-
+                         Sk = tr(σ k ρ),                                (5)   servations, Stokes V is positive for LCP as defined
+                                                                              by the IEEE (e.g. Manchester 1971; Stinebring et al.
+where tr() is the matrix trace operator.                                      1984; Xilouris et al. 1998). This is the convention de-
+    Linear transformations of the electric field are rep-                     scribed by Kraus (1966); it is encoded in the sign of the
+resented by complex 2 × 2 Jones matrices. Under the                           phase in equation (1), the definition of the Pauli matri-
+operation, e′ = Je, the coherency matrix is subjected                         ces in equation (4), and the relationships between the
+to a congruence transformation, ρ′ = JρJ† . Using the                         Stokes parameters and the coherency matrix defined
+axis-angle parameterisation (Britton 2000), the polar                         by equations (3) and (5). Using either equation (2) or
+decomposition of a Jones matrix (Hamaker 2000) is                             equation (3) with S = (Q, U, V ), it can be shown that
+expressed as                                                                  in the linear basis,
+                                                                                                                              
+                      J = J Bm̂ (β) Rn̂ (φ),                            (6)                  1        I +Q        U − iV
+                                                                                          ρ=                                       .   (13)
+                                                                                             2        U + iV      I−Q
+where J = |J|1/2 , |J| is the determinant of J, Bm̂ (β)
+is positive-definite Hermitian, and Rn̂ (φ) is unitary;                       In this case,
+both Bm̂ (β) and Rn̂ (φ) are unimodular. Under the                                                U + iV = 2hey e∗x i.                 (14)
+congruence transformation of the coherency matrix,
+                                                                              That is, Stokes V is positive when the phase of ey
+the Hermitian matrix
+                                                                              leads that of ex , which is opposite to the IAU con-
+          Bm̂ (β) = σ 0 cosh β + m̂ · σ sinh β                          (7)   vention for Stokes V . The PSR/IEEE convention is
+                                                                              adopted and used in the remainder of this paper; it is
+effects a Lorentz boost of the Stokes four-vector along                       the standard implemented by the psrchive software
+the m̂ axis by a hyperbolic angle 2β. As the Lorentz                          and expressed in the psrfits definition.
+www.publish.csiro.au/journals/pasa                                                                                               3
+
+
+
+
+Figure 1: A right-hand circularly polarised (RCP) wave in the adopted coordinate system. The x and y
+axes lie in the plane of the sky, with the x-axis pointing North, the y-axis pointing East, and the z-axis
+pointing toward the observer. The electric field vector e lies in the x–y plane; its position angle Ψ is
+measured with respect to North, increasing toward East. As the RCP wave propagates in the positive z
+direction, the position angle increases; that is, the electric field vector rotates counter-clockwise, as seen
+by the observer. Note that an RCP wave, as defined by the IEEE, forms a left-handed helix in space.
+
+
+     The PSR/IEEE convention for the position an-                         3     Instrumental Conventions
+gle of the linear polarisation is consistent with the
+IAU/IEEE convention. However, as discussed in de-                         A wide variety of different conventions, both explicit
+tail by Everett & Weisberg (2001), the rotating vector                    definitions and implicit assumptions, are encountered
+model (RVM; Radhakrishnan & Cooke 1969) has of-                           in the design of observatory instrumentation and data
+ten been applied to measurements using an equation                        analysis software. Therefore, it is desirable to define a
+in which the position angle is assumed to increase in a                   set of parameters that describe any known differences
+clockwise direction on the sky, which is opposite to the                  between the experimental design and the chosen stan-
+IAU/IEEE convention. Therefore, care must be taken                        dard. These corrections can be be broadly classified
+when comparing RVM parameter estimates from dif-                          into four groups: projection, basis, instrument, and
+ferent experiments.                                                       backend.
+     Given the definition of the Stokes parameters in                         The known projection of the ideal feed receptors
+terms of linearly polarised receptors, it is possible to                  onto the plane of the sky may include effects such as
+also define a standard basis for circularly polarised                     the parallactic rotation of an altitude-azimuth mounted
+feeds. The basis transformation, C, is chosen to effect                   antenna, or the foreshortening of fixed dipoles in an ar-
+a convenient cyclic permutation of the Stokes param-                      ray. The ideal basis describes a feed consisting of two
+eters; that is, under the congruence transformation,                      orthogonally polarised receptors with unit gain. The
+ρ′ = CρC† , the Stokes vector, S ′ = (V, Q, U ).                          feed may also be equipped with an internal reference
+     The transformation with unit determinant that ef-                    source, such as a noise diode, that may be used to
+                                                                          calibrate the differential gain and phase of the instru-
+fects the desired cyclic permutation of the Stokes pa-
+                                                                          mentation. The instrument parameterises the trans-
+rameters is
+                                                                          formation from the receptors to the backend, as de-
+                                                                        termined using a separate calibration procedure (e.g.
+              1             1    −i                                       van Straten 2004). The backend includes all hard-
+          C= √                            = (eL eR )† ,            (15)
+               2i           1    i                                        ware and software involved in reducing the astronomi-
+                                                                          cal data to produce results that are suitable for further
+where                                                                     analysis. Only the basis and backend correction pa-
+                                                                          rameterisations are discussed here.
+                                                            
+          1         1                       1             1
+    eL = √                      and   eR = √                              3.1    Basis Parameters
+           2i       i                        2i           −i
+                                                                          In principle, the polarisations of both an ideal feed
+are the Jones vectors of left and right circularly po-                    and the reference source could be specified by four
+larised receptors expressed in the linear basis. Apart                    rotations; e.g. two sets of ellipticity and orientation
+from an absolute phase factor of e−iπ/4 chosen to yield                   angles (Chandrasekhar 1960). However, basis rota-
+a basis transformation with unit determinant, the above                   tions can be problematic due to singularities at the
+definition of circularly polarised receptors is identical                 poles. Furthermore, it may be preferable to use less
+to that of Hamaker & Bregman (1996).                                      abstract, more commonly encountered, and/or more
+4                                                               Publications of the Astronomical Society of Australia
+
+
+readily measured quantities. The convention may also            The following two parameters are used to describe the
+be simplified by assuming that the receptors are either         backend.
+linearly or circularly polarised, and that the reference
+source is linearly polarised. Under these assumptions,          Backend Phase: positive or negative
+the following four parameters are sufficient to com-            Down Conversion: true or false; if true, the con-
+pletely describe the receiver.                                  jugation due to lower sideband down conversion has
+Feed Basis: circularly or linearly polarised receptors          been corrected
+
+Feed Hand: left or right; if left, e0 and e1 are switched       The correction of complex conjugation is performed
+                                                                when either of the following conditions is exclusively
+Symmetry Angle: orientation of a linearly polarised             true:
+signal that produces an equal and in-phase response in
+                                                                    A) backend phase is negative, or
+each receptor
+                                                                    B) down conversion is false and lower sideband down
+Calibrator Phase: differential phase of the internal
+                                                                       conversion was used.
+reference source, Φc = tan−1 (S3 /S2 )
+                                                                The correction is not performed when both A and B
+     In the linear basis, a linearly polarised wave os-         are true because they negate each other.
+cillating in the Northeast-to-Southwest plane (positive
+Stokes U ) will produce equal and in-phase responses
+in each receptor; therefore, the symmetry angle has a           3.3      Implementation
+nominal value of 45 degrees. Also, because the refer-
+ence source is linearly polarised (S3 = V = 0), there           Each of the parameters described in the preceding sec-
+are only two possible values for the calibrator phase: 0        tions has a corresponding parameter in the psrfits
+(U > 0) and 180 (U < 0) degrees.                                definition and a representation in the psrchive soft-
+     In the circular basis, a linearly polarised wave os-       ware. Table 1 summarises these parameters, the range
+cillating in the North-to-South plane (positive Stokes          of acceptable values for each parameter, and the effects
+Q) will produce equal and in-phase responses in each            that they have on calibrated data.
+receptor; therefore, the symmetry angle has a nominal
+value of 0 degrees. Also, because S2 = Q and S3 = U ,
+the calibrator phase is arbitrary.                              4      Discussion
+     Given these parameters, the Jones matrix of the
+feed is given by                                                In general, it is non-trivial to determine the instru-
+                                                                mental convention parameters from first principles and
+                        J = XCRv̂ (Θ),                   (16)   an empirical approach must be adopted. This typi-
+                                                                cally requires observations of either artificial sources
+where X is the identity in a right-handed system and            with known polarisation or astronomical sources that
+the exchange matrix in a left-handed system, C is the           have been previously well calibrated, such as the aver-
+identity in the linear basis and given by equation (15)         age polarisation profiles of PSR J0304+1932 and PSR
+in the circular basis, and Θ is equal to the symmetry           J0742−2822 presented in Figure 2. These sources are
+angle less its nominal value (45 degrees in the linear          visible to observatories in both Northern and Southern
+basis and 0 degrees in the circular basis). Note that,          hemispheres; they also have relatively high flux den-
+as defined by equation (8), Rv̂ (Θ) effects a rotation of       sities, well-defined position angle variation, and suffi-
+the Stokes polarisation vector about the Stokes V axis          cient circular polarisation for the purposes of compar-
+by an angle 2Θ. The coherency matrix of the internal            ison with other observations.
+reference source is                                                  These data were recorded at the Parkes Observa-
+                                                              tory on 2009 October 9 and 10 using the 64 m antenna
+                1          1        exp(−iΦc )                  and two of the Parkes Digital Filter Banks (PDFB3
+         ρc =                                        ,   (17)
+                2       exp(iΦc )       1                       and PDFB4). For each pulsar, a 256 MHz band cen-
+                                                                tred at 1369 MHz was observed using the centre beam
+where Φc is the calibrator phase.                               of the 20 cm Multibeam receiver and two bands, one
+                                                                with 64 MHz of bandwidth centred at 732 MHz and
+3.2     Backend parameters                                      one with 1024 MHz of bandwidth centred at 3.1 GHz,
+                                                                were observed using the 10-50 cm dual-band receiver.
+To describe the design of the backend, it is sufficient to      Prior to each pulsar observation, a noise diode coupled
+consider only the complex conjugation of the electric           to the receptors was observed and used to calibrate
+field. This occurs during lower sideband down con-              the differential gain and phase of the instrument. For
+version and/or when the design of an instrument is              the 20 cm observations, the receptor cross-coupling pa-
+based upon a different convention for the sign of the           rameters were calibrated as described in van Straten
+phase than that adopted in equation (1). In the case of         (2004). Absolute flux calibration was performed using
+dual-sideband down conversion, complex conjugation              observations of the noise diode recorded while point-
+occurs when the phase of the quadrature component               ing on and off the bright Fanaroff-Riley type I radio
+leads that of the in-phase component of the signal.             galaxy, 3C 218 (Hydra A), which was assumed to have
+Complex conjugation causes a sign change in S3 , a re-          a flux density of 43.1 Jy at 1400 MHz and a spectral
+flection that cannot be represented by a Jones matrix.          index of 0.91.
+www.publish.csiro.au/journals/pasa                                                                       5
+
+
+
+
+Figure 2: Average polarisation profiles of PSR J0304+1932 (left) and PSR J0742−2822 (right), observed
+at radio wavelengths of approximately 40 cm (top), 20 cm (middle), and 10 cm (bottom). Inp       each plot,
+the lower panel displays the total intensity, Stokes I (solid); the linearly polarised flux, L = Q2 + U 2
+(dashed); and the circular polarisation, Stokes V (dotted); the upper panel plots the position angle of the
+linear polarisation, Ψ = 0.5 tan−1 (U/Q) (the error bars are two standard deviations in length). Stokes V
+is positive for left-hand circularly polarised radiation as defined by the IEEE.
+6                                                            Publications of the Astronomical Society of Australia
+
+
+
+               Table 1: Instrumental convention parameters and their effects in each basis.
+              Parameter            psrfits          Range                   Effect
+                                    Name                             Linear        Circular
+              Backend Phase      BE PHASE            ±1               ±V             ±U
+              Down conversiona    BE DCC             0/1              ±V             ±U
+              Feed Basis         FD POLN         LIN or CIRC       (Q,U,V)         (V,Q,U)
+              Feed Hand          FD HAND             ±1             ± Q&V          ± U&V
+              Symmetry Angle     FD SANG −π/2 < θ < π/2 Rv̂ (θ − π/4)               Rv̂ (θ)
+              Calibrator Phaseb  FD XYPH         −π < Φc < π        ± U&V         Rv̂ (Φc /2)
+                      a
+                          Applies only when down conversion is effectively lower sideband.
+                                        b
+                                          In the linear basis, Φc = 0 or π.
+
+
+
+     The data were corrected for Faraday rotation us-      Born, M. & Wolf, E. 1980, Principles of optics: elec-
+ing the most recently published rotation measure (RM)        tromagnetic theory of propagation ,interference and
+for each pulsar, as determined using the ATNF Pulsar         diffraction of light (New York: Pergamon)
+Catalogue (Manchester et al. 2005). For PSR J0304+1932,
+RM=−8.3 rad m−2 (Manchester 1974); for PSR J0742−2822,Bracewell, R. 1965, The Fourier Transform and its Ap-
+RM=+149.95 rad m−2 (Johnston et al. 2005). The po-           plications (New York: McGraw–Hill)
+sition angles plotted in Figure 2 are referred to the
+                                                           Britton, M. C. 2000, ApJ, 532, 1240
+centre frequency of the band and are as observed at
+Parkes. Variations in the Faraday rotation along the       Chandrasekhar, S. 1960, Radiative transfer (New
+line of sight, particularly those occurring in the Earth’s   York: Dover, 1960)
+ionosphere, will rotate the observed angles by a small
+amount. The ionospheric RM component was esti-             Edwards, R. T. & Stappers, B. W. 2004, A&A, 421,
+mated using the International Reference Ionosphere           681
+models (Bilitza 2001) and was about −0.7 rad m−2 in
+the direction of PSR J0304+1932 and −1.5 rad m−2           Everett, J. E. & Weisberg, J. M. 2001, ApJ, 553, 341
+in the direction of PSR J0742−2822. Position angles          Frigo, M. & Johnson, S. G. 2005, Proceedings of the
+above the ionosphere were therefore greater than the           IEEE, 93, 216
+plotted values by about 0.◦ 4 and 0.◦ 8 at 3100 MHz, 0.◦ 7
+and 1.◦ 5 at 1369 MHz, and 7.◦ 5 and 14.◦ 4 at 732 MHz for   Hamaker, J. P. 2000, A&AS, 143, 515
+PSR J0304+1932 and PSR J0742−2822 respectively.
+    Referring to the effects defined in Table 1, the         Hamaker, J. P. & Bregman, J. D. 1996, A&AS, 117,
+instrumental convention parameters of new systems              161
+can be adjusted until the observed values of Stokes
+                                                             Hamaker, J. P., Bregman, J. D., & Sault, R. J. 1996,
+V and position angle match those plotted in Figure 2.
+                                                               A&AS, 117, 137
+This comparison should be performed only after the
+projection (e.g. parallactic rotation) and instrument        Han, J. L., Manchester, R. N., Lyne, A. G., Qiao, G. J.,
+(e.g. differential gain and phase) have been calibrated.       & van Straten, W. 2006, ApJ, 642, 868
+Given the overlapping domains of the parameter ef-
+fects, the proper selection of parameter values will         Hotan, A. W., van Straten, W., & Manchester, R. N.
+most likely require consultation with both engineering         2004, PASA, 21, 302
+documentation and observatory staff.
+                                                             IAU. 1974, Transactions of the IAU, 15B, 166
+
+                                                             Johnston, S., Hobbs, G., Vigeland, S., Kramer, M.,
+Acknowledgments                                                Weisberg, J. M., & Lyne, A. G. 2005, MNRAS, 364,
+                                                               1397
+The authors are grateful to Jonathon Kocz for observ-
+ing assistance and to Paul Demorest, Andrew Lyne,            Kraus, J. D. 1966, Radio astronomy (New York:
+and Ingrid Stairs for helpful discussions on this topic.       McGraw-Hill)
+The Parkes Observatory is part of the Australia Tele-
+scope which is funded by the Commonwealth of Aus-            Lyne, A. G. & Manchester, R. N. 1988, MNRAS, 234,
+tralia for operation as a National Facility managed by         477
+CSIRO.
+                                                             Manchester, R. N. 1971, ApJS, 23, 283
+
+                                                             —. 1974, ApJ, 188, 637
+References
+                                                             Manchester, R. N., Hobbs, G. B., Teoh, A., & Hobbs,
+Bilitza, D. 2001, Radio Sci., 36, 261                         M. 2005, AJ, 129, 1993
+www.publish.csiro.au/journals/pasa                       7
+
+
+Noutsos, A., Johnston, S., Kramer, M., & Karaster-
+  giou, A. 2008, MNRAS, 386, 1881
+
+Papoulis, A. 1962, The Fourier Integral and Its Appli-
+  cations (London: McGraw-Hill)
+
+Radhakrishnan, V. & Cooke, D. J. 1969, Astrophys.
+  Lett., 3, 225
+
+Sault, R. J., Hamaker, J. P., & Bregman, J. D. 1996,
+  A&AS, 117, 149
+
+Stinebring, D. R., Cordes, J. M., Rankin, J. M., Weis-
+  berg, J. M., & Boriakoff, V. 1984, ApJS, 55, 247
+
+Taylor, J. H., Huguenin, G. R., Hirsch, R. M., &
+  Manchester, R. N. 1971, Astrophys. Lett., 9, 205
+
+van Straten, W. 2004, ApJ, 152, 129
+
+—. 2006, ApJ, 642, 1004
+
+Xilouris, K. M., Kramer, M., Jessner, A., von Hoens-
+  broech, A., Lorimer, D., Wielebinski, R., Wolszczan,
+  A., & Camilo, F. 1998, ApJ, 501, 286
+
