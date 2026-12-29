@@ -286,3 +286,23 @@ fn no_mirror_star_behind_the_camera() {
         assert!(!lit.is_empty() && near > 0.5 * PI);
     }
 }
+
+/// Far from the optical axis every component of the limb cone's axis matters.
+#[test]
+fn a_star_near_the_corner_keeps_its_flux_and_place() {
+    let o = flat(2e7, 0.0);
+    let ev = o.event(0.0);
+    let s = bb();
+    let side = cross(ev.orbit_normal, ev.r_hat);
+    for p in [Projection::Pinhole, Projection::Equidistant] {
+        let axis = unit(add(comb(ev.r_hat, -1.0, side, 0.55), scale(ev.orbit_normal, 0.35)));
+        let c = Camera::with_hfov(1600, 1000, 1.5, p, Pointing::Inertial { axis, up: unit(comb(ev.orbit_normal, 1.0, axis, -dot(axis, ev.orbit_normal))) });
+        let r = render_frame(&scene(&o, &s, None, None), &c, 0.0, &NU8);
+        let top = r.i.iter().step_by(8).copied().fold(0.0, f32::max);
+        let lit = (0..1600 * 1000).filter(|k| r.i[k * 8] > 0.5 * top);
+        let area: f64 = lit.map(|k| c.omega_pix((k % 1600) as f64 + 0.5, (k / 1600) as f64 + 0.5)).sum();
+        let theta = r.report.star_flux[0] / top as f64;
+        row("solid angle of the disc's pixels over that of the disc", 1.0, area / theta, 3e-3);
+        row("flux in the image over the quadrature", 1.0, r.report.star_flux_image[0] / r.report.star_flux[0], 2e-5);
+    }
+}
