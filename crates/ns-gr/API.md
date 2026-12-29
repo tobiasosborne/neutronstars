@@ -30,7 +30,8 @@ start. Names below are frozen unless the log at the bottom says otherwise.
 - **Emission angle** is measured in the **co-rotating** surface frame from the
   outward normal. `cos_em ∈ [0, 1]`. That is the angle atmosphere models want.
 - Out-of-domain input panics with the offending numbers (rule 5).
-  Domain: `R > 1.5 r_g`, `r_cam > R`, `|v_surface| < c`.
+  Domain: `R > 1.5 r_g`, `r_cam > R`, `|v_surface| < c`. The certified maps
+  behind `Frame::trace_*`, `images` and `disc` need `R >= 1.6 r_g`.
 
 ## Star
 

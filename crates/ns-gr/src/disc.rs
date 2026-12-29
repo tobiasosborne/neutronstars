@@ -69,7 +69,7 @@ impl Frame {
         let r = ev.position;
         let phi_hat = cross(ev.normal, r);
         let kappa = self.kappa;
-        let delta = self.par.delta2.sqrt();
+        let delta = self.delta2.sqrt();
         let top = (kappa / delta).asinh();
         let gl = gauss_legendre(n_radial);
         let mut sights = Vec::with_capacity(n_radial * n_azimuth);
@@ -123,7 +123,7 @@ impl Frame {
         let sa = sx / kappa;
         assert!(k_in > 0.0 && sa <= 1.0, "pixel ({x}, {y}), sight {n:?}, is not on the star");
         let ca = if kappa * kappa > 0.5 {
-            ((k_in * k_in - self.par.delta2).max(0.0)).sqrt() / kappa
+            ((k_in * k_in - self.delta2).max(0.0)).sqrt() / kappa
         } else {
             ((1.0 - sa) * (1.0 + sa)).sqrt()
         };

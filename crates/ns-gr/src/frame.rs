@@ -1,6 +1,6 @@
 //! The compiled frame: constant matrices plus certified maps, one set per
 //! precision, built on first use.
-use crate::bound::{self, MapParams, PieceBound};
+use crate::bound::{self, N32, N64};
 use crate::camera::{Camera, Projection};
 use crate::exact::{self, C_CGS, Ends};
 use crate::maps::{Fitter, LogMap};
@@ -10,13 +10,6 @@ use crate::simd::{Portable, Scalar};
 use crate::star::Star;
 use crate::vec3::*;
 use std::sync::{LazyLock, OnceLock};
-
-/// Coefficients per piece and truncation target (unit-vector error) of the
-/// certified maps.
-pub(crate) const N64: usize = 9;
-pub(crate) const N32: usize = 6;
-pub const TRUNCATION_TARGET: f64 = 1e-14;
-pub const TRUNCATION_TARGET_32: f64 = 3e-8;
 
 static FITTER64: LazyLock<Fitter<N64>> = LazyLock::new(Fitter::new);
 static FITTER32: LazyLock<Fitter<N32>> = LazyLock::new(Fitter::new);
@@ -28,7 +21,9 @@ pub struct Frame {
     pub(crate) cam: Camera,
     pub(crate) star: Star,
     pub(crate) ends: Ends<f64>,
-    pub(crate) par: MapParams,
+    /// `1 - kappa^2`, without cancellation
+    pub(crate) delta2: f64,
+    x_r: f64,
     pub(crate) kappa: f64,
     pub(crate) c: Consts<f64>,
     /// phase the star turns during the light-time spread of its disc
@@ -76,24 +71,6 @@ fn sky_functions(vc: f64, kappa: f64, y: f64) -> [f64; 2] {
     [c, kappa * s / sx]
 }
 
-/// Largest power of two not above `x`.
-fn grade(x: f64) -> f64 {
-    2f64.powi(x.log2().floor() as i32)
-}
-
-/// Smallest number of pieces per octave that meets the truncation target on
-/// the pieces next to the singularity; [`Frame::certificate`] checks them all.
-fn refine<S: Scalar>(lo: f64, hi: f64, target: f64, what: &str, f: impl Fn(f64, f64) -> PieceBound) -> u32 {
-    for m in 1..=11 {
-        let cuts = LogMap::<S, 1, 1>::cuts(lo, hi, m);
-        let near = cuts.len().min(2);
-        if cuts[..near].iter().chain(&cuts[cuts.len() - 1..]).all(|&(a, b)| f(a, b).direction <= target) {
-            return m;
-        }
-    }
-    panic!("{what} map on [{lo}, {hi}] cannot be certified to {target:e}");
-}
-
 impl Frame {
     pub fn new(star: &Star, cam: &Camera) -> Frame {
         let ev = &cam.ev;
@@ -101,20 +78,14 @@ impl Frame {
         let ends_dd = Ends::new(rg, star.radius, ev.r);
         let ends = ends_dd.map(|x| x.hi);
         let (vr, vc) = (ends.vr, ends.vc);
-        let par = MapParams { x_r: Ends::rtq(vr), x_c: Ends::rtq(vc), delta2: ends_dd.one_minus_kappa2().hi };
-        let kappa = par.x_c / par.x_r;
+        let (x_r, delta2) = (Ends::rtq(vr), ends_dd.one_minus_kappa2().hi);
+        let cos_limb = delta2.sqrt();
+        let kappa = Ends::rtq(vc) / x_r;
         let kappa2 = kappa * kappa;
 
-        // star map in u = w + u0: pieces graded toward the nearest singularity,
-        // the critical ray at w = -w_crit or the branch points of cos xi at
-        // w = +-i delta/kappa (camera close to the surface)
-        let u0 = grade((par.delta2.sqrt() / kappa).min(bound::w_crit(&par)).min(1.0));
+        let u0 = bound::star_start(x_r, cos_limb / kappa);
+        let (y0, g0) = bound::sky_start(x_r, kappa, cos_limb);
         let t0 = exact::light_time_rg(&ends, 0.0, 1.0);
-        // sky map in u = Y - Y_limb + g0, Y = 1 - cos xi, from the limb to the
-        // antipode; the critical ray sits at u <= 0
-        let (_, y_limb, gap) = bound::y_crit_limb(&par);
-        let g0 = grade(gap);
-        let y0 = y_limb - g0;
 
         let r_hat = ev.position;
         // e2 = axis x r_hat has no spin component; any normal will do on the pole
@@ -148,7 +119,7 @@ impl Frame {
             form: [form(r_hat, -1.0), form(e1, 1.0 / kappa), form(e2, 1.0 / kappa), m[3]],
             // cos^2 alpha = 1 - sin^2 xi/kappa^2 = (cos^2 xi - delta^2)/kappa^2:
             // the form that does not cancel for this camera
-            near: [1.0 / kappa2, par.delta2 / kappa2],
+            near: [1.0 / kappa2, delta2 / kappa2],
             kappa2,
             irt_fc: 1.0 / (1.0 - vc).sqrt(),
             axes: [r_hat, e1, e2],
@@ -185,13 +156,13 @@ impl Frame {
         let avx = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
         #[cfg(not(target_arch = "x86_64"))]
         let avx = false;
-        let cos_limb = par.delta2.sqrt();
         let half_run = 0.5 * RUN as f64 / f_px;
         Frame {
             cam: *cam,
             star: *star,
             ends,
-            par,
+            delta2,
+            x_r,
             kappa,
             c,
             span,
@@ -212,31 +183,20 @@ impl Frame {
         }
     }
 
-    fn compile<S: Scalar, const N: usize>(&self, fit: &Fitter<N>, target: f64) -> Maps<S, N> {
-        let (par, u0, y0) = (self.par, self.u0, self.c.y_sky0);
-        let top = 2.0 - y0;
-        let ms = refine::<S>(u0, 1.0 + u0, target, "star", |a, b| self.star_piece(a, b, N, target));
-        let mk = refine::<S>(self.g0, top, target, "sky", |a, b| self.sky_piece(a, b, N, target));
+    fn compile<S: Scalar, const N: usize>(&self, fit: &Fitter<N>, (ms, mk): (u32, u32)) -> Maps<S, N> {
+        let (u0, y0) = (self.u0, self.c.y_sky0);
         Maps {
             c: self.c.cast(),
             star: LogMap::compile(u0, 1.0 + u0, ms, fit, |u| star_functions(&self.ends, self.t0, u - u0)),
-            sky: LogMap::compile(self.g0, top, mk, fit, |u| sky_functions(self.ends.vc, self.kappa, (u + y0).min(2.0))),
+            sky: LogMap::compile(self.g0, 2.0 - y0, mk, fit, |u| sky_functions(self.ends.vc, self.kappa, (u + y0).min(2.0))),
             spin: Spin::of::<S>(self.c.s, self.span),
         }
-        .checked(&par)
-    }
-    /// Truncation bound of a piece `[a, b]` of the star map, `N` coefficients.
-    pub(crate) fn star_piece(&self, a: f64, b: f64, n: usize, target: f64) -> PieceBound {
-        bound::star_piece(&self.par, a - self.u0, b - self.u0, n - 1, target)
-    }
-    pub(crate) fn sky_piece(&self, a: f64, b: f64, n: usize, target: f64) -> PieceBound {
-        bound::sky_piece(&self.par, a + self.c.y_sky0, b + self.c.y_sky0, n - 1, target)
     }
     pub(crate) fn maps(&self) -> &Maps<f64, N64> {
-        self.maps64.get_or_init(|| self.compile(&FITTER64, TRUNCATION_TARGET))
+        self.maps64.get_or_init(|| self.compile(&FITTER64, bound::row(self.x_r).double))
     }
     pub(crate) fn maps_f32(&self) -> &Maps<f32, N32> {
-        self.maps32.get_or_init(|| self.compile(&FITTER32, TRUNCATION_TARGET_32))
+        self.maps32.get_or_init(|| self.compile(&FITTER32, bound::row(self.x_r).single))
     }
     /// Compile the maps now instead of in the first traced run.
     pub fn warm_up(&self, single: bool) {
@@ -385,13 +345,6 @@ impl Frame {
             return unsafe { x86::any(m, mode, n, len, out) };
         }
         kernel::<Lanes64, _, N64>(m, mode, n, len, out);
-    }
-}
-
-impl<S: Scalar, const N: usize> Maps<S, N> {
-    fn checked(self, par: &MapParams) -> Self {
-        assert!(self.star.len() > 0 && self.sky.len() > 0, "empty map for {par:?}");
-        self
     }
 }
 

@@ -4,6 +4,48 @@ use std::hint::black_box;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::time::Instant;
 
+/// CPU time of this thread, ns.
+fn cpu() -> u64 {
+    let s = std::fs::read_to_string("/proc/thread-self/schedstat").expect("Linux schedstat");
+    s.split_whitespace().next().unwrap().parse().unwrap()
+}
+
+/// `frames` frames in a row on `n` threads: `(wall per frame, CPU per frame)` in s.
+/// On a busy machine wall time measures the neighbours; CPU time divided by the
+/// number of hardware threads is what the frame needs when it has them alone.
+fn sustained(fr: &Frame, single: bool, n: usize, frames: u32) -> (f64, f64) {
+    let (w, h) = (3840u32, 2160u32);
+    let (next, ns) = (AtomicU32::new(0), AtomicUsize::new(0));
+    let t = Instant::now();
+    std::thread::scope(|sc| {
+        for _ in 0..n {
+            sc.spawn(|| {
+                let (mut run, mut run32) = (Run::new(), Run32::new());
+                let c = cpu();
+                loop {
+                    let j = next.fetch_add(8, Ordering::Relaxed);
+                    if j >= h * frames {
+                        break;
+                    }
+                    for j in j..j + 8 {
+                        for i in (0..w).step_by(RUN) {
+                            let len = RUN.min((w - i) as usize);
+                            if single {
+                                fr.trace_run32(i, j % h, len, black_box(&mut run32));
+                            } else {
+                                fr.trace_run(i, j % h, len, black_box(&mut run));
+                            }
+                        }
+                    }
+                }
+                ns.fetch_add((cpu() - c) as usize, Ordering::Relaxed);
+            });
+        }
+    });
+    let f = frames as f64;
+    (t.elapsed().as_secs_f64() / f, ns.load(Ordering::Relaxed) as f64 * 1e-9 / f)
+}
+
 fn main() {
     let single = std::env::args().nth(1).expect("f32 or f64") == "f32";
     let threads: Vec<usize> = std::env::args().skip(2).map(|s| s.parse().unwrap()).collect();
@@ -69,6 +111,8 @@ fn main() {
                 best = best.min(e);
             }
             all.sort_by(f64::total_cmp);
+            let (wall, cpu) = sustained(&fr, single, n, 40);
+            println!("  {n:2} threads, 40 frames: wall {:.2} ms, CPU {:.2} ms per frame = {:.2} ms on 12 free hardware threads", wall * 1e3, cpu * 1e3, cpu * 1e3 / 12.0);
             let px = (w * h) as f64;
             println!(
                 "  {n:2} threads: best {:.2} ms, median {:.2} ms, {:.2} ns/px (best), star pixels {:.1}%",
