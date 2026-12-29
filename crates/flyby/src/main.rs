@@ -7,13 +7,14 @@ use ns_render::math::*;
 use ns_render::*;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 const USAGE: &str = "\
 flyby still    SHOT.toml --out DIR [--tau S | --frame N] [--white CD_M2]   FITS, manifest and preview of one frame
-flyby video    SHOT.toml --out DIR [--from N] [--to N] [--fits-every N] [--white CD_M2 --png-every N]
+flyby video    SHOT.toml --out DIR [--from N] [--to N] [--fits-every N] [--white CD_M2 --png-every N] [--overlap K]
                                                               timeline, and a manifest and hash per frame
 flyby timeline SHOT.toml                                      proper time, radius, speed, slow motion per frame
 flyby ensemble LIST.toml --out DIR [--tau S] [--white CD_M2]  one still per labelled parameter set
@@ -129,16 +130,14 @@ fn video(s: &Session, a: &Args) -> Result<(), String> {
         return Err(format!("frames {from}..{to} of {}", s.clock.n_frames));
     }
     let (fits_every, png_every, white) = (a.get::<usize>("fits-every")?.unwrap_or(0), a.get::<usize>("png-every")?.unwrap_or(1).max(1), a.get::<f64>("white")?);
+    let overlap = a.get::<usize>("overlap")?.unwrap_or(2).max(1);
     let obs = observer(s)?;
     save(&out.join("timeline.json"), &Value::Array((0..s.clock.n_frames).map(|n| row(s, n)).collect()))?;
-    let start = Instant::now();
-    let mut spent = 0.0;
-    for n in from..to {
+    let frame = |n: usize| -> Result<(), String> {
         let t = s.clock.frame(n);
-        let begin = Instant::now();
         let stem = out.join(format!("frame_{n:05}"));
         let keep = fits_every > 0 && n % fits_every == 0;
-        if keep || white.is_some() && n % png_every == 0 {
+        let m = if keep || white.is_some() && n % png_every == 0 {
             let f = s.render(t.tau_s);
             let m = s.manifest(t.tau_s, Some(t), &f.report, &s.hash(&f))?;
             if keep {
@@ -147,18 +146,43 @@ fn video(s: &Session, a: &Args) -> Result<(), String> {
             if let Some(w) = white {
                 obs.png(&f, w, &stem.with_extension("png"))?;
             }
-            save(&stem.with_extension("json"), &m)?;
+            m
         } else {
             let h = FrameHash::default();
             let r = render_tiles(&s.scene(t.tau_s), &s.camera, t.tau_s, &s.nu, &|t| h.tile(t));
-            save(&stem.with_extension("json"), &s.manifest(t.tau_s, Some(t), &r, &h.finish())?)?;
-        }
-        spent += begin.elapsed().as_secs_f64();
-        if (n + 1 - from) % 100 == 0 || n + 1 == to {
-            println!("frame {n}: {} done, {:.1} ms per frame, {:.1} s in all, load {}", n + 1 - from, spent * 1e3 / (n + 1 - from) as f64, start.elapsed().as_secs_f64(), load());
-        }
-    }
-    Ok(())
+            s.manifest(t.tau_s, Some(t), &r, &h.finish())?
+        };
+        save(&stem.with_extension("json"), &m)
+    };
+    let (start, cpu0) = (Instant::now(), cpu());
+    // Several frames share the pool, so the serial parts of one overlap the
+    // tiles of another. `install` runs each frame on the pool's own threads.
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(rayon::current_num_threads()).build().map_err(|e| e.to_string())?;
+    let (next, done) = (AtomicUsize::new(from), AtomicUsize::new(0));
+    std::thread::scope(|sc| {
+        let drivers: Vec<_> = (0..overlap)
+            .map(|_| {
+                sc.spawn(|| -> Result<(), String> {
+                    loop {
+                        let n = next.fetch_add(1, Ordering::Relaxed);
+                        if n >= to {
+                            return Ok(());
+                        }
+                        if let Err(e) = pool.install(|| frame(n)) {
+                            next.store(to, Ordering::Relaxed);
+                            return Err(format!("frame {n}: {e}"));
+                        }
+                        let k = done.fetch_add(1, Ordering::Relaxed) + 1;
+                        if k % 100 == 0 || k == to - from {
+                            let (w, c) = (start.elapsed().as_secs_f64(), cpu() - cpu0);
+                            println!("frame {n}: {k} done, wall {w:.1} s, {:.1} ms per frame; cpu {c:.1} s, {:.1} ms per frame; load {}", w * 1e3 / k as f64, c * 1e3 / k as f64, load());
+                        }
+                    }
+                })
+            })
+            .collect();
+        drivers.into_iter().try_for_each(|d| d.join().expect("a frame panicked"))
+    })
 }
 
 /// An ensemble file: `shot = "base.toml"` and `[[member]]` tables with
@@ -255,7 +279,7 @@ fn bench(s: &Session, a: &Args) -> Result<(), String> {
 }
 
 fn run() -> Result<(), String> {
-    let (cmd, a) = Args::parse(&["out", "tau", "frame", "white", "from", "to", "fits-every", "png-every", "x", "y", "frames", "threads", "repeat", "mock-stars", "hash", "jobs"])?;
+    let (cmd, a) = Args::parse(&["out", "tau", "frame", "white", "from", "to", "fits-every", "png-every", "x", "y", "frames", "threads", "repeat", "mock-stars", "hash", "jobs", "overlap"])?;
     if let Some(n) = a.get("jobs")? {
         rayon::ThreadPoolBuilder::new().num_threads(n).build_global().map_err(|e| e.to_string())?;
     }
