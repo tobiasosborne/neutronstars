@@ -7,7 +7,9 @@
 //! One equilibrium costs lane micro a millisecond and the transfer asks for new
 //! depths at every frequency, so the equilibrium is solved once on a grid in
 //! (ln rho, ln T), every photon frequency is evaluated on that grid, and both are
-//! interpolated with cubics (error: `table_equals_the_exact_equilibrium`).
+//! interpolated with cubic splines (error: `table_equals_the_exact_equilibrium`).
+//! They must be splines: a kink in the slope of the opacity stops Newton's method
+//! in the energy balance of the transparent layers.
 //!
 //! Lane micro computes the equilibrium for 1.8e5 K <= T <= t_max(B). The outermost
 //! layers of an atmosphere are cooler, and at a few 1e12 G its base can be
@@ -33,7 +35,13 @@ use std::sync::{Arc, OnceLock, RwLock};
 /// without stimulated emission, chi and scattering, each for alpha = +1, -1, 0.
 /// Empty above the atomic continuum computed by lane micro (1.63 keV at 1e13 G)
 /// and below 1e13 Hz: there only the free particles count.
-type Table = Vec<[f32; 9]>;
+#[derive(Debug, Default)]
+struct Table {
+    /// at the states; NaN where there is none
+    raw: Vec<[f32; 9]>,
+    /// spline coefficients, [T][rho] with one more on every side
+    coef: Vec<[f32; 9]>,
+}
 
 /// Equidistant axis with four-point interpolation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,14 +58,47 @@ impl Axis {
     fn at(&self, i: usize) -> f64 {
         self.lo + self.step * i as f64
     }
+    /// First coefficient and weights of the cubic B-splines around `x`.
     fn stencil(&self, x: f64, what: &str) -> (usize, [f64; 4]) {
         let y = (x - self.lo) / self.step;
         assert!(y > -1e-9 && y < self.n as f64 - 1.0 + 1e-9, "PartialMicro: ln {what} = {x} outside {}..{}", self.lo, self.at(self.n - 1));
-        let i = (y.floor() as isize - 1).clamp(0, self.n as isize - 4) as usize;
+        let i = (y as usize).min(self.n - 2);
         let y = y - i as f64;
-        let (a, b, c, d) = (y, y - 1.0, y - 2.0, y - 3.0);
-        (i, [-b * c * d / 6.0, a * c * d / 2.0, -a * b * d / 2.0, a * b * c / 6.0])
+        let z = 1.0 - y;
+        (i, [z * z * z / 6.0, (4.0 - 6.0 * y * y + 3.0 * y * y * y) / 6.0, (4.0 - 6.0 * z * z + 3.0 * z * z * z) / 6.0, y * y * y / 6.0])
     }
+}
+
+/// Coefficients of the C2 cubic spline through equidistant values, end slopes from
+/// the cubic through the four outer points: (c[i] + 4 c[i+1] + c[i+2])/6 = f[i].
+fn spline(f: &[f64]) -> Vec<f64> {
+    let n = f.len();
+    assert!(n >= 4, "spline: {n} points");
+    // h f' at both ends
+    let d0 = (-11.0 * f[0] + 18.0 * f[1] - 9.0 * f[2] + 2.0 * f[3]) / 6.0;
+    let d1 = (11.0 * f[n - 1] - 18.0 * f[n - 2] + 9.0 * f[n - 3] - 2.0 * f[n - 4]) / 6.0;
+    // eliminate the outer coefficients: c[0] = c[2] - 2 d0, c[n+1] = c[n-1] + 2 d1
+    let mut a = vec![0.0; n]; // superdiagonal after elimination
+    let mut b = vec![0.0; n];
+    for i in 0..n {
+        let (rhs, up) = match i {
+            0 => (6.0 * f[0] + 2.0 * d0, 2.0),
+            _ if i == n - 1 => (6.0 * f[i] - 2.0 * d1, 0.0),
+            _ => (6.0 * f[i], 1.0),
+        };
+        let lo = if i == 0 { 0.0 } else if i == n - 1 { 2.0 } else { 1.0 };
+        let m = 4.0 - lo * if i > 0 { a[i - 1] } else { 0.0 };
+        a[i] = up / m;
+        b[i] = (rhs - lo * if i > 0 { b[i - 1] } else { 0.0 }) / m;
+    }
+    let mut c = vec![0.0; n + 2];
+    c[n] = b[n - 1];
+    for i in (0..n - 1).rev() {
+        c[i + 1] = b[i] - a[i] * c[i + 2];
+    }
+    c[0] = c[2] - 2.0 * d0;
+    c[n + 1] = c[n - 1] + 2.0 * d1;
+    c
 }
 
 pub struct PartialMicro {
@@ -67,8 +108,10 @@ pub struct PartialMicro {
     t: Axis,
     /// [T][rho]; `None` where the gas is unstable (cold and dense)
     states: Vec<Option<Point>>,
-    /// ln P and ln x_ion at the states
+    /// spline coefficients of ln P and ln x_ion
     eos: Vec<[f64; 2]>,
+    /// cells [T][rho] that touch a missing state
+    bad: Vec<bool>,
     lines: RwLock<HashMap<u64, Arc<OnceLock<Table>>>>,
     floor: f64,
     ceiling: f64,
@@ -84,12 +127,17 @@ impl PartialMicro {
     }
     /// The same from a prepared `Micro` with atoms.
     pub fn from_micro(micro: Micro, vacuum: bool) -> PartialMicro {
-        let t_max = micro.partial().expect("PartialMicro: matter without atoms").t_max();
+        // lane micro's Saha tables end at 3.316e6 K whatever the field
+        let t_max = micro.partial().expect("PartialMicro: matter without atoms").t_max().min(3.3e6);
         let rho = Axis::new(RHO_LOW.ln() + 1e-12, RHO_TOP.ln(), 0.35);
         let t = Axis::new(T_LOW.ln() + 1e-12, t_max.ln() - 1e-12, 0.055);
-        let states: Vec<Option<Point>> = (0..t.n * rho.n).into_par_iter().map(|k| micro.point(rho.at(k % rho.n).exp(), t.at(k / rho.n).exp()).ok()).collect();
-        let eos = states.iter().map(|s| s.as_ref().map_or([f64::NAN; 2], |s| [s.eos.p.v.ln(), s.eos.x_ion.v.ln()])).collect();
-        PartialMicro { free: IonisedMicro::new(micro.b, vacuum), micro, rho, t, states, eos, lines: Default::default(), floor: T_LOW, ceiling: t.at(t.n - 1).exp() }
+        let states: Vec<Option<Point>> = (0..t.n * rho.n).into_par_iter().map(|k| micro.point(rho.at(k % rho.n).exp().max(RHO_LOW), t.at(k / rho.n).exp().clamp(T_LOW, t_max)).ok()).collect();
+        let raw: Vec<[f64; 2]> = states.iter().map(|s| s.as_ref().map_or([f64::NAN; 2], |s| [s.eos.p.v.ln(), s.eos.x_ion.v.ln()])).collect();
+        let eos = coefficients(&t, &rho, &raw);
+        assert!((0..t.n).all(|j| states[j * rho.n].is_some()), "PartialMicro: no equilibrium in thin gas at B = {} G", micro.b);
+        let missing = |j: usize, i: usize| j < t.n && i < rho.n && states[j * rho.n + i].is_none();
+        let bad = (0..t.n * rho.n).map(|k| (0..16).any(|q| missing((k / rho.n + q / 4).wrapping_sub(1), (k % rho.n + q % 4).wrapping_sub(1)))).collect();
+        PartialMicro { free: IonisedMicro::new(micro.b, vacuum), micro, rho, t, states, eos, bad, lines: Default::default(), floor: T_LOW, ceiling: t.at(t.n - 1).exp() }
     }
     /// Use the equilibrium between `floor` and `ceiling` only.
     pub fn with_edges(mut self, floor: f64, ceiling: f64) -> PartialMicro {
@@ -109,14 +157,14 @@ impl PartialMicro {
     /// Interpolation points and weights at (ln rho, T of the state).
     fn stencil(&self, lr: f64, ts: f64) -> [(usize, f64); 16] {
         let ((i, wr), (j, wt)) = (self.rho.stencil(lr, "rho"), self.t.stencil(ts.ln(), "T"));
-        std::array::from_fn(|k| ((j + k / 4) * self.rho.n + i + k % 4, wt[k / 4] * wr[k % 4]))
+        assert!(!self.bad[j * self.rho.n + i], "PartialMicro: rho = {:.4e} g/cm^3, T = {ts:.4e} K is next to the plasma phase transition", lr.exp());
+        std::array::from_fn(|k| ((j + k / 4) * (self.rho.n + 2) + i + k % 4, wt[k / 4] * wr[k % 4]))
     }
     /// ln P of the state, its slope in ln rho, and ln x_ion.
     fn equation(&self, lr: f64, ts: f64) -> [f64; 3] {
         let f = |x: f64| self.stencil(x, ts).iter().fold([0.0; 2], |s, (k, w)| [s[0] + w * self.eos[*k][0], s[1] + w * self.eos[*k][1]]);
         let h = 1e-4;
         let (a, m, b) = (f((lr - h).max(self.rho.lo)), f(lr), f((lr + h).min(self.rho.at(self.rho.n - 1))));
-        assert!(m[0].is_finite(), "PartialMicro: rho = {:.4e} g/cm^3, T = {ts:.4e} K is next to the plasma phase transition", lr.exp());
         [m[0], (b[0] - a[0]) / (2.0 * h), m[1]]
     }
     /// Ionised fraction at (ln rho, T), and the number of atoms relative to the
@@ -151,11 +199,15 @@ impl PartialMicro {
         // 1e13 Hz (30 um) is the lower edge of lane micro; a layer of this star
         // emits 1e-6 of its flux below it
         if H_PLANCK * nu >= top || nu < 1e13 {
-            return vec![];
+            return Table::default();
         }
         let full = self.micro.line(nu).unwrap_or_else(|e| panic!("PartialMicro: {e}"));
         let free = full.free_only();
-        self.states.iter().map(|s| s.as_ref().map_or([f32::NAN; 9], |s| self.bound(&full, &free, s).map(|x| x as f32))).collect()
+        self.fill(self.states.iter().map(|s| s.as_ref().map_or([f32::NAN; 9], |s| self.bound(&full, &free, s).map(|x| x as f32))).collect())
+    }
+    fn fill(&self, raw: Vec<[f32; 9]>) -> Table {
+        let coef = coefficients(&self.t, &self.rho, &raw.iter().map(|r| r.map(f64::from)).collect::<Vec<_>>());
+        Table { raw, coef: coef.into_iter().map(|c| c.map(|x| x as f32)).collect() }
     }
     fn bound(&self, full: &Line, free: &Line, s: &Point) -> [f64; 9] {
         let (a, b) = (full.slab(s), free.slab(s));
@@ -190,8 +242,8 @@ impl PartialMicro {
         for (nu, l) in self.lines.read().unwrap().iter() {
             if let Some(t) = l.get() {
                 o.extend(nu.to_le_bytes());
-                o.extend((t.len() as u64).to_le_bytes());
-                t.iter().flatten().for_each(|x| o.extend(x.to_le_bytes()));
+                o.extend((t.raw.len() as u64).to_le_bytes());
+                t.raw.iter().flatten().for_each(|x| o.extend(x.to_le_bytes()));
             }
         }
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -208,12 +260,44 @@ impl PartialMicro {
             let (nu, len) = (word(r, 0), word(r, 1) as usize);
             assert!(len == 0 || len == self.states.len(), "{}: damaged", path.display());
             let (t, rest) = r[16..].split_at(36 * len);
-            let t: Table = t.chunks_exact(36).map(|c| std::array::from_fn(|k| f32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap()))).collect();
-            let _ = lines.entry(nu).or_default().set(t);
-            (r, n) = (rest, n + 1);
+            let t: Vec<[f32; 9]> = t.chunks_exact(36).map(|c| std::array::from_fn(|k| f32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap()))).collect();
+            r = rest;
+            // written when a state was missing that is not now, or the reverse
+            if t.iter().zip(&self.states).any(|(t, s)| t[0].is_nan() != s.is_none()) {
+                continue;
+            }
+            let _ = lines.entry(nu).or_default().set(if len == 0 { Table::default() } else { self.fill(t) });
+            n += 1;
         }
         n
     }
+}
+
+/// Spline coefficients in both directions. A missing (cold, dense) state takes
+/// its neighbour's value at lower density: only cells marked bad ever see it.
+fn coefficients<const N: usize>(t: &Axis, rho: &Axis, raw: &[[f64; N]]) -> Vec<[f64; N]> {
+    let (nr, nt) = (rho.n, t.n);
+    let mut half = vec![[0.0; N]; nt * (nr + 2)];
+    for j in 0..nt {
+        for q in 0..N {
+            let mut row: Vec<f64> = raw[j * nr..(j + 1) * nr].iter().map(|r| r[q]).collect();
+            assert!(row[0].is_finite(), "PartialMicro: no equilibrium in thin gas");
+            for i in 1..nr {
+                if row[i].is_nan() {
+                    row[i] = row[i - 1];
+                }
+            }
+            spline(&row).into_iter().enumerate().for_each(|(i, c)| half[j * (nr + 2) + i][q] = c);
+        }
+    }
+    let mut out = vec![[0.0; N]; (nt + 2) * (nr + 2)];
+    for i in 0..nr + 2 {
+        for q in 0..N {
+            let col: Vec<f64> = (0..nt).map(|j| half[j * (nr + 2) + i][q]).collect();
+            spline(&col).into_iter().enumerate().for_each(|(j, c)| out[j * (nr + 2) + i][q] = c);
+        }
+    }
+    out
 }
 
 /// The photon frequencies lane atm's solver starts with for a layer of column `y`:
@@ -284,10 +368,10 @@ impl Medium for PartialMicro {
         r.abs.iter_mut().chain(r.scat.iter_mut()).for_each(|v| *v *= x);
         let cell = self.cell(nu);
         let table = cell.get_or_init(|| self.table(nu));
-        if !table.is_empty() {
+        if !table.coef.is_empty() {
             let mut q = [0.0f64; 9];
             for (k, w) in st {
-                q.iter_mut().zip(&table[k]).for_each(|(q, v)| *q += atoms * w * *v as f64);
+                q.iter_mut().zip(&table.coef[k]).for_each(|(q, v)| *q += atoms * w * *v as f64);
             }
             let u = -(-H_PLANCK * nu / (K_B * t)).exp_m1();
             for i in 0..3 {
@@ -315,6 +399,32 @@ mod tests {
         let g = Grid { dk: 0.12, e_cut: 45.0, levels: 6, extra: 2, rc_max: 0.8, ..Default::default() };
         let atoms = Atoms::cached(b, &g, Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp").as_path()).unwrap();
         PartialMicro::from_micro(Micro::new(Config { b, matter: Matter::Ionised, non_born: NonBorn::default() }).unwrap().with_atoms(atoms).unwrap(), true)
+    }
+
+    /// Every field node of the layer table has a grid without gaps in thin gas.
+    #[test]
+    #[ignore = "one minute of atoms per field"]
+    fn strong_fields_have_a_grid() {
+        for b in [2e12, 2e13] {
+            let m = medium(b);
+            println!("B {b:.0e}: equilibrium up to {:.3e} K, {} of {} states", m.t_max(), m.states.iter().flatten().count(), m.states.len());
+            assert!(m.t_max() > 1.9e5);
+        }
+    }
+
+    /// The spline reproduces cubics, and its slope is continuous at the nodes.
+    #[test]
+    fn spline_reproduces_cubics() {
+        let f = |x: f64| 1.0 - 2.0 * x + 0.5 * x * x - 0.125 * x * x * x;
+        let a = Axis::new(0.0, 2.0, 0.25);
+        let c = spline(&(0..a.n).map(|i| f(a.at(i))).collect::<Vec<_>>());
+        let v = |x: f64| {
+            let (i, w) = a.stencil(x, "x");
+            (0..4).map(|k| w[k] * c[i + k]).sum::<f64>()
+        };
+        let worst = (0..=200).map(|i| (v(0.01 * i as f64) - f(0.01 * i as f64)).abs()).fold(0.0, f64::max);
+        println!("spline of a cubic: worst error {worst:.1e}, tol 1e-13");
+        assert!(worst < 1e-13);
     }
 
     /// Table and assembly for the transfer code against lane micro's own mode
