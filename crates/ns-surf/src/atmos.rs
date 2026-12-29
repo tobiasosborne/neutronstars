@@ -10,7 +10,6 @@ use crate::consts::*;
 use crate::kernel::SpectralModel;
 use crate::quad::gauss_on;
 use crate::surfaces::Condensed;
-use ns_atm::ionised::IonisedMicro;
 use ns_atm::medium::{Medium, ModeState};
 use ns_atm::solver::*;
 use ns_atm::transfer::{LowerBoundary, SurfaceOptics};
@@ -63,7 +62,7 @@ pub struct Formal<'a> {
 }
 
 impl<'a> Formal<'a> {
-    pub fn new(atm: &'a Atmosphere, med: &IonisedMicro, base: Option<&'a dyn LowerBoundary>, nu: f64) -> Formal<'a> {
+    pub fn new(atm: &'a Atmosphere, med: &dyn Medium, base: Option<&'a dyn LowerBoundary>, nu: f64) -> Formal<'a> {
         let vac = med.vacuum();
         let kappa = atm
             .temperature
@@ -83,7 +82,7 @@ impl<'a> Formal<'a> {
         let k: Vec<[f64; 2]> = self
             .kappa
             .iter()
-            .map(|(abs, ms)| ms.vectors(c, 0.0).map(|e: [f64; 3]| (0..3).map(|a| e[a] * e[a] * abs[a]).sum()))
+            .map(|(abs, ms)| ms.squares(c, 0.0).map(|e: [f64; 3]| (0..3).map(|a| e[a] * abs[a]).sum()))
             .collect();
         (0..k.len())
             .map(|i| {
@@ -102,10 +101,20 @@ impl<'a> Formal<'a> {
     }
     /// Emergent [X, O] intensity along (mu, phi).
     pub fn emergent(&self, mu: f64, phi: f64) -> [f64; 2] {
-        assert!(mu > 0.0 && mu <= 1.0, "Formal: mu = {mu}");
         let (st, ct) = self.theta_bn.sin_cos();
-        let sm = (1.0 - mu * mu).sqrt();
-        let up = self.depths((mu * ct + sm * st * phi.cos()).abs().min(1.0));
+        self.along(mu, mu * ct + (1.0 - mu * mu).max(0.0).sqrt() * st * phi.cos())
+    }
+    /// The same along a ray at cosine `mu` to the normal and `c` to B. The opacity
+    /// depends on `c` alone, so this is smooth in the inclination of the field at
+    /// fixed (mu, c). A pair that no azimuth gives is legal: the ray through the
+    /// layer is computed as asked, the base takes the nearest azimuth. The table
+    /// needs such pairs as neighbours of real ones.
+    pub fn along(&self, mu: f64, c: f64) -> [f64; 2] {
+        assert!(mu > 0.0 && mu <= 1.0 && c.abs() <= 1.0 + 1e-9, "Formal: mu = {mu}, cos theta_kB = {c}");
+        let (st, ct) = self.theta_bn.sin_cos();
+        let up = self.depths(c.abs().min(1.0));
+        let s2 = st * (1.0 - mu * mu).max(0.0).sqrt();
+        let phi = if s2 > 1e-9 { ((c - mu * ct) / s2).clamp(-1.0, 1.0).acos() } else { 0.0 };
         // across one interval with a source linear in tau: I1 = I0 e^-d + a S0 + b S1
         let step = |i0: f64, s0: f64, s1: f64, d: f64| {
             let e = (-d).exp();
@@ -118,7 +127,7 @@ impl<'a> Formal<'a> {
             None => i = [self.source[n - 1]; 2],
             Some(b) if b.black() => i = [self.source[n - 1]; 2],
             Some(b) => {
-                let dn = self.depths((-mu * ct + sm * st * phi.cos()).abs().min(1.0));
+                let dn = self.depths((c - 2.0 * mu * ct).abs().min(1.0));
                 let mut inc = [0.0; 2];
                 for j in 0..2 {
                     let mut v = self.source[0] * -(-dn[0][j] / mu).exp_m1();
@@ -158,18 +167,22 @@ impl<'a> Formal<'a> {
 /// Axes of the layer table.
 pub const TABLE_B: (f64, f64, usize) = (1.45e12, 1.42, 13);
 pub const TABLE_THETA: usize = 5;
-pub const TABLE_T: (f64, f64, usize) = (1.25e5, 1.57, 6);
+pub const TABLE_T: (f64, f64, usize) = (1.6e5, 1.5, 6);
 /// Hydrogen columns, g/cm^2, at gravity `TABLE_G`.
-pub const TABLE_Y: [f64; 5] = [1.0, 4.0, 10.0, 25.0, 80.0];
+pub const TABLE_Y: [f64; 5] = [0.1, 0.3, 1.2, 4.0, 15.0];
 /// Free-free depth goes as g y^2, so another gravity is the same layer with y
 /// rescaled by sqrt(g/TABLE_G); scattering and the place of the vacuum
 /// resonance are not covered by that scaling.
 pub const TABLE_G: f64 = 1.6e14;
 /// The tabulated quantity is I/B_nu(HARD T_eff): the X-ray spectrum of a layer
 /// is harder than its effective temperature, and this ratio stays of order one.
-pub const HARD: [f64; 5] = [1.4, 1.5, 1.75, 1.95, 2.05];
+pub const HARD: [f64; 5] = [1.3, 1.35, 1.5, 1.55, 1.6];
 const MU: [f64; 7] = [0.004, 0.08, 0.22, 0.42, 0.64, 0.84, 1.0];
-const NPHI: usize = 5;
+/// Angles between k and B, rad: rays within `PENCIL` of B carry 5e-4 of the
+/// hemisphere and are given the value at `PENCIL`.
+const PENCIL: f64 = 0.03;
+const KB_ANGLE: [f64; 13] = [PENCIL, 0.065, 0.13, 0.26, 0.5, 0.9, 0.5 * PI, PI - 0.9, PI - 0.5, PI - 0.26, PI - 0.13, PI - 0.065, PI - PENCIL];
+const NK: usize = KB_ANGLE.len();
 const KEV: f64 = 1e3 * EV;
 /// Energies below and above the proton-cyclotron line.
 const NE: (usize, usize) = (40, 60);
@@ -184,9 +197,17 @@ const E_RANGE: (f64, f64) = (1.95e-3, 2.7);
 /// 1.08 it is 6 %. Error of the continuation: see `red_end_over_the_table`.
 const E_RED: f64 = 1.2e-3;
 const N_E: usize = NE.0 + NE.1 + 2;
-/// Values of one (B, Theta, mu, phi) node: [column][T][energy][mode]
+/// Values of one (B, Theta, mu, c) node: [column][T][energy][mode]
 const BLOCK: usize = TABLE_Y.len() * TABLE_T.2 * N_E * 2;
 
+/// Settings of the transfer solver for the table.
+pub fn layer_config() -> SolverConfig {
+    SolverConfig { tol: 3e-4, elements: 20, rings: 6, parallel: false, ..Default::default() }
+}
+/// The photon frequencies of the table at field `b`.
+pub fn table_frequencies(b: f64) -> Vec<f64> {
+    (0..N_E).map(|i| kev_to_hz(table_energy(b, i))).collect()
+}
 fn e_cp(b: f64) -> f64 {
     HBAR * ns_micro::constants::omega_cp(b) / KEV
 }
@@ -233,16 +254,6 @@ fn geometric4(a: (f64, f64, usize), v: f64, what: &str) -> (usize, [f64; 4]) {
 fn lagrange(nodes: &[f64], x: f64) -> Vec<f64> {
     (0..nodes.len()).map(|i| (0..nodes.len()).filter(|k| *k != i).map(|k| (x - nodes[k]) / (nodes[i] - nodes[k])).product()).collect()
 }
-/// Weights of the even trigonometric interpolant on phi = k pi/(NPHI - 1).
-fn azimuth(phi: f64) -> [f64; NPHI] {
-    let n = NPHI - 1;
-    std::array::from_fn(|k| {
-        let pk = PI * k as f64 / n as f64;
-        let end = |i: usize| if i == 0 || i == n { 0.5 } else { 1.0 };
-        2.0 / n as f64 * end(k) * (0..=n).map(|m| end(m) * (m as f64 * pk).cos() * (m as f64 * phi).cos()).sum::<f64>()
-    })
-}
-
 /// ln(I_j / B_nu(HARD T_eff)), j = X, O, of hydrogen layers in radiative
 /// equilibrium over one condensed base.
 pub struct LayerTable {
@@ -257,7 +268,7 @@ impl LayerTable {
     /// `f(b, theta, column index, T_eff, dirs) -> [direction][energy][mode]`.
     pub fn slab(ib: usize, f: &(dyn Fn(f64, f64, usize, &[f64], &[(f64, f64)]) -> Vec<Vec<f64>> + Sync)) -> Vec<f32> {
         let b = TABLE_B.0 * TABLE_B.1.powi(ib as i32);
-        let dirs: Vec<(f64, f64)> = MU.iter().flat_map(|m| (0..NPHI).map(move |k| (*m, PI * k as f64 / (NPHI - 1) as f64))).collect();
+        let dirs: Vec<(f64, f64)> = MU.iter().flat_map(|m| KB_ANGLE.iter().map(move |a| (*m, a.cos()))).collect();
         let temps: Vec<f64> = (0..TABLE_T.2).map(|i| TABLE_T.0 * TABLE_T.1.powi(i as i32)).collect();
         let jobs: Vec<(usize, usize)> = (0..TABLE_THETA).flat_map(|i| (0..TABLE_Y.len()).map(move |j| (i, j))).collect();
         let part: Vec<Vec<Vec<f64>>> = jobs.par_iter().map(|&(i, iy)| f(b, 0.5 * PI * i as f64 / (TABLE_THETA - 1) as f64, iy, &temps, &dirs)).collect();
@@ -277,14 +288,14 @@ impl LayerTable {
     }
     /// `first`: index of the first slab on the field axis `TABLE_B`.
     pub fn from_slabs(base: String, first: usize, slabs: Vec<Vec<f32>>) -> LayerTable {
-        assert!(slabs.len() >= 4 && first + slabs.len() <= TABLE_B.2 && slabs.iter().all(|s| s.len() == TABLE_THETA * MU.len() * NPHI * BLOCK), "LayerTable: slab shapes");
+        assert!(slabs.len() >= 4 && first + slabs.len() <= TABLE_B.2 && slabs.iter().all(|s| s.len() == TABLE_THETA * MU.len() * NK * BLOCK), "LayerTable: slab shapes");
         LayerTable { base, axis_b: (TABLE_B.0 * TABLE_B.1.powi(first as i32), TABLE_B.1, slabs.len()), v: slabs.concat() }
     }
     /// Solve every model of one field node with lane atm's transfer code.
     /// Columns are followed in T_eff, each solution starting the next.
-    pub fn solve_slab(ib: usize, base: &Condensed, log: &(dyn Fn(String) + Sync)) -> Vec<f32> {
+    pub fn solve_slab(ib: usize, base: &Condensed, med: &dyn Medium, log: &(dyn Fn(String) + Sync)) -> Vec<f32> {
         let b = TABLE_B.0 * TABLE_B.1.powi(ib as i32);
-        let med = IonisedMicro::new(b, true);
+        assert!((med.field() / b - 1.0).abs() < 1e-12, "solve_slab: medium at {} G, node at {b} G", med.field());
         let iron = CondensedBase::new(base, b);
         Self::slab(ib, &|b, theta_bn, iy, temps, dirs| {
             let mut start: Option<(Vec<f64>, f64)> = None;
@@ -292,20 +303,20 @@ impl LayerTable {
                 .iter()
                 .map(|&teff| {
                     let spec = ModelSpec { teff, gravity: TABLE_G, theta_bn, column: Extent::Finite(TABLE_Y[iy]) };
-                    let cfg = SolverConfig { tol: 3e-4, elements: 20, rings: 6, parallel: false, ..Default::default() };
+                    let cfg = layer_config();
                     let warm = start.as_ref().map(|(th, t)| th.iter().map(|x| x + (teff / t).ln()).collect::<Vec<_>>());
                     let usual = warm
-                        .and_then(|w| solve_from(&med, Some(&iron), &spec, &SolverConfig { max_newton: 12, ..cfg.clone() }, Some(&w)).ok())
-                        .or_else(|| solve(&med, Some(&iron), &spec, &cfg).ok());
+                        .and_then(|w| solve_from(med, Some(&iron), &spec, &SolverConfig { max_newton: 12, ..cfg.clone() }, Some(&w)).ok())
+                        .or_else(|| solve(med, Some(&iron), &spec, &cfg).ok());
                     // only a profile on the usual mesh can start the next model
                     start = usual.as_ref().map(|a| (a.theta.clone(), teff));
                     let atm = usual
                         .or_else(|| {
                             log(format!("B {b:.3e} theta {theta_bn:.2} y {} T {teff:.3e}: finer mesh", TABLE_Y[iy]));
-                            solve(&med, Some(&iron), &spec, &SolverConfig { elements: 28, nu_panels: 8.0, tol: 2e-3, ..cfg.clone() }).ok()
+                            solve(med, Some(&iron), &spec, &SolverConfig { elements: 28, nu_panels: 8.0, tol: 2e-3, ..cfg.clone() }).ok()
                         })
                         .unwrap_or_else(|| panic!("LayerTable: no solution at B = {b:.3e}, theta = {theta_bn}, y = {}, T_eff = {teff:.3e}", TABLE_Y[iy]));
-                    layer_spectrum(&atm, &med, &iron, HARD[iy] * teff, dirs)
+                    layer_spectrum(&atm, med, &iron, HARD[iy] * teff, dirs)
                 })
                 .collect()
         })
@@ -315,20 +326,29 @@ impl LayerTable {
         let tmp = path.with_extension("tmp");
         std::fs::write(&tmp, b).and_then(|_| std::fs::rename(&tmp, path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     }
+    /// "free-partial": base, ions free or fixed, and matter of the layer, partially
+    /// or fully ionised hydrogen.
+    pub fn parse(name: &str) -> (Ions, &'static str) {
+        let (base, matter) = name.split_once('-').unwrap_or_else(|| panic!("LayerTable: {name} is not BASE-MATTER"));
+        (
+            match base { "free" => Ions::Free, "fixed" => Ions::Fixed, _ => panic!("LayerTable: base {base}") },
+            match matter { "partial" => "partially ionised H", "ionised" => "fully ionised H", _ => panic!("LayerTable: matter {matter}") },
+        )
+    }
     /// The longest run of field nodes solved so far in `dir` by the bin
     /// `layer_table`. Fields outside the run are refused by the interpolation.
     pub fn load(dir: &Path, name: &str) -> LayerTable {
-        let ions = match name { "free" => Ions::Free, "fixed" => Ions::Fixed, _ => panic!("LayerTable: base {name}") };
+        let (ions, matter) = LayerTable::parse(name);
         let have: Vec<Option<Vec<f32>>> = (0..TABLE_B.2).map(|i| LayerTable::load_slab(&dir.join(format!("{name}_{i:02}.slab")))).collect();
         let run = |i: usize| have[i..].iter().take_while(|s| s.is_some()).count();
         let first = (0..TABLE_B.2).max_by_key(|i| (run(*i), TABLE_B.2 - i)).unwrap();
         let n = run(first);
         assert!(n >= 4, "no layer table {name} in {}: run bin layer_table", dir.display());
-        LayerTable::from_slabs(Condensed::iron(ions, 1.0).label_text(), first, have.into_iter().skip(first).take(n).flatten().collect())
+        LayerTable::from_slabs(format!("{matter} over {}", Condensed::iron(ions, 1.0).label_text()), first, have.into_iter().skip(first).take(n).flatten().collect())
     }
     pub fn load_slab(path: &Path) -> Option<Vec<f32>> {
         let b = std::fs::read(path).ok()?;
-        (b.len() == 4 * TABLE_THETA * MU.len() * NPHI * BLOCK).then(|| b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect())
+        (b.len() == 4 * TABLE_THETA * MU.len() * NK * BLOCK).then(|| b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect())
     }
 
     /// I_j/B_nu(HARD T) for all columns: `out[column][T][nu][mode]`, even in phi.
@@ -337,20 +357,26 @@ impl LayerTable {
         assert_eq!(out.len(), TABLE_Y.len() * nt * ne * 2);
         assert!((MU[0]..=1.0).contains(&mu), "LayerTable: mu = {mu}");
         // the field axis has no sign: Theta > pi/2 is the reversed field
-        let (th, ph) = if theta_bn > 0.5 * PI { (PI - theta_bn, phi + PI) } else { (theta_bn, phi) };
+        let c = mu * theta_bn.cos() + (1.0 - mu * mu).max(0.0).sqrt() * theta_bn.sin() * phi.cos();
+        let (th, c) = if theta_bn > 0.5 * PI { (PI - theta_bn, -c) } else { (theta_bn, c) };
         let (ib, wb) = geometric4(self.axis_b, b, "B");
         let nodes: Vec<f64> = (0..TABLE_THETA).map(|i| 0.5 * PI * i as f64 / (TABLE_THETA - 1) as f64).collect();
         let wt = lagrange(&nodes, th);
         let im = MU.partition_point(|m| *m <= mu).saturating_sub(2).min(MU.len() - 4);
         let wm = lagrange(&MU[im..im + 4], mu);
-        let wp = azimuth(ph);
+        // ln tan(theta_kB/2): the nodes are nearly equidistant, a pencil beam is a smooth step
+        let u = |a: f64| (0.5 * a).tan().ln();
+        let x = u(c.clamp(-1.0, 1.0).acos().clamp(PENCIL, PI - PENCIL));
+        let knots = KB_ANGLE.map(u);
+        let ic = knots.partition_point(|k| *k <= x).saturating_sub(2).min(NK - 4);
+        let wc = lagrange(&knots[ic..ic + 4], x);
         let mut a = vec![0.0f32; BLOCK];
         for (i, wb) in wb.iter().enumerate() {
             for (j, wt) in wt.iter().enumerate() {
                 for (k, wm) in wm.iter().enumerate() {
-                    for (l, wp) in wp.iter().enumerate() {
-                        let w = (wb * wt * wm * wp) as f32;
-                        let o = (((ib + i) * TABLE_THETA + j) * MU.len() + im + k) * NPHI + l;
+                    for (l, wc) in wc.iter().enumerate() {
+                        let w = (wb * wt * wm * wc) as f32;
+                        let o = (((ib + i) * TABLE_THETA + j) * MU.len() + im + k) * NK + ic + l;
                         a.iter_mut().zip(&self.v[o * BLOCK..(o + 1) * BLOCK]).for_each(|(a, v)| *a += w * v);
                     }
                 }
@@ -376,9 +402,37 @@ impl LayerTable {
     }
 }
 
+/// A local flux spectrum as an X-ray astronomer sees it: temperature and
+/// dilution of the blackbody that fits it between 0.18 and 0.84 keV (0.15 to 0.7
+/// at Earth), weighted by photons behind N_H = 1e20, and the rms of ln F.
+pub fn xray_blackbody(flux: &dyn Fn(f64) -> f64, teff: f64) -> (f64, f64, f64) {
+    let e: Vec<f64> = (0..23).map(|i| 0.18 + 0.03 * i as f64).collect();
+    let f: Vec<f64> = e.iter().map(|e| flux(*e)).collect();
+    let w: Vec<f64> = e.iter().zip(&f).map(|(e, f)| f / e * (-0.0012 / e.powi(3)).exp()).collect();
+    let bb = |e: f64, t: f64| PI * planck_nu(kev_to_hz(e), t);
+    let sum = |g: &dyn Fn(usize) -> f64| (0..e.len()).map(|i| w[i] * g(i)).sum::<f64>() / w.iter().sum::<f64>();
+    let fit = |t: f64| {
+        let r = |i: usize| (f[i] / bb(e[i], t)).ln();
+        let a = sum(&r);
+        (a, sum(&|i| (r(i) - a).powi(2)))
+    };
+    let (p, _) = crate::infer::nelder_mead(&mut |p: &[f64]| fit(p[0].exp()).1, &[(1.4 * teff).ln()], &[0.1], 1e-14, 2000);
+    let (a, v) = fit(p[0].exp());
+    (p[0].exp(), a.exp(), v.sqrt())
+}
+
+/// Radius at infinity of a star with one surface everywhere, from energy alone
+/// (surface.energy-budget-radius): its X-rays look like a blackbody of radius
+/// `r_x`, its optical flux is `excess` times that blackbody's, and its optical
+/// brightness temperature is `kappa` T_eff.
+pub fn energy_budget_radius(r_x: f64, excess: f64, kappa: f64) -> f64 {
+    assert!(r_x > 0.0 && excess > 0.0 && kappa > 0.0, "energy_budget_radius: {r_x}, {excess}, {kappa}");
+    r_x * (excess / kappa).powf(2.0 / 3.0)
+}
+
 /// ln(I_j/B_nu(t_ref)) of a solved layer at the table energies: directions from
 /// the formal solution, flux at every energy from the full transfer.
-pub fn layer_spectrum(atm: &Atmosphere, med: &IonisedMicro, base: &dyn LowerBoundary, t_ref: f64, dirs: &[(f64, f64)]) -> Vec<f64> {
+pub fn layer_spectrum(atm: &Atmosphere, med: &dyn Medium, base: &dyn LowerBoundary, t_ref: f64, dirs: &[(f64, f64)]) -> Vec<f64> {
     let b = med.field();
     let mut out = vec![0.0; dirs.len() * N_E * 2];
     let mut fix = 0.0;
@@ -387,14 +441,14 @@ pub fn layer_spectrum(atm: &Atmosphere, med: &IonisedMicro, base: &dyn LowerBoun
         let f = Formal::new(atm, med, Some(base), nu);
         // beyond 40 kT_eff nothing is emitted: the last ratio is kept there
         if H_PLANCK * nu < 40.0 * K_B * atm.spec.teff {
-            fix = (atm.flux(med, Some(base), nu) / f.flux(10, 8)).ln();
+            fix = (atm.flux(med, Some(base), nu) / f.flux(16, 12)).ln();
             assert!(fix.abs() < 2.0, "layer_spectrum: transfer and formal flux differ by exp({fix}) at {} keV, B = {b:.3e}, {:?}", table_energy(b, i), atm.spec);
         }
         // ln B_nu without overflow at the Wien end
         let x = H_PLANCK * nu / (K_B * t_ref);
         let lb = (2.0 * H_PLANCK * nu.powi(3) / (C_LIGHT * C_LIGHT)).ln() - x - (-(-x).exp()).ln_1p();
-        for (d, (mu, phi)) in dirs.iter().enumerate() {
-            let v = f.emergent(*mu, *phi);
+        for (d, (mu, c)) in dirs.iter().enumerate() {
+            let v = f.along(*mu, *c);
             for j in 0..2 {
                 out[(d * N_E + i) * 2 + j] = v[j].max(1e-290).ln() + fix - lb;
             }
@@ -423,7 +477,7 @@ impl SpectralModel for LayerTable {
         (0..10).map(|i| a * (b / a * (1.0 - 1e-9)).powf(i as f64 / 9.0)).collect()
     }
     fn label(&self) -> String {
-        format!("ionised H in radiative equilibrium over {}", self.base)
+        format!("equilibrium layer of {}", self.base)
     }
     fn variant_label(&self, i: usize) -> String {
         format!("{} y={} g/cm2", self.label(), TABLE_Y[i])
@@ -434,6 +488,7 @@ impl SpectralModel for LayerTable {
 mod tests {
     use super::*;
     use crate::layer::{G_REF, ThinLayer};
+    use ns_atm::ionised::IonisedMicro;
     use ns_atm::transfer::BlackBase;
 
     /// The transfer code of lane atm with a constant temperature against the
@@ -511,22 +566,24 @@ mod tests {
     /// The interpolation alone, on a smooth function with a cyclotron line.
     #[test]
     fn layer_table_interpolates_a_known_function() {
-        let f = |b: f64, th: f64, iy: usize, t: f64, e: f64, mu: f64, phi: f64, j: usize| -> f64 {
-            let c = (mu * th.cos() + (1.0 - mu * mu).sqrt() * th.sin() * phi.cos()).powi(2);
+        // directions: limb darkening in mu, and a pencil beam of 4 degrees along B
+        let f = |b: f64, th: f64, iy: usize, t: f64, e: f64, mu: f64, c: f64, j: usize| -> f64 {
             let line = (-((e / e_cp(b)).ln().abs().max(CORE) * 3.0)).exp();
-            -0.3 + 0.2 * (b / 1e13).ln() * 0.3 - 0.8 * line - 0.4 * c * (0.5 + 0.1 * iy as f64) + 0.3 * mu - 0.2 * (e / 0.1).ln().sin() * (t / 5e5).ln() - 0.7 * j as f64
+            let beam = 0.8 / (1.0 + (1.0 - c * c) / (0.07f64 * 0.07));
+            -0.3 + 0.2 * (b / 1e13).ln() * 0.3 - 0.8 * line + beam + 0.2 * c * th.cos() * (0.5 + 0.1 * iy as f64) + 0.3 * mu - 0.2 * (e / 0.1).ln().sin() * (t / 5e5).ln() - 0.7 * j as f64
         };
         let slabs = (0..TABLE_B.2)
             .map(|ib| {
                 LayerTable::slab(ib, &|b, th, iy, temps, dirs| {
-                    temps.iter().map(|t| dirs.iter().flat_map(|(mu, phi)| (0..N_E).flat_map(move |i| [0, 1].map(|j| f(b, th, iy, *t, table_energy(b, i), *mu, *phi, j)))).collect()).collect()
+                    temps.iter().map(|t| dirs.iter().flat_map(|(mu, c)| (0..N_E).flat_map(move |i| [0, 1].map(|j| f(b, th, iy, *t, table_energy(b, i), *mu, *c, j)))).collect()).collect()
                 })
             })
             .collect();
         let tab = LayerTable::from_slabs("test".into(), 0, slabs);
         let mut worst = 0.0f64;
         let nu: Vec<f64> = [0.0021, 0.0079, 0.05, 0.119, 0.131, 0.44, 1.9].iter().map(|e| kev_to_hz(*e)).collect();
-        for (b, th, mu, phi) in [(2.0e13, 0.35, 0.52, 0.9), (3.3e12, 1.2, 0.93, 2.4), (7.7e13, 2.2, 0.13, 1.7)] {
+        for (b, th, mu, phi) in [(2.0e13f64, 0.35f64, 0.52f64, 0.9f64), (3.3e12, 1.2, 0.93, 2.4), (7.7e13, 2.2, 0.13, 1.7), (2.0e13, 0.35, 0.95, 0.1)] {
+            let c = mu * th.cos() + (1.0 - mu * mu).sqrt() * th.sin() * phi.cos();
             let temps = [2.2e5, 6.1e5];
             let mut out = vec![0.0; TABLE_Y.len() * 2 * nu.len() * 2];
             tab.modes(&nu, &temps, b, th, mu, phi, &mut out);
@@ -534,7 +591,7 @@ mod tests {
                 for (it, t) in temps.iter().enumerate() {
                     for (ie, n) in nu.iter().enumerate() {
                         for j in 0..2 {
-                            let want = f(b, th, iy, *t, H_PLANCK * n / KEV, mu, phi, j);
+                            let want = f(b, th.min(PI - th), iy, *t, H_PLANCK * n / KEV, mu, if th > 0.5 * PI { -c } else { c }, j);
                             worst = worst.max((out[((iy * 2 + it) * nu.len() + ie) * 2 + j].ln() - want).abs());
                         }
                     }
@@ -565,6 +622,24 @@ mod tests {
             }
         }
         worst
+    }
+    /// A layer that hides its X-ray area behind a hot colour keeps the energy
+    /// budget: sigma T_eff^4 = A sigma T_x^4, hence excess = kappa A^(-3/4).
+    #[test]
+    fn energy_budget_of_a_solved_layer() {
+        let (b, teff) = (4e12, 5.3e5);
+        let med = IonisedMicro::new(b, true);
+        let spec = ModelSpec { teff, gravity: 1.1e14, theta_bn: 0.0, column: Extent::Finite(10.0) };
+        let atm = solve(&med, Some(&BlackBase), &spec, &SolverConfig { tol: 1e-3, elements: 16, ..layer_config() }).unwrap();
+        let flux = |e: f64| atm.flux(&med, Some(&BlackBase), kev_to_hz(e));
+        let (tx, a, rms) = xray_blackbody(&flux, teff);
+        let opt = |t: f64| PI * planck_nu(kev_to_hz(0.0026), t);
+        let excess = flux(0.0026) / (a * opt(tx));
+        let kappa = flux(0.0026) / opt(teff);
+        // the star: radius 1, its X-ray blackbody has radius sqrt(A)
+        let r = energy_budget_radius(a.sqrt(), excess, kappa);
+        println!("T_x {tx:.3e} K, A {a:.4}, rms {rms:.3}, kappa {kappa:.3}: excess {excess:.3} [solved], kappa A^-3/4 = {:.3}; radius expected 1, computed {r:.4}, tol 0.03", kappa * a.powf(-0.75));
+        assert!((r - 1.0).abs() < 0.03);
     }
     #[test]
     fn red_end_is_continued_with_a_measured_error() {

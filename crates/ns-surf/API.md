@@ -67,7 +67,14 @@ odd part cancels over the disc). `condensed::mode_reflectivity` gives the
 `kernel::SpectralModel` returns I/B_nu, averaged over the two signs of the
 photon azimuth: `BlackbodySurface`, `surfaces::Condensed` (free or fixed ions),
 `layer::ThinLayer` (isothermal ionised hydrogen, a limit), `atmos::LayerTable`
-(hydrogen in radiative equilibrium, solved by lane `atm`'s code over my iron).
+(hydrogen in radiative equilibrium, solved by lane `atm`'s code over my iron;
+0.1 to 15 g/cm^2, 2.1e12 G and up; names BASE-MATTER, e.g. `free-partial`).
+
+`partial::PartialMicro` is partially ionised hydrogen (lane `micro`'s
+`Matter::Partial`) as an `ns_atm::medium::Medium`: equilibrium and bound
+opacities tabulated per field in (rho, T), kept on disk (`save`, `load`), with
+declared extensions below 1.8e5 K and above lane `micro`'s upper edge. Lane
+`atm` can use it as it is for semi-infinite atmospheres.
 `kernel::StarKernel` turns any of them into a linear operator from the
 temperature map to the phase-resolved flux; `model::Problem` adds absorption,
 response folding, photometry and chi^2.
@@ -77,8 +84,8 @@ response folding, photometry and chi^2.
 | bin | what it prints |
 |---|---|
 | `fold_letg`, `fold_pn`, `fit_bb` | reduction of the X-ray data, blackbody fits per instrument |
-| `layer_table` | solves the equilibrium hydrogen layers, one file per field |
-| `re_layer` | one hydrogen layer: temperatures, X-ray colour, optical excess |
+| `layer_table` | solves the equilibrium hydrogen layers, one file per field; `check` compares fluxes and rays between the nodes with direct solutions |
+| `re_layer` | one hydrogen layer, ionised or partial: temperatures, X-ray colour, optical excess |
 | `fit_joint`, `profile_b` | best fits, and profiles in B_pole |
 | `r5_table` | best fit per family, judged by lane `phot`'s harness on `Star`'s spectrum |
 | `recover` | injection and recovery |

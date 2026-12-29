@@ -81,7 +81,7 @@ fn cache_file(name: &str, cache: &Path) -> std::path::PathBuf {
 
 /// Kernel grid of a named surface, cached in `cache`: "blackbody", "free",
 /// "fixed", or "free@k" and "fixed@k" for an isothermal hydrogen layer of
-/// column `COLUMNS[k]` over that base, or "re-free@k", "re-fixed@k" for a layer
+/// column `COLUMNS[k]` over that base, or "re-free-partial@k" for a layer
 /// in radiative equilibrium of column `atmos::TABLE_Y[k]`, from the solved table
 /// in `cache/layers` (bin `layer_table`).
 pub fn grid(name: &str, j: &Joint, cache: &Path) -> KernelGrid {

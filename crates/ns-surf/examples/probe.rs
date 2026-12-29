@@ -1,12 +1,21 @@
-use ns_phot::passband::*;
+use ns_atm::medium::Medium;
+use ns_surf::consts::*;
+use ns_surf::partial::PartialMicro;
 use std::path::Path;
+use std::time::Instant;
 fn main() {
-    let refs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../refs");
-    let b = Passband::load(&refs, BandId::Wfpc2F606w).unwrap();
-    println!("support {:?}", b.support());
-    let w = |l: f64| b.throughput(l) * l * l.powi(-4);
-    let int = |a: f64, z: f64| { let n = 20000; (0..n).map(|i| w(a + (z - a) * (i as f64 + 0.5) / n as f64)).sum::<f64>() * (z - a) / n as f64 };
-    let (a, z) = b.support();
-    let all = int(a, z);
-    for l in [6500.0, 6700.0, 6870.0, 7000.0, 7200.0, 7400.0, 7630.0, 8000.0, 9000.0] { println!("beyond {l} A ({:.3e} keV): {:.2e}", 12.398 / l, int(l, z) / all); }
+    let t = Instant::now();
+    let m = PartialMicro::new(4e12, true, Path::new("target/atoms"));
+    println!("medium {:.2} s", t.elapsed().as_secs_f64());
+    for e in [0.003, 0.03, 0.1, 0.3, 0.6, 1.0, 1.7] {
+        let t = Instant::now();
+        let r = m.response(kev_to_hz(e), 1.0, 5e5);
+        let first = t.elapsed().as_secs_f64();
+        let t = Instant::now();
+        for i in 0..1000 { m.response(kev_to_hz(e), 1.0 + 1e-3 * i as f64, 5e5); }
+        let a = t.elapsed().as_secs_f64() / 1000.0;
+        let t = Instant::now();
+        for i in 0..1000 { m.response(kev_to_hz(e), 1.0 + 1e-3 * i as f64, 5e5); }
+        println!("{e} keV: first {first:.3} s, new state {:.2e} s, cached state {:.2e} s; abs {:.3e} {:.3e} {:.3e}", a, t.elapsed().as_secs_f64() / 1000.0, r.abs[0], r.abs[1], r.abs[2]);
+    }
 }
