@@ -484,6 +484,71 @@ impl SpectralModel for LayerTable {
     }
 }
 
+/// One solved patch spread over the whole star: the star of the published
+/// atmosphere fits, one field, one effective temperature and flux/pi in every
+/// direction. The spectra come from bin `re_layer patch=FILE`.
+pub struct Patch {
+    ln_nu: Vec<f64>,
+    temps: Vec<f64>,
+    /// ln F_nu/(pi B_nu(PATCH_HARD T)), [temperature][frequency]
+    ln_j: Vec<Vec<f64>>,
+    label: String,
+}
+
+/// The Planck function that multiplies a patch's tabulated ratio is taken at
+/// this multiple of T_eff, close to the X-ray colour of a layer.
+pub const PATCH_HARD: f64 = 1.45;
+
+impl Patch {
+    /// Lines `T_eff nu F_nu` in any order, one frequency grid for all temperatures.
+    pub fn parse(label: &str, text: &str) -> Patch {
+        let mut rows: Vec<[f64; 3]> = text.lines().filter(|l| !l.starts_with('#')).map(|l| {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().unwrap_or_else(|_| panic!("Patch {label}: {l}"))).collect();
+            assert!(v.len() == 3 && v.iter().all(|x| *x > 0.0 && x.is_finite()), "Patch {label}: {l}");
+            [v[0], v[1], v[2]]
+        }).collect();
+        rows.sort_by(|a, b| (a[0], a[1]).partial_cmp(&(b[0], b[1])).unwrap());
+        let mut temps: Vec<f64> = rows.iter().map(|r| r[0]).collect();
+        temps.dedup();
+        let n = rows.len() / temps.len();
+        assert!(n >= 4 && n * temps.len() == rows.len(), "Patch {label}: {} rows for {} temperatures", rows.len(), temps.len());
+        let ln_nu: Vec<f64> = rows[..n].iter().map(|r| r[1].ln()).collect();
+        assert!(ln_nu.windows(2).all(|w| w[1] > w[0]), "Patch {label}: a frequency occurs twice");
+        let ln_j = rows.chunks_exact(n).map(|c| {
+            assert!(c.iter().zip(&rows[..n]).all(|(a, b)| a[0] == c[0][0] && a[1] == b[1]), "Patch {label}: frequency grids differ");
+            c.iter().map(|r| (r[2] / (std::f64::consts::PI * planck_nu(r[1], PATCH_HARD * r[0]))).ln()).collect()
+        }).collect();
+        Patch { ln_nu, temps, ln_j, label: label.into() }
+    }
+    pub fn load(path: &Path) -> Patch {
+        let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        Patch::parse(&path.file_stem().unwrap().to_string_lossy(), &text)
+    }
+}
+
+impl SpectralModel for Patch {
+    fn ratio(&self, nu: &[f64], t: f64, _: f64, _: f64, _: f64, _: f64, out: &mut [f64]) {
+        let it = self.temps.iter().position(|x| (x / t - 1.0).abs() < 1e-9).unwrap_or_else(|| panic!("Patch {}: T = {t} K is no node", self.label));
+        let n = self.ln_nu.len();
+        for (o, nu) in out.iter_mut().zip(nu) {
+            let l = nu.ln();
+            assert!(l >= self.ln_nu[0] - 1e-9 && l <= self.ln_nu[n - 1] + 1e-9, "Patch {}: nu = {nu:e} Hz outside the table", self.label);
+            let i = self.ln_nu.partition_point(|x| *x <= l).clamp(1, n - 1);
+            let w = (l - self.ln_nu[i - 1]) / (self.ln_nu[i] - self.ln_nu[i - 1]);
+            *o = (self.ln_j[it][i - 1] * (1.0 - w) + self.ln_j[it][i] * w).exp();
+        }
+    }
+    fn temperatures(&self) -> Vec<f64> {
+        self.temps.clone()
+    }
+    fn label(&self) -> String {
+        format!("patch {}", self.label)
+    }
+    fn hardening(&self, _: usize) -> f64 {
+        PATCH_HARD
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -655,5 +720,36 @@ mod tests {
             }
         }
         assert!(red_end(&cases) < 0.03);
+    }
+
+    /// A star of patches that radiate a diluted blackbody is that blackbody:
+    /// the published fits' star, F = A pi B(f T_eff) (R_inf/d)^2 at T_eff,inf.
+    #[test]
+    fn a_star_of_grey_patches_is_a_diluted_blackbody() {
+        let nu: Vec<f64> = (0..80).map(|i| 2e14 * (3.5e3f64).powf(i as f64 / 79.0)).collect();
+        let (f, a) = (PATCH_HARD, 0.23);
+        let mut text = String::from("# test\n");
+        for t in [4e5, 4.6e5, 5.3e5, 6.1e5] {
+            for nu in &nu {
+                text += &format!("{t:e} {nu:.17e} {:.17e}\n", a * std::f64::consts::PI * planck_nu(*nu, f * t));
+            }
+        }
+        let p = Patch::parse("grey", &text);
+        let obs = [5e14, 6e16, 2e17];
+        let k = crate::kernel::StarKernel::new(&crate::star::Geometry::new(crate::star::Body::from_apparent(1.7e6, 1.22)), 4e12, &obs, &p, 12, 8);
+        let mut m = vec![0.0; crate::engine::L_EVEN * obs.len()];
+        k.moments(5.0e5, crate::tmap::MapKind::Uniform, 0.0, &mut m);
+        for (i, nu) in obs.iter().enumerate() {
+            let want = a * std::f64::consts::PI * planck_nu(*nu, f * 5.0e5 / 1.22);
+            println!("nu {nu:e}: expected {want:.6e} [A pi B(T_inf)], computed {:.6e}, err {:.1e}, tol 1e-6", m[i], m[i] / want - 1.0);
+            assert!((m[i] / want - 1.0).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "outside the table")]
+    fn a_patch_does_not_extrapolate() {
+        let text: String = (0..4).map(|i| format!("5e5 {}e17 1e-5\n", i + 1)).collect();
+        Patch::parse("short", &text).ratio(&[5e17], 5e5, 0.0, 0.0, 0.0, 0.0, &mut [0.0]);
     }
 }

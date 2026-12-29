@@ -24,6 +24,9 @@ fn main() {
         let pr = Problem { j: &j, grid: &grid, map: MapChoice::parse(map), optical, xray_only: false, pins: vec![], timing: true };
         let (p, _) = pr.best(16);
         println!("== {arg}: {}\n{}", grid.label, pr.report(&p));
+        if spec.starts_with("patch-") {
+            continue; // one local spectrum in all directions: no surface model for `Star`
+        }
         let (name, k) = spec.split_once('@').map_or((spec, None), |(n, k)| (n, Some(k.parse::<usize>().unwrap())));
         let ions = if name.contains("fixed") { Ions::Fixed } else { Ions::Free };
         let model = match (name, k) {

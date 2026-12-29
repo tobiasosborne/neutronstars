@@ -25,6 +25,8 @@ use ns_atm::ionised::IonisedMicro;
 use ns_atm::medium::{Medium, Response, Vacuum};
 use ns_atm::solver::{SolverConfig, frequency_grid};
 use ns_micro::bound::{RHO_LOW, T_LOW};
+use ns_micro::constants::ME_MP;
+use ns_micro::hydrogen::{Mesh, at_rest, gamma_of};
 use ns_micro::{Config, Line, Matter, Micro, NonBorn, Point};
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -119,10 +121,36 @@ pub struct PartialMicro {
 
 const RHO_TOP: f64 = 9e2;
 
+/// Energy, Hartree, of the lowest even state m = -s of the atom at rest without
+/// the proton cyclotron term, on the mesh `ns_micro::atoms` uses.
+fn at_rest_state(b: f64, s: usize) -> f64 {
+    let gamma = gamma_of(b);
+    at_rest(gamma, s, false, 1, Mesh { w: 42.0 + 2.0 * s as f64, k: 9, p: 8, ..Default::default() })[0] - s as f64 * gamma * ME_MP
+}
+/// States checked: more than `ns_micro::atoms` takes at 2e12 G, the lowest field.
+const AT_REST: usize = 42;
+
+/// The field, within 2 parts in a million of `b`, at which the atomic tables are built.
+/// Lane micro's search for the atom at rest breaks down at isolated fields, by
+/// rounding in its nearly dependent basis (s = 23 at 2.92378e12 G gives -42 Ha,
+/// 1e-7 beside it -2.4). The binding falls from s to s + 1, so a wrong energy
+/// shows as a step up in the ladder.
+pub fn sound_field(b: f64) -> f64 {
+    for i in 0..20 {
+        let x = b * (1.0 + 1e-7 * i as f64);
+        let e: Vec<f64> = (0..AT_REST).into_par_iter().map(|s| at_rest_state(x, s)).collect();
+        if e.iter().all(|e| *e < 0.0) && e.windows(2).all(|w| w[1] > w[0]) {
+            return x;
+        }
+    }
+    panic!("PartialMicro: no field within 2e-6 of {b:e} G gives a sound ladder of atomic states");
+}
+
 impl PartialMicro {
     /// `dir` keeps the atomic tables (27 MB per field).
     pub fn new(b: f64, vacuum: bool, dir: &Path) -> PartialMicro {
         std::fs::create_dir_all(dir).unwrap_or_else(|e| panic!("PartialMicro: {}: {e}", dir.display()));
+        let b = sound_field(b);
         PartialMicro::from_micro(Micro::cached(Config { b, matter: Matter::Partial, non_born: NonBorn::default() }, dir).unwrap_or_else(|e| panic!("PartialMicro: {e}")), vacuum)
     }
     /// The same from a prepared `Micro` with atoms.
@@ -399,6 +427,16 @@ mod tests {
         let g = Grid { dk: 0.12, e_cut: 45.0, levels: 6, extra: 2, rc_max: 0.8, ..Default::default() };
         let atoms = Atoms::cached(b, &g, Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp").as_path()).unwrap();
         PartialMicro::from_micro(Micro::new(Config { b, matter: Matter::Ionised, non_born: NonBorn::default() }).unwrap().with_atoms(atoms).unwrap(), true)
+    }
+
+    /// ns-micro cannot build its atoms at 3e12 G: s = 18 comes out at +203 Ha.
+    #[test]
+    fn the_field_moves_off_a_breakdown_of_the_atom() {
+        let (b, x) = (3e12, sound_field(3e12));
+        let e = |b: f64| [17, 18, 19].map(|s| at_rest_state(b, s));
+        println!("E(s=17..19) at 3e12 G {:.4?} Ha, at B(1 + {:.1e}) {:.4?}; expected: a move below 2e-6 and a rising ladder", e(b), x / b - 1.0, e(x));
+        assert!(e(b)[1] > 0.0 && x != b && (x / b - 1.0).abs() < 2e-6);
+        assert!(e(x)[0] < e(x)[1] && e(x)[1] < e(x)[2] && e(x)[2] < 0.0);
     }
 
     /// Every field node of the layer table has a grid without gaps in thin gas.
