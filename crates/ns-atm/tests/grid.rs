@@ -1,7 +1,7 @@
 //! Interpolation between models: axes, parity in the inclination, reduced basis, file format, a small real grid.
 use ns_atm::consts::*;
 use ns_atm::grid::*;
-use ns_atm::medium::IonisedStub;
+use ns_atm::medium::*;
 use ns_atm::patch::*;
 use ns_atm::solver::*;
 use proptest::prelude::*;
@@ -127,5 +127,43 @@ fn an_interrupted_build_continues_and_a_changed_build_starts_afresh() {
     // another resolution shares nothing
     build(5e5, &SolverConfig { elements: 11, ..cfg.clone() }).compute(&medium, None, Some(&dir)).unwrap();
     assert_eq!(files(), 10);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A plasma that cannot be computed above some temperature.
+struct Fragile(IonisedStub);
+impl Medium for Fragile {
+    fn field(&self) -> f64 {
+        self.0.field()
+    }
+    fn vacuum(&self) -> Vacuum {
+        self.0.vacuum()
+    }
+    fn density(&self, p: f64, t: f64) -> f64 {
+        self.0.density(p, t)
+    }
+    fn response(&self, nu: f64, rho: f64, t: f64) -> Response {
+        assert!(t < 4e6, "Fragile: T = {t:e}");
+        self.0.response(nu, rho, t)
+    }
+    fn label(&self) -> String {
+        "fragile".into()
+    }
+}
+
+#[test]
+fn a_failing_model_is_reported_after_all_others_are_stored() {
+    let layout = Layout { below: 36, above: 40, angles: 16, mus: 4, ..Layout::default() };
+    let config = SolverConfig { elements: 10, rings: 4, azimuths: 4, nu_panels: 1.0, coarse_nu: (2, 1.0), tol: 1e-3, ..SolverConfig::default() };
+    let axes = Axes { teff: Axis::log(4e5, 8e5, 2), b: Axis::log(1.5e13, 1.8e13, 2), theta: 2, gravity: Axis::log(1.6e14, 1.6e14, 1), column: None };
+    let build = Build { axes, layout, config, label: "test".into() };
+    let medium = |b: f64| -> Box<dyn Medium> { Box::new(Fragile(IonisedStub::new(b, true))) };
+    let dir = std::env::temp_dir().join(format!("ns-atm-failing-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let e = format!("{:?}", build.compute(&medium, None, Some(&dir)).err().expect("the hot models cannot be computed"));
+    let files = std::fs::read_dir(&dir).unwrap().count();
+    println!("{files} tables stored (expected 4), {e}");
+    assert_eq!(files, 4);
+    assert!(e.contains("4 of 8 models failed") && e.matches("Fragile: T").count() == 4, "{e}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
