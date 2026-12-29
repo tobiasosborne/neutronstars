@@ -1,5 +1,6 @@
 //! `ns-surf`: the neutron star RX J1856.5-3754 as an object. See `API.md`.
 
+pub mod atmos;
 pub mod condensed;
 pub mod consts;
 pub mod cplx;

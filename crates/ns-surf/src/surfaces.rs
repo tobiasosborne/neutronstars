@@ -5,7 +5,7 @@ use crate::consts::*;
 use crate::kernel::SpectralModel;
 
 /// Bare condensed surface: matter fills the half-space z < 0 at the
-/// zero-pressure density times `eta_rho` (condensed.surface-density-v05).
+/// zero-pressure density times `eta_rho` (rt.cond-surface-density-ion-sphere).
 #[derive(Clone, Copy, Debug)]
 pub struct Condensed {
     pub z: f64,
@@ -20,6 +20,9 @@ pub struct Condensed {
 impl Condensed {
     pub fn iron(ions: Ions, eta_rho: f64) -> Condensed {
         Condensed { z: 26.0, a: 55.845, ions, eta_rho, t_damp: 6e5 }
+    }
+    pub fn label_text(&self) -> String {
+        format!("condensed Z={} {:?} ions eta={}", self.z, self.ions, self.eta_rho)
     }
     pub fn surface(&self, b: f64) -> CondensedSurface {
         let rho = surface_density(b, self.z, self.a, self.eta_rho);
@@ -53,7 +56,7 @@ impl SpectralModel for Condensed {
         vec![1e6]
     }
     fn label(&self) -> String {
-        format!("condensed Z={} {:?} ions eta={}", self.z, self.ions, self.eta_rho)
+        self.label_text()
     }
 }
 

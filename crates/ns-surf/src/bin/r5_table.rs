@@ -1,0 +1,66 @@
+//! The R5 table: best fit of every surface family, judged by lane phot's
+//! harness on a spectrum from `Star` (the renderer's path, not the fit's).
+//! Usage: r5_table SPEC/MAP...
+use ns_phot::harness::R5Harness;
+use ns_surf::atmos::LayerTable;
+use ns_surf::condensed::Ions;
+use ns_surf::consts::*;
+use ns_surf::ensemble::*;
+use ns_surf::joint::*;
+use ns_surf::model::*;
+use std::path::Path;
+use std::sync::Arc;
+
+fn main() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let (refs, cache) = (root.join("../../refs"), root.join("../../target/surf-cache"));
+    let j = Joint::load(&root.join("data"), &refs);
+    let harness = R5Harness::load(&refs).expect("R5 harness");
+    println!("{} LETG bins, {} pn bins, 4 HST bands, pulse; harness: every band within 2 sigma and p >= 0.05", j.letg.bins, j.pn.bins);
+    for arg in std::env::args().skip(1) {
+        let (spec, map) = arg.split_once('/').expect("SPEC/MAP");
+        let (grid, optical) = setup(spec, &j, &cache);
+        assert_eq!(optical, Optical::Same, "r5_table: {spec} has no surface model behind it");
+        let pr = Problem { j: &j, grid: &grid, map: MapChoice::parse(map), optical, xray_only: false, pins: vec![], timing: true };
+        let (p, _) = pr.best(16);
+        println!("== {arg}: {}\n{}", grid.label, pr.report(&p));
+        let (name, k) = spec.split_once('@').map_or((spec, None), |(n, k)| (n, Some(k.parse::<usize>().unwrap())));
+        let ions = if name.ends_with("fixed") { Ions::Fixed } else { Ions::Free };
+        let model = match (name, k) {
+            ("blackbody", _) => ModelKind::Blackbody,
+            ("free" | "fixed", None) => ModelKind::Condensed { ions, eta_rho: 1.0 },
+            ("free" | "fixed", Some(k)) => ModelKind::ThinH { ions, eta_rho: 1.0, y: COLUMNS[k] },
+            (_, Some(column)) => ModelKind::HydrogenRe { ions, column },
+            _ => panic!("{spec}"),
+        };
+        let sp = StarParams {
+            label: arg.clone(), weight: 1.0, mass_g: p[1] * GM_SUN / G_NEWTON, radius_cm: p[2] * 1e5, distance_cm: p[3] * PARSEC,
+            b_pole: p[4].exp() * 1e12, t_pole: p[0].exp(), map: pr.map_kind(&p), obliquity: p[10], inclination: p[9], model, n_h: p[7] * 1e20, a_v: p[8], chi2: 0.0, chi2_hst: 0.0,
+        };
+        let star = match model {
+            ModelKind::HydrogenRe { .. } => Star::with_table(&sp, Arc::new(LayerTable::load(&cache.join("layers"), name.strip_prefix("re-").unwrap()))),
+            _ => Star::new(&sp),
+        };
+        // phase mean on a grid over the HST bands, 1000 to 11000 A
+        let lnu: Vec<f64> = (0..24).map(|i| (C_LIGHT / 1.1e-4).ln() + (11.0f64).ln() * i as f64 / 23.0).collect();
+        let nu: Vec<f64> = lnu.iter().map(|l| l.exp()).collect();
+        let mut f = vec![0.0; nu.len()];
+        let mut one = f.clone();
+        for ph in 0..4 {
+            star.earth_spectrum(std::f64::consts::PI * (ph as f64 + 0.5) / 4.0, &nu, &mut one, 12);
+            f.iter_mut().zip(&one).for_each(|(a, b)| *a += 0.25 * b);
+        }
+        let spectrum = |v: f64| {
+            let x = (v.ln() - lnu[0]) / (lnu[1] - lnu[0]);
+            assert!((0.0..=23.0).contains(&x), "r5_table: nu = {v:e} outside the grid");
+            let i = (x as usize).clamp(1, 21) - 1;
+            let w = |a: usize| (0..4).filter(|b| *b != a).map(|b| (x - (i + b) as f64) / (a as f64 - b as f64)).product::<f64>();
+            (0..4).map(|a| w(a) * f[i + a].ln()).sum::<f64>().exp()
+        };
+        for av in [p[8], 0.05, 0.12] {
+            let r = harness.evaluate(&spectrum, av).expect("harness");
+            let pulls: Vec<String> = r.rows.iter().map(|r| format!("{} {:+.2}", r.obs.band.name(), r.pull)).collect();
+            println!("   R5 at A_V = {av:.3}: {:?}, chi2 {:.2}, p = {:.3}, observed/model = {:.3} +- {:.3}; pulls {}", r.verdict, r.chi2, r.probability, r.excess_factor, r.excess_error, pulls.join(", "));
+        }
+    }
+}

@@ -44,6 +44,11 @@ pub trait SpectralModel: Sync {
     fn variant_label(&self, _: usize) -> String {
         self.label()
     }
+    /// The Planck function that J multiplies is taken at `hardening` times the
+    /// local temperature of the map (1 unless T means T_eff of an atmosphere).
+    fn hardening(&self, _: usize) -> f64 {
+        1.0
+    }
     /// `out[variant][temperature][frequency]`, flattened.
     #[allow(clippy::too_many_arguments)]
     fn ratios(&self, nu: &[f64], temps: &[f64], b: f64, theta_bn: f64, mu: f64, phi_k: f64, out: &mut [f64]) {
@@ -132,7 +137,8 @@ impl StarKernel {
         let pre: Vec<f64> = nu_obs.iter().map(|nu| 2.0 * H_PLANCK * nu.powi(3) / (C_LIGHT * C_LIGHT)).collect();
         let ln_t: Vec<f64> = temps.iter().map(|t| t.ln()).collect();
         g.chunks_exact(one)
-            .map(|g| StarKernel { x: x.clone(), pre: pre.clone(), ln_t: ln_t.clone(), g: g.iter().map(|v| *v as f32).collect() })
+            .enumerate()
+            .map(|(i, g)| StarKernel { x: x.iter().map(|x| x / model.hardening(i)).collect(), pre: pre.clone(), ln_t: ln_t.clone(), g: g.iter().map(|v| *v as f32).collect() })
             .collect()
     }
     pub fn n_nu(&self) -> usize {
@@ -286,6 +292,11 @@ impl KernelGrid {
         let (opz, ln_b) = (take(), take());
         let k = (0..opz.len() * ln_b.len()).map(|_| StarKernel { x: take(), pre: take(), ln_t: take(), g: take32() }).collect();
         Some(KernelGrid { opz, ln_b, k, label })
+    }
+    /// Tabulated temperatures, K; `None` if J does not depend on T.
+    pub fn temperatures(&self) -> Option<(f64, f64)> {
+        let t = &self.k[0].ln_t;
+        (t.len() > 1).then(|| (t[0].exp(), t[t.len() - 1].exp()))
     }
     pub fn scratch(&self) -> StarKernel {
         self.k[0].clone()

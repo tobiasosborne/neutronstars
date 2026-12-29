@@ -2,6 +2,7 @@
 //! the radiance that leaves any point of them. See `API.md`.
 
 use crate::Stokes;
+use crate::atmos::{HARD, LayerTable, TABLE_Y};
 use crate::condensed::*;
 use crate::consts::*;
 use crate::layer::*;
@@ -19,6 +20,10 @@ pub enum ModelKind {
     Condensed { ions: Ions, eta_rho: f64 },
     /// Isothermal ionised hydrogen of column `y` (g/cm^2) over condensed iron.
     ThinH { ions: Ions, eta_rho: f64, y: f64 },
+    /// Ionised hydrogen in radiative equilibrium over condensed iron, column
+    /// `atmos::TABLE_Y[column]` at gravity `atmos::TABLE_G`; T_s is T_eff.
+    /// Needs the solved table: `Star::with_table`.
+    HydrogenRe { ions: Ions, column: usize },
 }
 
 /// One labelled, weighted parameter set of the ensemble.
@@ -72,10 +77,23 @@ pub struct Star {
     pub p: StarParams,
     pub geom: Geometry,
     layer: Option<Arc<ThinLayer>>,
+    table: Option<Arc<LayerTable>>,
 }
 
 impl Star {
+    /// A star covered by hydrogen in radiative equilibrium.
+    pub fn with_table(p: &StarParams, table: Arc<LayerTable>) -> Star {
+        let ModelKind::HydrogenRe { ions, column } = p.model else { panic!("Star::with_table: {:?} needs no table", p.model) };
+        assert!(column < TABLE_Y.len(), "Star: column {column}");
+        let want = Condensed::iron(ions, 1.0).label_text();
+        assert_eq!(table.base, want, "Star::with_table: wrong base");
+        Star { table: Some(table), ..Star::build(p) }
+    }
     pub fn new(p: &StarParams) -> Star {
+        assert!(!matches!(p.model, ModelKind::HydrogenRe { .. }), "Star::new: {:?} needs `with_table`", p.model);
+        Star::build(p)
+    }
+    fn build(p: &StarParams) -> Star {
         assert!(p.t_pole > 1e5 && p.t_pole < 1e7, "Star: T_pole = {} K", p.t_pole);
         let layer = match p.model {
             ModelKind::ThinH { ions, eta_rho, y } => {
@@ -86,7 +104,7 @@ impl Star {
             }
             _ => None,
         };
-        Star { p: p.clone(), geom: Geometry::new(Body::new(p.mass_g, p.radius_cm)), layer }
+        Star { p: p.clone(), geom: Geometry::new(Body::new(p.mass_g, p.radius_cm)), layer, table: None }
     }
 
     pub fn magnetic_axis(&self, phi_rot: f64) -> [f64; 3] {
@@ -129,6 +147,18 @@ impl Star {
             ModelKind::Condensed { ions, eta_rho } => {
                 let s = Condensed::iron(ions, eta_rho).surface(q.b);
                 nu.iter().zip(out).for_each(|(v, o)| *o = s.emission(*v, q.t_s, mu, q.theta_bn, phi));
+            }
+            ModelKind::HydrogenRe { column, .. } => {
+                let tab = self.table.as_ref().unwrap();
+                let mut m = vec![0.0; TABLE_Y.len() * nu.len() * 2];
+                tab.modes(nu, &[q.t_s], q.b, q.theta_bn, mu, phi, &mut m);
+                let b = field_in_wave_frame(q.theta_bn, phi);
+                let chi = (b[0] * mu - b[2] * (1.0 - mu * mu).sqrt()).atan2(b[1]);
+                for (e, (v, o)) in nu.iter().zip(out).enumerate() {
+                    let j = &m[(column * nu.len() + e) * 2..][..2];
+                    let qb = j[1] - j[0];
+                    *o = Stokes { i: j[0] + j[1], q: qb * (2.0 * chi).cos(), u: qb * (2.0 * chi).sin(), v: 0.0 }.scale(planck_nu(*v, HARD[column] * q.t_s));
+                }
             }
             ModelKind::ThinH { .. } => {
                 let l = self.layer.as_ref().unwrap();
@@ -215,6 +245,11 @@ pub fn parse(text: &str) -> Vec<StarParams> {
                 "blackbody" => ModelKind::Blackbody,
                 "free" | "fixed" => ModelKind::Condensed { ions, eta_rho: v(13) },
                 "free+H" | "fixed+H" => ModelKind::ThinH { ions, eta_rho: v(13), y: v(14) },
+                // the column is named by its table value at gravity TABLE_G
+                "free+HRE" | "fixed+HRE" => {
+                    let column = TABLE_Y.iter().position(|y| (y / v(14) - 1.0).abs() < 1e-3).unwrap_or_else(|| panic!("ensemble table: column {} not in {TABLE_Y:?}", v(14)));
+                    ModelKind::HydrogenRe { ions, column }
+                }
                 m => panic!("ensemble table: surface {m}"),
             };
             StarParams {
@@ -328,7 +363,9 @@ mod tests {
         let e = ensemble();
         println!("{} members, weights sum to {:.6}", e.len(), e.iter().map(|p| p.weight).sum::<f64>());
         for p in &e {
-            Star::new(p);
+            if !matches!(p.model, ModelKind::HydrogenRe { .. }) {
+                Star::new(p);
+            }
         }
     }
 }

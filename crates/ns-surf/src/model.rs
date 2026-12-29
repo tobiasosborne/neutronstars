@@ -72,7 +72,9 @@ fn cache_file(name: &str, cache: &Path) -> std::path::PathBuf {
 
 /// Kernel grid of a named surface, cached in `cache`: "blackbody", "free",
 /// "fixed", or "free@k" and "fixed@k" for an isothermal hydrogen layer of
-/// column `COLUMNS[k]` over that base.
+/// column `COLUMNS[k]` over that base, or "re-free@k", "re-fixed@k" for a layer
+/// in radiative equilibrium of column `atmos::TABLE_Y[k]`, from the solved table
+/// in `cache/layers` (bin `layer_table`).
 pub fn grid(name: &str, j: &Joint, cache: &Path) -> KernelGrid {
     if let Some(g) = KernelGrid::load(&cache_file(name, cache)) {
         return g;
@@ -83,7 +85,16 @@ pub fn grid(name: &str, j: &Joint, cache: &Path) -> KernelGrid {
         "fixed" => Ions::Fixed,
         _ => panic!("unknown surface {n}"),
     };
-    if let Some((base, _)) = name.split_once('@') {
+    if let Some((base, _)) = name.strip_prefix("re-").and_then(|n| n.split_once('@')) {
+        use crate::atmos::*;
+        let table = LayerTable::load(&cache.join("layers"), base);
+        let zs: Vec<f64> = (0..4).map(|i| 1.08 + 0.16 * i as f64).collect();
+        let top = TABLE_B.0 * TABLE_B.1.powi(TABLE_B.2 as i32 - 1);
+        let bs: Vec<f64> = b_grid().into_iter().filter(|b| *b < top).collect();
+        for (i, g) in KernelGrid::family(&zs, &bs, &j.nu, &table, 12, 16).into_iter().enumerate() {
+            g.save(&cache_file(&format!("re-{base}@{i}"), cache));
+        }
+    } else if let Some((base, _)) = name.split_once('@') {
         let layer = crate::layer::ThinLayer::new(Condensed::iron(ions(base), 1.0), &COLUMNS);
         let zs: Vec<f64> = (0..4).map(|i| 1.08 + 0.16 * i as f64).collect();
         for (i, g) in KernelGrid::family(&zs, &b_grid(), &j.nu, &layer, 12, 16).into_iter().enumerate() {
@@ -165,8 +176,19 @@ impl Problem<'_> {
         if opz < self.grid.opz[0] || opz > *self.grid.opz.last().unwrap() {
             return None;
         }
-        self.grid.at(opz, p[4].exp() * 1e12, &mut w.k);
-        w.k.moments(p[0].exp(), self.map_kind(p), crate::lens::dipole_a(1.0 - 1.0 / (opz * opz)), &mut w.m);
+        let ln_b = p[4] + 1e12f64.ln();
+        if self.grid.ln_b.len() > 1 && !(ln_b >= self.grid.ln_b[0] && ln_b <= *self.grid.ln_b.last().unwrap()) {
+            return None;
+        }
+        // the coldest and the hottest point must lie inside the tabulated T
+        let (map, a_dip) = (self.map_kind(p), crate::lens::dipole_a(1.0 - 1.0 / (opz * opz)));
+        if let Some((lo, hi)) = self.grid.temperatures() {
+            if p[0].exp() > hi || p[0].exp() * map.t_rel(0.0, a_dip) < lo {
+                return None;
+            }
+        }
+        self.grid.at(opz, ln_b.exp(), &mut w.k);
+        w.k.moments(p[0].exp(), map, a_dip, &mut w.m);
         if self.optical == Optical::FittedLayer {
             for row in w.m.chunks_exact_mut(self.j.nu.len()) {
                 row[self.j.n_x..].iter_mut().for_each(|v| *v *= p[11]);

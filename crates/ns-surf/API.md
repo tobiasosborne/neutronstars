@@ -1,4 +1,4 @@
-# ns-surf API (v0, 2026-12-28)
+# ns-surf API
 
 What the star is made of, how hot and how magnetised each patch is, and the
 radiance that leaves it. CGS-Gaussian, `f64`, frequency `nu` in Hz, `I_nu` in
@@ -6,99 +6,83 @@ erg s^-1 cm^-2 Hz^-1 sr^-1, angles in rad, T in K, B in G. Symbols follow
 `truth/NOTATION_DECISIONS.md`. Every call asserts its domain and panics with
 the offending values.
 
-## For `render`: radiance of a surface point
+## For `render`: radiance of a surface point (`ensemble`)
 
 ```rust
-/// One labelled, weighted parameter set of the ensemble.
-pub struct StarParams {
-    pub label: String,        // unique, printable on the frame
-    pub weight: f64,          // ensemble weight, sums to 1 over the ensemble
+pub struct StarParams {        // one labelled, weighted member
+    pub label: String,         // unique, printable on the frame
+    pub weight: f64,           // sums to 1 over the ensemble
     pub mass_g: f64, pub radius_cm: f64, pub distance_cm: f64,
-    pub b_pole: f64,          // G, polar field of the GR dipole
-    pub t_pole: f64,          // K, local T_s at the magnetic pole
-    pub map: MapKind,         // temperature-map prescription (see below)
-    pub obliquity: f64,       // alpha_B: spin axis to magnetic axis
-    pub inclination: f64,     // i: spin axis to the line of sight to Earth
-    pub model: ModelKind,     // Blackbody | HAtmosphere | ThinH{..} | Condensed{ions, eta_rho}
-    pub n_h: f64, pub a_v: f64,   // interstellar, NOT applied by radiance()
+    pub b_pole: f64,           // polar field of the GR dipole
+    pub t_pole: f64,           // local T_s at the magnetic pole
+    pub map: MapKind,          // Uniform | Slab{chi} | FluxTube{depth, chi} | Caps{edge, cold}
+    pub obliquity: f64, pub inclination: f64,  // spin to magnetic axis, spin to Earth
+    pub model: ModelKind,      // Blackbody | Condensed{ions, eta_rho} | ThinH{ions, eta_rho, y}
+                               // | HydrogenRe{ions, column}
+    pub n_h: f64, pub a_v: f64,       // interstellar, NOT applied by radiance()
+    pub chi2: f64, pub chi2_hst: f64, // of this member, all data and HST alone
 }
+pub fn ensemble() -> Vec<StarParams>;   // pipeline.surface-parameters, data/ensemble.tsv
+pub fn parse(text: &str) -> Vec<StarParams>;
 
-pub fn ensemble() -> Vec<StarParams>;           // the pipeline.surface-parameters node
-
-/// Immutable, Send + Sync. Build once per parameter set.
-pub struct Star { /* ... */ }
-impl Star {
+impl Star {                    // immutable, Send + Sync; build once per member
     pub fn new(p: &StarParams) -> Star;
-    /// Stokes radiance leaving the surface, in the static surface rest frame.
-    ///  n_hat: unit vector from the star's centre to the surface point, star frame
-    ///  k_hat: unit photon direction in the local static orthonormal frame,
-    ///         expressed in the same star axes; k_hat . n_hat = mu in (0, 1]
-    ///  phi_rot: rotation phase in rad
-    pub fn radiance(&self, n_hat: [f64;3], k_hat: [f64;3], phi_rot: f64, nu: f64) -> Stokes;
-    /// The same for many frequencies at once: the form to use per pixel.
-    pub fn radiance_spectrum(&self, n_hat: [f64;3], k_hat: [f64;3], phi_rot: f64,
-                             nu: &[f64], out: &mut [Stokes]);
-    pub fn patch(&self, n_hat: [f64;3], phi_rot: f64) -> Patch;
-}
-
-/// Q > 0: E vector perpendicular to the plane of (n_hat, k_hat). U > 0: E at
-/// +45 deg from that s axis towards p, with s = n x k / |n x k|, p = s x k.
-/// V follows C_sp: V = -2 Im C_sp (see `condensed`). The (n, k) plane is the
-/// orbital plane of the ray in Schwarzschild, so this basis is carried
-/// unchanged along the geodesic: the camera needs one rotation only.
-pub struct Stokes { pub i: f64, pub q: f64, pub u: f64, pub v: f64 }
-
-/// Local state of a surface point.
-pub struct Patch {
-    pub t_s: f64,             // K, local effective temperature
-    pub b: f64,               // G, |B| local static frame
-    pub b_hat: [f64;3],       // unit field direction, star axes
-    pub theta_bn: f64,        // field to outward normal, [0, pi]
-    pub theta_b: f64,         // magnetic colatitude, [0, pi]
-    pub g_s: f64,             // cm s^-2
+    /// `HydrogenRe` needs the table of solved layers.
+    pub fn with_table(p: &StarParams, table: Arc<atmos::LayerTable>) -> Star;
+    pub fn patch(&self, n: [f64; 3], phi_rot: f64) -> Patch;   // t_s, b, b_hat, theta_bn, theta_b, g_s
+    pub fn radiance_spectrum(&self, n: [f64; 3], k: [f64; 3], phi_rot: f64, nu: &[f64], out: &mut [Stokes]);
+    pub fn radiance(&self, n: [f64; 3], k: [f64; 3], phi_rot: f64, nu: f64) -> Stokes;
+    /// Unabsorbed F_nu at Earth at one phase, over the whole lensed disc.
+    pub fn earth_spectrum(&self, phi_rot: f64, nu_obs: &[f64], out: &mut [f64], n_mu: usize);
 }
 ```
+
+`n` is the unit vector from the star's centre to the surface point; `k` is the
+photon direction in the local static orthonormal frame, in the same star axes,
+with `k . n = mu` in (0, 1]. The spectrum is the static surface rest frame's:
+no redshift, no lensing, no interstellar absorption. Doppler shifts of the 7 s
+spin (v/c < 4e-5) are neglected.
+
+**Stokes.** Q > 0: E perpendicular to the plane of (n, k). U > 0: E at +45 deg
+from s = n x k / |n x k| towards p = s x k. V = -2 Im C_sp. The (n, k) plane is
+the orbital plane of the ray in Schwarzschild, so this basis is carried
+unchanged along the geodesic: the camera needs one rotation only. `V = 0` for
+the hydrogen models.
 
 **Star axes.** Right-handed, `z` along the spin axis, `x` such that the
 direction to Earth is `(sin i, 0, cos i)`. At `phi_rot = 0` the magnetic axis is
 `(sin alpha_B, 0, cos alpha_B)`; it turns towards `+y`. The renderer owns the
-rotation from these axes to ICRS (the position angle of the spin axis is not
-known; it is a labelled free choice).
-
-`radiance` contains no redshift, no lensing, no interstellar absorption.
-Doppler from the 7 s spin (v/c < 4e-5) is neglected and stated.
-
-## For `phot`: the star from Earth
-
-```rust
-/// Unabsorbed F_nu at Earth (erg s^-1 cm^-2 Hz^-1) at observer-frame nu.
-pub fn earth_spectrum(p: &StarParams, phi_rot: f64, nu_obs: &[f64], out: &mut [f64]);
-pub fn earth_spectrum_phase_mean(p: &StarParams, nu_obs: &[f64], out: &mut [f64]);
-```
-Convert to `F_lambda` and extinguish with your `A_lambda / A_V` and `p.a_v`.
+rotation from these axes to ICRS; the position angle of the spin axis is
+unknown and is a labelled free choice.
 
 ## For `atm`: the condensed lower boundary
 
-```rust
-/// 2x2 complex reflection matrix r[out][in], basis (s, p), of a smooth
-/// condensed surface under vacuum; `Ions::{Free, Fixed}` is the ensemble axis.
-pub struct CondensedSurface { pub b: f64, pub t: f64, pub z: f64, pub a: f64,
-                              pub eta_rho: f64, pub ions: Ions, /* damping */ }
-impl CondensedSurface {
-    /// mu > 0 cosine of incidence, theta_bn, phi_k = photon azimuth from the
-    /// (B, n) plane, nu in Hz.
-    pub fn reflect(&self, nu: f64, mu: f64, theta_bn: f64, phi_k: f64) -> Mat2c;
-    /// Mode reflectivities R[M][M'] (M out, M' in; 0 = X, 1 = O), nearly
-    /// transverse exterior modes with ellipticities K_X(in), K_X(out).
-    pub fn mode_reflectivity(&self, nu: f64, mu: f64, theta_bn: f64, phi_k: f64,
-                             modes_in: &ModePair, modes_out: &ModePair) -> [[f64;2];2];
-    /// Emitted coherency (B_nu/2)(1 - r r^+), as Stokes.
-    pub fn emission(&self, nu: f64, mu: f64, theta_bn: f64, phi_k: f64) -> Stokes;
-}
-```
-If `atm` defines a boundary trait, `ns-surf` implements that trait and this
-section shrinks to the constructor.
+`atmos::CondensedBase::new(&Condensed::iron(ions, 1.0), b)` implements
+`ns_atm::transfer::LowerBoundary` with the part of R that is even in phi (the
+odd part cancels over the disc). `condensed::mode_reflectivity` gives the
+2 x 2 matrix [reflected][incident], order [X, O], at one signed azimuth.
 
-## Status
+## Models behind one interface
 
-v0 is the promise. `worklog/2026-12-28-surf.md` says what is green.
+`kernel::SpectralModel` returns I/B_nu, averaged over the two signs of the
+photon azimuth: `BlackbodySurface`, `surfaces::Condensed` (free or fixed ions),
+`layer::ThinLayer` (isothermal ionised hydrogen, a limit), `atmos::LayerTable`
+(hydrogen in radiative equilibrium, solved by lane `atm`'s code over my iron).
+`kernel::StarKernel` turns any of them into a linear operator from the
+temperature map to the phase-resolved flux; `model::Problem` adds absorption,
+response folding, photometry and chi^2.
+
+## Programs
+
+| bin | what it prints |
+|---|---|
+| `fold_letg`, `fold_pn`, `fit_bb` | reduction of the X-ray data, blackbody fits per instrument |
+| `layer_table` | solves the equilibrium hydrogen layers, one file per field |
+| `re_layer` | one hydrogen layer: temperatures, X-ray colour, optical excess |
+| `fit_joint`, `profile_b` | best fits, and profiles in B_pole |
+| `r5_table` | best fit per family, judged by lane `phot`'s harness on `Star`'s spectrum |
+| `recover` | injection and recovery |
+| `posterior` | posteriors and the rows of `data/ensemble.tsv` |
+| `bench_star` | speed |
+
+State and results: `worklog/2026-12-28-surf.md`.
