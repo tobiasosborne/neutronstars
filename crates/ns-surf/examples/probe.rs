@@ -1,31 +1,12 @@
-use ns_atm::ionised::IonisedMicro;
-use ns_atm::solver::*;
-use ns_surf::atmos::*;
-use ns_surf::condensed::Ions;
-use ns_surf::surfaces::Condensed;
+use ns_phot::passband::*;
+use std::path::Path;
 fn main() {
-    let b = 1.688e13;
-    let med = IonisedMicro::new(b, true);
-    let iron = CondensedBase::new(&Condensed::iron(Ions::Free, 1.0), b);
-    for (el, ri, tol, pan) in [(20, 6, 3e-4, 4.0), (16, 6, 1e-3, 4.0), (16, 4, 1e-3, 3.0)] {
-        for warm_on in [true, false] {
-            let mut start: Option<(Vec<f64>, f64)> = None;
-            for i in 0..6 {
-                let teff = 1.25e5 * 1.57f64.powi(i);
-                let spec = ModelSpec { teff, gravity: TABLE_G, theta_bn: 0.785, column: Extent::Finite(10.0) };
-                let cfg = SolverConfig { tol, elements: el, rings: ri, nu_panels: pan, parallel: false, ..Default::default() };
-                let t0 = std::time::Instant::now();
-                let warm = if warm_on { start.as_ref().map(|(th, t)| th.iter().map(|x| x + (teff / t).ln()).collect::<Vec<_>>()) } else { None };
-                let w = warm.map(|w| solve_from(&med, Some(&iron), &spec, &SolverConfig { max_newton: 12, ..cfg.clone() }, Some(&w)));
-                let ok = w.as_ref().map(|w| w.is_ok());
-                let tw = t0.elapsed().as_secs_f64();
-                let a = w.and_then(|w| w.ok()).unwrap_or_else(|| solve(&med, Some(&iron), &spec, &cfg).unwrap());
-                let ts = t0.elapsed().as_secs_f64();
-                let f = a.flux(&med, Some(&iron), ns_surf::consts::kev_to_hz(0.004));
-                let g = a.flux(&med, Some(&iron), ns_surf::consts::kev_to_hz(0.4));
-                println!("el {el} rings {ri} tol {tol} T {teff:.3e}: warm {ok:?} {tw:.2} s, total {ts:.2} s, newton {} coarse {} refinements {} freq {} lines {} | F(4 eV) {f:.4e} F(0.4 keV) {g:.4e} T_base {:.4e}", a.report.history.len(), a.report.coarse_history.len(), a.report.refinements, a.report.frequencies, a.report.lines, a.temperature.last().unwrap());
-                start = Some((a.theta.clone(), teff));
-            }
-        }
-    }
+    let refs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../refs");
+    let b = Passband::load(&refs, BandId::Wfpc2F606w).unwrap();
+    println!("support {:?}", b.support());
+    let w = |l: f64| b.throughput(l) * l * l.powi(-4);
+    let int = |a: f64, z: f64| { let n = 20000; (0..n).map(|i| w(a + (z - a) * (i as f64 + 0.5) / n as f64)).sum::<f64>() * (z - a) / n as f64 };
+    let (a, z) = b.support();
+    let all = int(a, z);
+    for l in [6500.0, 6700.0, 6870.0, 7000.0, 7200.0, 7400.0, 7630.0, 8000.0, 9000.0] { println!("beyond {l} A ({:.3e} keV): {:.2e}", 12.398 / l, int(l, z) / all); }
 }

@@ -1,19 +1,76 @@
 //! Solve the table of equilibrium hydrogen layers, one file per field node.
-//! Usage: layer_table free|fixed DIR [first..last]   (existing files are kept)
+//! Usage: layer_table free|fixed DIR [NODE,NODE,...]   (existing files are kept;
+//! default: every node, fields near the spin-down value first)
+//!        layer_table check free|fixed DIR   fluxes between the nodes against
+//! direct solutions on a finer mesh
 use ns_surf::atmos::*;
 use ns_surf::condensed::Ions;
 use ns_surf::surfaces::Condensed;
+use ns_atm::ionised::IonisedMicro;
+use ns_atm::solver::*;
+use ns_surf::consts::*;
+use ns_surf::quad::gauss_on;
+use rayon::prelude::*;
 use std::path::Path;
 
+/// Flux errors of the table, in ln F, at conditions between its nodes.
+fn held_out(t: &LayerTable, base: &Condensed) {
+    let e = [0.0026, 0.0045, 0.0088, 0.03, 0.2, 0.3, 0.45, 0.7, 1.0];
+    let nu: Vec<f64> = e.iter().map(|e| kev_to_hz(*e)).collect();
+    let (lo, r, n) = t.axis_b;
+    // field in units of node steps from the bottom of the table
+    let mut cases = vec![];
+    for (x, th, te) in [(0.5, 0.2, 4.0e5), (0.5, 0.95, 3.2e5), (1.5, 0.55, 4.5e5), (n as f64 - 1.5, 1.3, 7.8e5)] {
+        cases.extend((0..TABLE_Y.len()).map(|iy| (lo * r.powf(x), th, te, iy)));
+    }
+    println!("ln(table/direct) of the flux, X+O, at {e:?} keV");
+    let rows: Vec<(String, f64, f64)> = cases
+        .par_iter()
+        .map(|&(b, th, te, iy)| {
+            let (med, iron) = (IonisedMicro::new(b, true), CondensedBase::new(base, b));
+            let spec = ModelSpec { teff: te, gravity: TABLE_G, theta_bn: th, column: Extent::Finite(TABLE_Y[iy]) };
+            let cfg = SolverConfig { tol: 1e-4, elements: 28, rings: 8, parallel: false, ..Default::default() };
+            let atm = solve(&med, Some(&iron), &spec, &cfg).unwrap_or_else(|e| panic!("held_out: {spec:?}: {e}"));
+            let mut f = vec![0.0; nu.len()];
+            let mut m = vec![0.0; TABLE_Y.len() * nu.len() * 2];
+            for (mu, w) in gauss_on(10, 0.0, 1.0) {
+                for (phi, v) in gauss_on(8, 0.0, std::f64::consts::PI) {
+                    t.modes(&nu, &[te], b, th, mu, phi, &mut m);
+                    f.iter_mut().enumerate().for_each(|(i, f)| *f += 2.0 * w * v * mu * (m[(iy * nu.len() + i) * 2] + m[(iy * nu.len() + i) * 2 + 1]));
+                }
+            }
+            let d: Vec<f64> = nu.iter().zip(&f).map(|(n, f)| (f * planck_nu(*n, HARD[iy] * te) / atm.flux(&med, Some(&iron), *n)).ln()).collect();
+            let row = format!("B {b:.3e} theta {th:.2} T_eff {te:.1e} y {:4}: {}", TABLE_Y[iy], d.iter().map(|x| format!("{x:+.4}")).collect::<Vec<_>>().join(" "));
+            (row, d.iter().fold(0.0f64, |s, x| s + x * x / d.len() as f64), d.iter().fold(0.0f64, |s, x| s.max(x.abs())))
+        })
+        .collect();
+    rows.iter().for_each(|r| println!("{}", r.0));
+    let rms = (rows.iter().map(|r| r.1).sum::<f64>() / rows.len() as f64).sqrt();
+    println!("rms {rms:.4}, worst {:.4}", rows.iter().fold(0.0f64, |s, r| s.max(r.2)));
+}
+
 fn main() {
-    let a: Vec<String> = std::env::args().skip(1).collect();
+    let mut a: Vec<String> = std::env::args().skip(1).collect();
+    let check = a[0] == "check";
+    if check {
+        a.remove(0);
+    }
     let ions = match a[0].as_str() { "free" => Ions::Free, "fixed" => Ions::Fixed, o => panic!("base {o}") };
     let dir = Path::new(&a[1]);
-    std::fs::create_dir_all(dir).unwrap();
     let base = Condensed::iron(ions, 1.0);
-    // fields near the spin-down value first
-    let mut order: Vec<usize> = (0..TABLE_B.2).collect();
-    order.sort_by_key(|i| (*i as i64 - 7).abs());
+    if check {
+        return held_out(&LayerTable::load(dir, &a[0]), &base);
+    }
+    std::fs::create_dir_all(dir).unwrap();
+    let order: Vec<usize> = match a.get(2) {
+        Some(list) => list.split(',').map(|n| n.parse().unwrap_or_else(|_| panic!("layer_table: node {n}"))).collect(),
+        None => {
+            let mut o: Vec<usize> = (0..TABLE_B.2).collect();
+            o.sort_by_key(|i| (*i as i64 - 7).abs());
+            o
+        }
+    };
+    assert!(order.iter().all(|i| *i < TABLE_B.2), "layer_table: nodes {order:?}, the table has {}", TABLE_B.2);
     for ib in order {
         let path = dir.join(format!("{}_{ib:02}.slab", a[0]));
         if LayerTable::load_slab(&path).is_some() {
