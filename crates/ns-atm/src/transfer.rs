@@ -123,8 +123,9 @@ pub enum Conversion {
 #[derive(Clone, Copy, Debug)]
 pub struct MeshOptions {
     pub conversion: Conversion,
-    /// split elements so that h nu / kT changes by less than this per element (0 = never), where the emission
-    /// of the element is not smaller than e^-wien_range times what leaves the visible layers
+    /// split elements so that h nu / kT changes by less than this per element (0 = never) where the emission of the
+    /// element is not smaller than e^-wien_range times what leaves the visible layers; so that the light of deeper
+    /// layers decays by less than this exponent elsewhere
     pub wien_step: f64,
     pub wien_range: f64,
     pub derivatives: bool,
@@ -425,10 +426,12 @@ impl Nodes {
         breaks.iter().enumerate().filter(|(i, b)| ok(*i, b)).map(|(_, b)| *b).collect()
     }
     /// h nu / kT of the layer that dominates the emergent radiation, from the optical depth of the most
-    /// transparent ray: smallest value of h nu / kT + tau - ln(min(tau, 1)) over the column.
-    fn visible_wien(col: &Column, nu: f64) -> f64 {
+    /// transparent ray: smallest value of h nu / kT + tau - ln(min(tau, 1)) over the column; and that optical
+    /// depth at the element boundaries.
+    fn visible_wien(col: &Column, nu: f64) -> (f64, Vec<f64>) {
         let v = &col.mesh.v;
         let mut tau = 0.0;
+        let mut taus = vec![];
         let mut best = f64::INFINITY;
         let mut last = 0.0;
         for (i, &x) in v.iter().enumerate() {
@@ -444,9 +447,10 @@ impl Nodes {
             let g = k * x.exp();
             tau += if i == 0 { g } else { 0.5 * (g + last) * (x - v[i - 1]) };
             last = g;
+            taus.push(tau);
             best = best.min(H * nu / (KB * t) + tau - tau.clamp(1e-300, 1.0).ln());
         }
-        best
+        (best, taus)
     }
     /// Build the frequency-dependent mesh: global elements, a double node at the vacuum resonance
     /// with geometric refinement of the opacity spike, optional Wien refinement.
@@ -508,12 +512,23 @@ impl Nodes {
         }
         if opts.wien_step > 0.0 {
             let xi = H * nu / KB;
-            let limit = Self::visible_wien(col, nu) + opts.wien_range;
+            let (visible, taus) = Self::visible_wien(col, nu);
+            let limit = visible + opts.wien_range;
             let mut out = vec![breaks[0]];
             for w in breaks.windows(2) {
                 let (a, b) = (w[0].0, w[1].0);
                 let (ya, yb) = (xi * (-mesh.interp(col.theta, a)).exp(), xi * (-mesh.interp(col.theta, b)).exp());
-                let n = if ya.min(yb) > limit { 1 } else { (((ya - yb).abs() / opts.wien_step).ceil() as usize).clamp(1, 64) };
+                // Above the visible layers the light of deeper ones dominates. It falls outwards by no more than
+                // e^(-sqrt(3) tau) of the most transparent ray, and an element must resolve that decay instead.
+                let dy = (ya - yb).abs();
+                let step = if ya.min(yb) > limit {
+                    let (g, _) = mesh.locate(0.5 * (a + b));
+                    let (ga, gb) = (mesh.v[g].exp(), mesh.v[g + 1].exp());
+                    dy.min(3f64.sqrt() * (taus[g + 1] - taus[g]) * (b.exp() - a.exp()) / (gb - ga))
+                } else {
+                    dy
+                };
+                let n = ((step / opts.wien_step).ceil() as usize).clamp(1, 64);
                 for k in 1..n {
                     out.push((a + (b - a) * k as f64 / n as f64, false));
                 }
@@ -1178,8 +1193,10 @@ impl Totals {
     }
 }
 
-/// Krylov steps after which the scattering matrix is factored instead.
+/// Krylov steps after which the scattering matrix is factored instead: at least this many, and one per `SLOW_N`
+/// unknowns (the assembly costs one formal solution per unknown).
 const SLOW: usize = 90;
+const SLOW_N: usize = 6;
 
 /// Restarted GMRES for x = A x + b given `apply(v, out)` = A v; weights `sc` scale the norm.
 /// Returns (iterations, relative residual, rounding floor of that residual). In a conservative column x is ~ tau^2
@@ -1196,7 +1213,7 @@ pub fn gmres_fixed_point(mut apply: impl FnMut(&[f64], &mut [f64]), b: &[f64], x
     let mut its = 0;
     let mut last = f64::INFINITY;
     // the vectors are short (3 or 6 moments per node): long recurrences are cheaper than restarts
-    let m = 150;
+    let m = 400;
     loop {
         apply(x, &mut r);
         for i in 0..n {
@@ -1447,7 +1464,7 @@ impl<S: Num> NuSystem<S> {
     fn couple(&self, b: &[f64], x: &mut [f64], sc: &[f64], tol: f64) -> (usize, f64, f64) {
         let mut done = 0;
         if self.dense.get().is_none() {
-            let r = gmres_fixed_point(|v, o| unsafe { self.formal(v, false, o, None) }, b, x, sc, tol, SLOW);
+            let r = gmres_fixed_point(|v, o| unsafe { self.formal(v, false, o, None) }, b, x, sc, tol, SLOW.max(b.len() / SLOW_N));
             if r.1 <= tol.max(r.2) {
                 return r;
             }

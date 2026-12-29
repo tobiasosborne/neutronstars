@@ -120,7 +120,7 @@ pub struct Build {
 }
 
 /// Increase with every change of the solver or the opacities that changes results: older tables are then ignored.
-const PHYSICS: u32 = 1;
+const PHYSICS: u32 = 2;
 /// Tabulated values per cell of the angle-mu tables and per angle of the depth table.
 const LANES: usize = 6;
 const DEPTH: usize = 5;
