@@ -1025,4 +1025,40 @@ mod tests {
             assert_eq!((Spin::of::<f64>(s, span), Spin::of::<f32>(s, span)), (double, single), "s = {s:e}, span = {span:e}");
         }
     }
+
+    /// The short series at the ends of their ranges, against `f64` functions.
+    #[test]
+    fn series_of_sine_and_cosine() {
+        use crate::simd::Portable;
+        fn at<S: Scalar>(f: impl Fn(Portable<S, 4>) -> (Portable<S, 4>, Portable<S, 4>), x: f64) -> [f64; 2] {
+            let (a, b) = f(Portable::splat(S::of(x)));
+            [a, b].map(|v| {
+                let mut out = [S::of(0.0); 4];
+                v.store(&mut out);
+                out[1].val()
+            })
+        }
+        fn check<S: Scalar>(tol: f64) {
+            let mut worst = [0f64; 2];
+            let slow = (0.1 * S::U * 24.0).powf(0.25);
+            for (spin, end) in [(Spin::Slow, slow), (Spin::Medium, 5e-3), (Spin::Fast, SPAN_MAX)] {
+                for i in 0..=20 {
+                    let d = S::of(end * i as f64 / 20.0);
+                    let [s, c] = at::<S>(|v| sin_cos_small(v, spin), d.val());
+                    // sin d to the rounding of d, that is relative
+                    worst[0] = worst[0].max((s - d.val().sin()).abs() / end.min(1.0)).max((c - d.val().cos()).abs());
+                }
+            }
+            for i in 0..=200 {
+                let q = S::of(9.8696 * i as f64 / 200.0);
+                let x = q.val().sqrt();
+                let [c, s] = at::<S>(cos_sinc_sqrt, q.val());
+                worst[1] = worst[1].max((c - x.cos()).abs()).max((s - if i == 0 { 1.0 } else { x.sin() / x }).abs());
+            }
+            println!("sin, cos of small angles {:.1e}; cos sqrt q, sin(sqrt q)/sqrt q {:.1e}; tol {tol:.1e}, 4 tol", worst[0], worst[1]);
+            assert!(worst[0] <= tol && worst[1] <= 4.0 * tol);
+        }
+        check::<f64>(2.5e-16);
+        check::<f32>(1.3e-7);
+    }
 }

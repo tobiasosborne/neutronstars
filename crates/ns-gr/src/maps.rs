@@ -160,11 +160,9 @@ impl<S: Scalar, const F: usize, const N: usize> LogMap<S, F, N> {
     }
 
     /// Pieces, without the guards.
+    #[allow(clippy::len_without_is_empty)] // never empty: `cuts` asserts lo < hi
     pub fn len(&self) -> usize {
         self.data.len() / Self::STRIDE - 2
-    }
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
     }
     /// Pieces per octave are `2^m`.
     pub fn m(&self) -> u32 {
@@ -338,5 +336,83 @@ mod tests {
     fn interpolant_reproduces_polynomials_and_indexes_every_piece() {
         check::<f64, 4>(1e-14);
         check::<f32, 8>(5e-6);
+    }
+
+    /// Against `sum_j |l_j(t)|` with `l_j` as products, on a finer grid.
+    #[test]
+    fn lebesgue_constant() {
+        fn check<const N: usize>() {
+            let fit = Fitter::<N>::new();
+            let sum = |t: f64| -> f64 {
+                (0..N).map(|j| (0..N).filter(|k| *k != j).map(|k| (t - fit.nodes[k]) / (fit.nodes[j] - fit.nodes[k])).product::<f64>().abs()).sum()
+            };
+            let want = (0..=20_000).map(|i| sum((PI * i as f64 / 20_000.0).cos())).fold(0.0, f64::max);
+            let got = fit.lebesgue();
+            println!("Lebesgue constant, {N} nodes: expected {want:.6} (products), bound {got:.6}, may exceed by 1%");
+            assert!(got >= want && got < 1.01 * want);
+        }
+        check::<7>();
+        check::<10>();
+    }
+
+    /// Pieces, their ends, the guards beyond both ends, slopes.
+    #[test]
+    fn pieces_and_guards() {
+        fn check<S: Scalar>(tol: f64) {
+            let fit = Fitter::<9>::new();
+            let f = |u: f64| [u * (3.0 - u), 1.0 + u.powi(3)];
+            let slope = |u: f64| [3.0 - 2.0 * u, 3.0 * u * u];
+            let (lo, hi, m) = (0.25, 4.0, 2);
+            let map = LogMap::<S, 2, 9>::compile(lo, hi, m, &fit, |p| {
+                assert!((p.ends[0] + 1.0).abs().max((p.ends[1] - 1.0).abs()) < 1e-15);
+                let y = p.u.map(f);
+                [y.map(|y| y[0]), y.map(|y| y[1])]
+            });
+            // four octaves of four pieces
+            assert_eq!((map.len(), map.m(), map.shift), (16, 2, S::FRACTION - 2));
+            let mut worst = 0f64;
+            for i in 0..16 {
+                let (a, b) = map.interval(i);
+                let octave = 0.25 * (1 << (i / 4)) as f64;
+                assert_eq!((a, b), (octave * (1.0 + 0.25 * (i % 4) as f64), octave * (1.25 + 0.25 * (i % 4) as f64)));
+                let (mid, inv, c) = map.piece(i);
+                assert_eq!((mid, inv), (0.5 * (a + b), 2.0 / (b - a)));
+                // both functions are cubics: Taylor coefficients at the middle
+                let h = 0.5 * (b - a);
+                let want = [[f(mid)[0], h * slope(mid)[0], -h * h, 0.0], [f(mid)[1], h * slope(mid)[1], 3.0 * mid * h * h, h * h * h]];
+                for (c, w) in c.iter().zip(want) {
+                    for k in 0..9 {
+                        // rounding of a_8 times the integers of T_8, up to 256
+                        worst = worst.max((c[k] - w.get(k).unwrap_or(&0.0)).abs() / (65.0 * 20.0));
+                    }
+                }
+                for u in [a, a + 0.3 * h, mid, b - 0.1 * h] {
+                    for (j, (p, d)) in map.value_and_slope(u).into_iter().enumerate() {
+                        // a derivative multiplies rounding by up to 8^2/h
+                        worst = worst.max((p - f(u)[j]).abs() / 65.0).max((d - slope(u)[j]).abs() * h / (65.0 * 20.0));
+                    }
+                }
+            }
+            for (j, (p, _)) in map.value_and_slope(hi).into_iter().enumerate() {
+                worst = worst.max((p - f(hi)[j]).abs() / 65.0);
+            }
+            // rounding may push an argument just outside: guards continue the last pieces
+            let below = S::of(lo).next_down();
+            let far = S::of(0.7);
+            for (u, v) in [(below, below), (S::of(hi), S::of(hi)), (below, far), (S::of(hi), far)] {
+                let mut lanes = [v; 8];
+                lanes[1] = u;
+                let y = map.eval(Portable::<S, 8>::load(&lanes));
+                for (j, y) in y.iter().enumerate() {
+                    let mut out = [v; 8];
+                    y.store(&mut out);
+                    worst = worst.max((out[1].val() - f(u.val())[j]).abs() / 65.0).max((out[0].val() - f(v.val())[j]).abs() / 65.0);
+                }
+            }
+            println!("pieces, coefficients, slopes, guards: max error {worst:.1e} of the range, tol {tol:.0e}");
+            assert!(worst < tol);
+        }
+        check::<f64>(1e-14);
+        check::<f32>(1e-6);
     }
 }

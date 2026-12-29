@@ -146,7 +146,7 @@ fn images_return_to_their_source_with_the_right_magnification() {
             let mut out = vec![];
             fr.images_batch(&[s], &mut out);
             for (a, b) in out[0].iter().zip(&im) {
-                assert_eq!(a.occulted, b.occulted, "{name}: {a:?} {b:?}");
+                assert_eq!((a.order, a.sense, a.occulted), (b.order, b.sense, b.occulted), "{name}: {a:?} {b:?}");
                 if !a.occulted {
                     let e = angle(a.n_cam, b.n_cam);
                     let m = (a.magnification / b.magnification - 1.0).abs();
@@ -171,6 +171,9 @@ fn images_on_the_axis() {
     let e = im.magnification / near.magnification - 1.0;
     println!("source straight behind the camera: magnification {:.12}, 1e-6 rad off axis rel diff {e:.1e}, tol 1e-5", im.magnification);
     assert!(e.abs() < 1e-5);
+    // light of the same source that went round the star once comes from a ring
+    let ring = fr.images(r, 1)[1];
+    assert!(ring.magnification.is_infinite() && (ring.order, ring.sense) == (1, -1), "{ring:?}");
     // Einstein ring
     let im = fr.images(scale(r, -1.0), 0)[0];
     println!("Einstein ring: magnification {:e}, expected infinite up to the rounding of the direction (> 1e12)", im.magnification);

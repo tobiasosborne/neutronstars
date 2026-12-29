@@ -301,3 +301,27 @@ fn outputs_keep_their_ranges() {
     assert!(c64 <= 1.0 && c32 <= 1.0, "sqrt(1 - cos_em^2) must exist");
     assert!(l64 <= PI && l32 <= PI as f32, "|lon| <= pi rounded to the format");
 }
+
+/// The series of `sqrt(1 - beta^2)` at the ends of their ranges (equatorial speeds
+/// 1.1e-4 and 5e-3 in f64): the audit runs the kernel's own formulas, so a wrong
+/// coefficient has to be seen here. The last term kept is 2e-15 of g.
+#[test]
+fn time_dilation_series_at_the_ends_of_their_ranges() {
+    let mut worst = 0f64;
+    let mut run = Run::new();
+    for speed in [1.0e-4, 1.05e-4, 4.99e-3, 5.01e-3, 0.3] {
+        let s = star(3.0);
+        let s = s.with_spin(Z, X, speed * ns_gr::exact::C_CGS / R / s.one_plus_z());
+        let cam = facing(&s, 1e8, pinhole(1000.0 / kappa(&s, 1e8)), 2560, 1);
+        let f = Frame::new(&s, &cam);
+        for i0 in (300..2200).step_by(127) {
+            f.trace_run(i0, 0, 128, &mut run);
+            for i in (0..128).step_by(5) {
+                let want = reference::trace(&s, &cam, (i0 + i as u32) as f64 + 0.5, 0.5);
+                worst = worst.max((run.g[i] / want.g - 1.0).abs());
+            }
+        }
+    }
+    println!("g on the equator, speeds 1e-4 to 0.3 c: rel err {worst:.1e}, tol 1.2e-15");
+    assert!(worst < 1.2e-15);
+}

@@ -15,7 +15,8 @@
 //! frame. That leaves few parameters, the bounds are monotone in most of them,
 //! and [`star_sup`] and [`sky_sup`] sweep the rest with boxes: every camera
 //! radius from the surface to infinity at once. [`ROWS`] is the result; the
-//! test `rows_are_proven` repeats the proof.
+//! tests `proof_*` repeat the proof, others hold the bounds against exact complex
+//! values of the maps and look for gaps between the boxes.
 use std::f64::consts::{FRAC_PI_2, PI};
 
 /// `3 sqrt(3)/2` is the critical impact parameter in r_g; this is its inverse.
@@ -148,6 +149,20 @@ impl Truncation {
     }
 }
 const ZERO: Truncation = Truncation { direction: 0.0, delay: 0.0 };
+/// Bound of all maps with parameters in `boxes`: `[c1, c2]` for the star,
+/// `[sigma^2 .., P ..]` for the sky.
+#[derive(Clone, Debug)]
+pub struct Proof<const D: usize> {
+    pub bound: Truncation,
+    pub boxes: Vec<[f64; D]>,
+}
+impl<const D: usize> Proof<D> {
+    const NONE: Self = Proof { bound: ZERO, boxes: Vec::new() };
+    fn add(&mut self, t: Truncation, q: [f64; D]) {
+        self.bound = self.bound.max(t);
+        self.boxes.push(q);
+    }
+}
 
 /// Theorem 4, for `r >= 1.2`, `n <= 10` and arguments up to `|t| = 1 + 4e-6`: the
 /// midpoint of a piece is rounded to the format of the map, by at most `2^-24`
@@ -249,11 +264,11 @@ pub fn sky_start(x_r: f64, kappa: f64, cos_limb: f64) -> (f64, f64) {
 /// `kappa = 1` stand for the whole range; only the length of the pieces falls
 /// with `x_R`. The branch points `+-i y`, `y = delta/kappa >= u0`, stay outside
 /// when the major axis is below `2 sqrt(c^2 + u0^2) >= sqrt(2) (c + u0)`.
-pub fn star_sup(x1: f64, x2: f64, m: u32, n: usize, target: f64) -> Option<Truncation> {
+pub fn star_sup(x1: f64, x2: f64, m: u32, n: usize, target: f64) -> Option<Proof<2>> {
     let (u0, wc) = (grade((w_crit(x1) * (1.0 - 1e-12)).min(0.5)), w_crit(x2));
     let k = 2f64.powi(m as i32 + 1) + 1.0;
     let search = Search::new(n, target);
-    let (mut out, mut c1, mut step) = (ZERO, 0.0, 0.4);
+    let (mut out, mut c1, mut step) = (Proof::NONE, 0.0, 0.4);
     while c1 < 1.0 {
         // centres in [c1, c2]
         let c2 = (c1 + step * (c1 + u0) / k).min(1.0);
@@ -262,7 +277,7 @@ pub fn star_sup(x1: f64, x2: f64, m: u32, n: usize, target: f64) -> Option<Trunc
         let tries = if step < 0.02 { 12 } else { 3 };
         match search.best(tries, r_max, |r, limit| star_max(x2, [c, dc, h], r, limit)) {
             Some(t) => {
-                out = out.max(t);
+                out.add(t, [c1, c2]);
                 c1 = c2;
                 step = (step * 1.5).min(0.4);
             }
@@ -317,9 +332,11 @@ fn star_max(x: f64, [c, dc, h]: [f64; 3], r: f64, limit: f64) -> Option<(f64, f6
 /// half length at most `p/k`, `k = 2^(m+1) + 1`. With `P = p/sigma^2`
 ///   `sin^2 xi = sigma^2 N`, `N = 1 + 2 C P - sigma^2 P^2`,
 /// so `x_c^2/sin^2 xi = X_CRIT^2/N` hardly depends on the camera.
-pub fn sky_sup(x2: f64, m: u32, n: usize, target: f64) -> Option<Truncation> {
+///
+/// The second proof is that of `sigma^2 <= SIGMA2_FAR`, `P >= P_FAR`, in `p`.
+pub fn sky_sup(x2: f64, m: u32, n: usize, target: f64) -> Option<(Proof<4>, Proof<2>)> {
     let k = 2f64.powi(m as i32 + 1) + 1.0;
-    let mut out = sky_far(k, n, target)?;
+    let (mut out, far) = (Proof::NONE, sky_far(k, n, target)?);
     let sweep = SkySweep { top: (x2 / X_CRIT).powi(2), k, search: Search::new(n, target) };
     // boxes in (sigma^2, P); the last box of sigma^2 reaches down to 0
     let mut s2 = sweep.top;
@@ -328,12 +345,12 @@ pub fn sky_sup(x2: f64, m: u32, n: usize, target: f64) -> Option<Truncation> {
         let last = if s1 == 0.0 { P_FAR } else { (1.0 + (1.0 - s1).sqrt()) / s1 };
         let mut p1 = sweep.limb(s1);
         while p1 < last {
-            out = out.max(sweep.prove([s1, s2, p1, 1.5 * p1], 0)?);
+            sweep.prove([s1, s2, p1, 1.5 * p1], 0, &mut out)?;
             p1 *= 1.5;
         }
         s2 = s1;
     }
-    Some(out)
+    Some((out, far))
 }
 
 /// Pieces per octave, as powers of two, for `x_R <= x_max`.
@@ -385,14 +402,18 @@ impl SkySweep {
         self.search.best(tries, parameter(self.k), |r, limit| sky_max(q, self.k, r, limit))
     }
     /// Bisects the box until every part passes.
-    fn prove(&self, q: [f64; 4], depth: u32) -> Option<Truncation> {
+    fn prove(&self, q: [f64; 4], depth: u32, out: &mut Proof<4>) -> Option<()> {
         let [s1, s2, p1, p2] = q;
         if p2 < self.limb(s1) {
-            return Some(ZERO); // between the critical ray and the limb: no map there
+            return Some(()); // between the critical ray and the limb: no map there
         }
         // large boxes seldom pass: do not search long
         if let Some(t) = self.at(if depth > 10 { 12 } else { 2 }, q) {
-            return Some(t);
+            // zero: beyond the antipode, no map there either
+            if t != ZERO {
+                out.add(t, q);
+            }
+            return Some(());
         }
         // no box can pass around a point that fails
         for s in [s1, s2] {
@@ -412,7 +433,8 @@ impl SkySweep {
             let s = if s1 == 0.0 { 0.25 * s2 } else { 0.5 * (s1 + s2) };
             ([s, s2, p1, p2], [s1, s, p1, p2])
         };
-        Some(self.prove(a, depth + 1)?.max(self.prove(b, depth + 1)?))
+        self.prove(a, depth + 1, out)?;
+        self.prove(b, depth + 1, out)
     }
 }
 /// `sigma^2 in [s1, s2]`, centres `P in [p1, p2]`.
@@ -464,13 +486,13 @@ fn sky_max([s1, s2, p1, p2]: [f64; 4], k: f64, r: f64, limit: f64) -> Option<(f6
 }
 /// `sigma^2 <= SIGMA2_FAR`, `P >= P_FAR`: space is nearly flat there. For
 /// `Re Y <= 1` the argument `x_c/|sin eta|` is small, beyond it `x_c` is.
-fn sky_far(k: f64, n: usize, target: f64) -> Option<Truncation> {
-    let (mut out, search) = (ZERO, Search::new(n, target));
+fn sky_far(k: f64, n: usize, target: f64) -> Option<Proof<2>> {
+    let (mut out, search) = (Proof::NONE, Search::new(n, target));
     let mut p1 = 0.0;
     while p1 < 2.0 {
         // centres p in [p1, p2]; Y = Y_c + p with Y_c <= sigma^2 <= p/P_FAR
         let p2 = if p1 == 0.0 { 0.01 } else { p1 * (1.0 + 0.1 / k) };
-        out = out.max(search.best(12, parameter(k), |r, limit| far_max(p1, p2, k, r, limit))?);
+        out.add(search.best(12, parameter(k), |r, limit| far_max(p1, p2, k, r, limit))?, [p1, p2]);
         p1 = p2;
     }
     Some(out)
@@ -510,6 +532,7 @@ fn far_max(p1: f64, p2: f64, k: f64, r: f64, limit: f64) -> Option<(f64, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::real::Cx;
 
     /// Repeats the proof of one row of the table.
     fn prove_star(i: usize, single: bool) {
@@ -521,18 +544,43 @@ mod tests {
         cuts.extend((1..5).map(|j| X_CRIT * (1.0 - 0.25f64.powi(j)).sqrt()).filter(|x| *x > x1 && *x < x2));
         cuts.push(x2);
         for c in cuts.windows(2) {
-            let t = star_sup(c[0], c[1], m, n, target);
-            println!("star x_R in ({:.4}, {:.4}], 2^{m} pieces per octave, degree {n}: {t:?}, target {target:e} rad", c[0], c[1]);
-            assert!(t.is_some_and(|t| t.direction <= target && t.delay <= target));
+            let Proof { bound: t, boxes } = star_sup(c[0], c[1], m, n, target).expect("a bound for every centre");
+            println!("star x_R in ({:.4}, {:.4}], 2^{m} pieces per octave, degree {n}: {t:?} in {} boxes, target {target:e} rad", c[0], c[1], boxes.len());
+            assert!(t.direction <= target && t.delay <= target && t.direction > 0.01 * target);
+            // no centre between w = 0 and w = 1 is left out
+            for x in (0..=1000).map(|i| i as f64 / 1000.0) {
+                assert!(boxes.iter().any(|b| b[0] <= x && x <= b[1]), "centre {x} is in no box");
+            }
         }
     }
     fn prove_sky(i: usize, single: bool) {
         let (n, target) = if single { (N32 - 1, TRUNCATION_32) } else { (N64 - 1, TRUNCATION_64) };
         let m = if single { ROWS[i].single.1 } else { ROWS[i].double.1 };
         let x2 = x_of(ROWS[i].r_min);
-        let t = sky_sup(x2, m, n, target);
-        println!("sky x_R <= {x2:.4}, 2^{m} pieces per octave, degree {n}: {t:?}, target {target:e} rad");
-        assert!(t.is_some_and(|t| t.direction <= target));
+        let (near, far) = sky_sup(x2, m, n, target).expect("a bound for every piece");
+        println!(
+            "sky x_R <= {x2:.4}, 2^{m} pieces per octave, degree {n}: {:.2e} in {} boxes, far {:.2e} in {}, target {target:e} rad",
+            near.bound.direction, near.boxes.len(), far.bound.direction, far.boxes.len()
+        );
+        for t in [near.bound, far.bound] {
+            assert!(t.direction <= target && t.direction > 0.01 * target);
+        }
+        // no piece between limb and antipode, of a star of any size up to x2 and
+        // a camera at any distance, is left out
+        let (mut rng, top) = (Rng(9), (x2 / X_CRIT).powi(2));
+        for i in 0..4000 {
+            let star = top * if i % 2 == 0 { 1.0 } else { rng.u() };
+            let s = star * if i % 3 == 0 { rng.u() } else { 1e-14f64.powf(rng.u()) };
+            let c = (1.0 - s).sqrt();
+            let limb = (1.0 / star - 1.0) / (c + (1.0 - s / star).sqrt());
+            let p = limb * ((1.0 + c) / s / limb).powf(rng.u());
+            let inside = |a: f64, x: f64, b: f64| a <= x * (1.0 + 1e-12) && x <= b * (1.0 + 1e-12);
+            assert!(
+                near.boxes.iter().any(|b| inside(b[0], s, b[1]) && inside(b[2], p, b[3]))
+                    || s <= SIGMA2_FAR && p >= P_FAR && far.boxes.iter().any(|b| inside(b[0], s * p, b[1])),
+                "sigma^2 = {s}, P = {p} is in no box"
+            );
+        }
     }
     macro_rules! proofs {
         ($($name:ident: $f:ident($i:expr, $single:expr);)*) => { $(#[test] fn $name() { $f($i, $single) })* };
@@ -570,5 +618,308 @@ mod tests {
         }
         println!("excess above the series by at most {worst:.1e}, tol 1e-3");
         assert!(worst < 1e-3);
+    }
+
+    // ---- the bounds against exact complex values of the maps, by quadrature of (1.4) and (6.2)
+
+    type C = Cx<f64>;
+    const ONE: C = C { re: 1.0, im: 0.0 };
+    fn csqrt(z: C) -> C {
+        let n = z.re.hypot(z.im);
+        if z.re >= 0.0 {
+            let a = (0.5 * (n + z.re)).sqrt();
+            C::new(a, if a > 0.0 { 0.5 * z.im / a } else { 0.0 })
+        } else {
+            let b = (0.5 * (n - z.re)).sqrt().copysign(z.im);
+            C::new(0.5 * z.im / b, b)
+        }
+    }
+    fn cln(z: C) -> C {
+        C::new(z.re.hypot(z.im).ln(), z.im.atan2(z.re))
+    }
+    fn csin(z: C) -> C {
+        C::new(z.re.sin() * z.im.cosh(), z.re.cos() * z.im.sinh())
+    }
+    fn ccos(z: C) -> C {
+        C::new(z.re.cos() * z.im.cosh(), -z.re.sin() * z.im.sinh())
+    }
+    fn cabs(z: C) -> f64 {
+        z.re.hypot(z.im)
+    }
+    /// The angle with this cosine and sine.
+    fn arg(cos: C, sin: C) -> C {
+        let l = cln(cos + C::new(-sin.im, sin.re));
+        C::new(l.im, -l.re)
+    }
+    /// `(V'(z), (V'(z) - 1 - z)/z^2)`; `v` continues the solution along a path from 0.
+    fn slope_of_v(z: C, v: &mut C) -> (C, C) {
+        for _ in 0..50 {
+            let f = *v * *v * (ONE - *v) - z * z;
+            let d = *v * (C::real(2.0) - v.mul_real(3.0));
+            let step = f / d;
+            *v = *v - step;
+            if cabs(step) < 1e-15 * cabs(*v) {
+                break;
+            }
+        }
+        let d = csqrt(ONE - *v) / (ONE - v.mul_real(1.5));
+        if cabs(z) < 0.05 {
+            let mut h = C::real(0.0);
+            for m in (2..40u32).rev() {
+                h = h * z + C::real((0..m).fold(1.0, |c, j| c * ((3.0 * m as f64 - 1.0) / 2.0 - j as f64) / (j as f64 + 1.0)));
+            }
+            return (d, h);
+        }
+        (d, (d - ONE - z) / (z * z))
+    }
+    /// `(A(eta; x) - eta, D(eta; x))` of (1.4) and (6.2) along `c = t eta`.
+    fn arcs(eta: C, sin: C, x: f64, gl: &[(f64, f64)]) -> (C, C) {
+        let (mut a, mut d, mut v) = (C::real(0.0), C::real(0.0), C::real(0.0));
+        const PANELS: usize = 6;
+        for i in 0..PANELS {
+            for (u, w) in gl {
+                let t = (i as f64 + 0.5 * (1.0 + u)) / PANELS as f64;
+                let z = csin(eta.mul_real(t)).mul_real(x) / sin;
+                if cabs(v) == 0.0 {
+                    v = z;
+                }
+                let (s, h) = slope_of_v(z, &mut v);
+                a = a + (s - ONE).mul_real(0.5 * w / PANELS as f64);
+                d = d + h.mul_real(0.5 * w / PANELS as f64);
+            }
+        }
+        (a * eta, d * eta)
+    }
+    fn nodes() -> Vec<(f64, f64)> {
+        // on [-1, 1], ascending
+        let mut gl: Vec<_> = crate::disc::gauss_legendre(16).iter().map(|(u, w)| (2.0 * u - 1.0, 2.0 * w)).collect();
+        gl.sort_by(|a, b| a.0.total_cmp(&b.0));
+        gl
+    }
+    /// `(cos psi, sin psi/sin alpha, x_R T)` at `w = cos alpha`.
+    fn star_values(x_r: f64, kappa: f64, w: C, gl: &[(f64, f64)]) -> [C; 3] {
+        let sa = csqrt(ONE - w * w);
+        let (sx, x_c) = (sa.mul_real(kappa), kappa * x_r);
+        let cx = csqrt(ONE - sx * sx);
+        let (alpha, xi) = (arg(w, sa), arg(cx, sx));
+        let ((a, da), (b, db)) = (arcs(alpha, sa, x_r, gl), arcs(xi, sx, x_c, gl));
+        let psi = alpha + a - xi - b;
+        // int_{x_c}^{x_R} h dy
+        let mut rest = 0.0;
+        const PANELS: usize = 12; // toward the square root at X_CRIT
+        for i in 0..PANELS {
+            let edge = |i: usize| x_c + (x_r - x_c) * (1.0 - (1.0 - i as f64 / PANELS as f64).powi(3));
+            for (u, w) in gl {
+                let h = 0.5 * (edge(i + 1) - edge(i));
+                let y = edge(i) + h * (1.0 + u);
+                rest += slope_of_v(C::real(y), &mut C::real(small_v(y))).1.re * h * w;
+            }
+        }
+        let logs = cln((ONE + cx) / (ONE + w)).mul_real(x_r);
+        let t = (ONE - w) - (ONE - cx).mul_real(1.0 / kappa) + logs + (da - db).mul_real(x_r * x_r) / sa - C::real(x_r * rest);
+        [ccos(psi), csin(psi) / sa, t]
+    }
+    /// `(cos Phi, sin Phi/sin eta)` at `Y = 1 + cos eta`.
+    fn sky_values(x_c: f64, y: C, gl: &[(f64, f64)]) -> [C; 2] {
+        let s = csqrt(y * (C::real(2.0) - y));
+        let eta = arg(y - ONE, s);
+        let phi = eta + arcs(eta, s, x_c, gl).0;
+        [ccos(phi), csin(phi) / s]
+    }
+    fn length(c: C, s: C, s_max: f64) -> f64 {
+        (c.norm2() + s_max * s_max * s.norm2()).sqrt()
+    }
+    struct Rng(u64);
+    impl Rng {
+        fn u(&mut self) -> f64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64
+        }
+        fn range(&mut self, a: f64, b: f64) -> f64 {
+            a + (b - a) * self.u()
+        }
+    }
+    /// A point `(z + 1/z)/2`, `|z| = r`.
+    fn on(r: f64, t: f64) -> C {
+        C::new(0.5 * (r + 1.0 / r) * t.cos(), 0.5 * (r - 1.0 / r) * t.sin())
+    }
+
+    /// On the real axis the complex integrals are the kernels of `exact`.
+    #[test]
+    fn complex_integrals_are_the_maps() {
+        let (gl, mut rng, mut worst) = (nodes(), Rng(1), [0f64; 3]);
+        for _ in 0..200 {
+            let (r, k) = (rng.range(1.61, 8.0), rng.range(1.001, 30.0));
+            let e = crate::exact::Ends::new(1.0, r, r * k).map(|x| x.hi);
+            let (x_r, x_c) = (x_of(r), x_of(r * k));
+            let w = rng.range(0.02, 0.98);
+            let sa = (1.0 - w * w).sqrt();
+            let [c, s, t] = star_values(x_r, x_c / x_r, C::real(w), &gl);
+            let psi = crate::exact::psi(&e, sa, w);
+            worst[0] = worst[0].max((c.re - psi.cos()).hypot(s.re * sa - psi.sin()));
+            worst[1] = worst[1].max((t.re - x_r * crate::exact::late_rg(&e, sa, w)).abs());
+            let y_c = 1.0 - (1.0 - (x_c / X_CRIT).powi(2)).sqrt();
+            let y = y_c + (2.0 - y_c) * rng.range(0.02, 0.98);
+            let sx = (y * (2.0 - y)).sqrt();
+            let phi = crate::exact::sweep(e.vc, sx, 1.0 - y);
+            let [c, s] = sky_values(x_c, C::real(y), &gl);
+            worst[2] = worst[2].max((c.re - phi.cos()).hypot(s.re * sx - phi.sin()));
+        }
+        println!("quadrature against closed forms: psi {:.1e}, delay {:.1e}, Phi {:.1e}, tol 1e-7", worst[0], worst[1], worst[2]);
+        assert!(worst.iter().all(|w| *w < 1e-7));
+    }
+
+    /// The bound `m(limit)` with the smallest limit it accepts, within 10%.
+    fn sharpest(start: f64, m: impl Fn(f64) -> Option<(f64, f64)>) -> Option<(f64, f64)> {
+        let mut limit = start.max(1.0);
+        while limit < 1e4 * start.max(1.0) {
+            if let Some(x) = m(limit) {
+                return Some(x);
+            }
+            limit *= 1.1;
+        }
+        None
+    }
+    /// Largest and smallest `exact/bound`.
+    #[derive(Debug, Clone, Copy)]
+    struct Ratio {
+        above: f64,
+        below: f64,
+        n: usize,
+    }
+    impl Ratio {
+        const NEW: Ratio = Ratio { above: 0.0, below: f64::MAX, n: 0 };
+        fn add(&mut self, exact: f64, bound: f64) {
+            *self = Ratio { above: self.above.max(exact / bound), below: self.below.min(exact / bound), n: self.n + 1 };
+        }
+    }
+
+    #[test]
+    fn star_bounds_hold_on_the_ellipse() {
+        let (gl, mut rng) = (nodes(), Rng(2));
+        let mut ratio = [[Ratio::NEW; 2], [Ratio::NEW; 2]];
+        for i in 0..160 {
+            let x2 = x_of(ROWS[i % 3].r_min);
+            let (k, u0) = (33.0, star_start(x2, 1.0));
+            let c = if i % 5 == 0 { 0.0 } else { rng.u() };
+            let r_max = |h: f64| parameter(((c + w_crit(x2)) / h).min(k / 2f64.sqrt()));
+            let point = i % 2 == 0;
+            let h = (c + u0) / k;
+            let r = rng.range(0.3, 0.9) * r_max(h);
+            let dc = if point { 0.0 } else { 0.2 * h };
+            let s_max = (1.0 - (c - dc - h).max(0.0).powi(2)).sqrt();
+            let mut want = [0f64; 2];
+            for j in 0..24 {
+                let z = on(r, PI * j as f64 / 23.0);
+                let (kappa, x, dx) =
+                    if point || j % 2 == 0 { (1.0 - 1e-9, x2, 0.0) } else { (rng.range(0.01, 1.0), x2 * rng.range(0.1, 1.0), dc * rng.range(-1.0, 1.0)) };
+                let [c, s, t] = star_values(x, kappa, C::new(c + dx + h * z.re, h * z.im), &gl);
+                want = [want[0].max(length(c, s, s_max)), want[1].max(cabs(t))];
+            }
+            let got = sharpest(want[0].max(want[1]), |limit| star_max(x2, [c, dc, h], r, limit));
+            if let Some(got) = got {
+                ratio[point as usize][0].add(want[0], got.0);
+                ratio[point as usize][1].add(want[1], got.1);
+            }
+        }
+        println!("star, exact/bound [direction, delay]\n  boxes {:.3?}\n  points {:.3?}", ratio[0], ratio[1]);
+        assert!(ratio.iter().flatten().all(|r| r.above <= 1.0 && r.n > 60));
+        // and are not needlessly wide where they are sharpest
+        assert!(ratio.iter().all(|[d, t]| d.above > 0.5 && t.above > 0.2));
+    }
+
+    #[test]
+    fn sky_bounds_hold_on_the_ellipse() {
+        let (gl, mut rng) = (nodes(), Rng(3));
+        let mut ratio = [Ratio::NEW, Ratio::NEW];
+        for i in 0..160 {
+            let k = 33.0;
+            let sweep = SkySweep { top: (x_of(ROWS[i % 3].r_min) / X_CRIT).powi(2), k, search: Search::new(9, 1e-14) };
+            let point = i % 2 == 0;
+            // camera and centre of the piece
+            let s2 = sweep.top * if i % 4 < 2 { rng.u() } else { 1e-6f64.powf(rng.u()) };
+            let s1 = if point { s2 } else { s2 * 0.99 };
+            let (p_lo, p_hi) = (sweep.limb(s2), (1.0 + (1.0 - s2).sqrt()) / s2 * 0.99);
+            let p1 = p_lo * (p_hi / p_lo).powf(rng.u());
+            let p2 = if point { p1 } else { p1 * 1.01 };
+            let r = rng.range(0.3, 0.9) * parameter(k);
+            let mut want = 0f64;
+            for j in 0..24 {
+                let (s, p, h) = if point || j % 2 == 0 { (s1, p1, 1.0 / k) } else { (rng.range(s1, s2), rng.range(p1, p2), rng.range(0.5, 1.0) / k) };
+                let y_c = s / (1.0 + (1.0 - s).sqrt());
+                let z = on(r, PI * j as f64 / 23.0);
+                let y = C::new(y_c + s * p * (1.0 + h * z.re), s * p * h * z.im);
+                let real = |t: f64| (y_c + s * p * (1.0 + t * h)).clamp(0.0, 2.0);
+                let s_max = [real(-1.0), real(1.0), 1f64.clamp(real(-1.0), real(1.0))].map(|y| y * (2.0 - y)).into_iter().fold(0.0, f64::max).sqrt();
+                let [c, sn] = sky_values(X_CRIT * s.sqrt(), y, &gl);
+                want = want.max(length(c, sn, s_max));
+            }
+            if let Some(got) = sharpest(want, |limit| sky_max([s1, s2, p1, p2], k, r, limit)) {
+                ratio[point as usize].add(want, got.0);
+            }
+        }
+        println!("sky, exact/bound\n  boxes {:.3?}\n  points {:.3?}", ratio[0], ratio[1]);
+        assert!(ratio.iter().all(|r| r.above <= 1.0 && r.above > 0.8 && r.n > 60));
+    }
+
+    #[test]
+    fn far_sky_bounds_hold_on_the_ellipse() {
+        let (gl, mut rng) = (nodes(), Rng(4));
+        let mut ratio = Ratio::NEW;
+        for i in 0..80 {
+            let k = 33.0;
+            let p1 = if i % 4 == 0 { rng.range(0.0, 0.01) } else { rng.range(0.01, 1.9) };
+            let p2 = p1 * 1.003;
+            let r = rng.range(0.3, 0.9) * parameter(k);
+            let mut want = 0f64;
+            for j in 0..24 {
+                let p = rng.range(p1, p2);
+                // sigma^2 <= 1e-3 and p >= 200 sigma^2
+                let s = SIGMA2_FAR.min(p / P_FAR) * if j % 2 == 0 { 1.0 } else { rng.u() };
+                let y_c = s / (1.0 + (1.0 - s).sqrt());
+                let z = on(r, PI * j as f64 / 23.0);
+                let y = C::new(y_c + p * (1.0 + z.re / k), p * z.im / k);
+                let real = |t: f64| (y_c + p * (1.0 + t / k)).clamp(0.0, 2.0);
+                let s_max = [real(-1.0), real(1.0), 1f64.clamp(real(-1.0), real(1.0))].map(|y| y * (2.0 - y)).into_iter().fold(0.0, f64::max).sqrt();
+                let [c, sn] = sky_values(X_CRIT * s.sqrt(), y, &gl);
+                want = want.max(length(c, sn, s_max));
+            }
+            if let Some(got) = sharpest(want, |limit| far_max(p1, p2, k, r, limit)) {
+                ratio.add(want, got.0);
+            }
+        }
+        println!("far sky, exact/bound {ratio:.3?}");
+        assert!(ratio.above <= 1.0 && ratio.above > 0.8 && ratio.n > 60);
+    }
+
+    /// Theorem 4 against the interpolation error of `1/(a - t)`, whose maximum on
+    /// the ellipse is at its real end, up to `|t| = 1 + 4e-6`.
+    #[test]
+    fn interpolation_theorem() {
+        fn check<const N: usize>(ratio: &mut Ratio) {
+            let fit = crate::maps::Fitter::<N>::new();
+            for a in [1.3, 2.0, 5.0, 12.0, 40.0] {
+                let f = |t: f64| 1.0 / (a - t);
+                let p = fit.fit(&fit.nodes.map(f));
+                let err = (0..=4000)
+                    .map(|i| (PI * i as f64 / 4000.0).cos() * (1.0 + 4e-6))
+                    .map(|t| (p.iter().rev().fold(0.0, |y, c| y * t + c) - f(t)).abs())
+                    .fold(0.0, f64::max);
+                // best ellipse inside the pole
+                let bound = (1..200)
+                    .map(|i| 1.2 + (parameter(a) - 1.2) * i as f64 / 200.0)
+                    .map(|r| chebyshev(1.0 / (a - 0.5 * (r + 1.0 / r)), r, N - 1))
+                    .fold(f64::MAX, f64::min);
+                if err > 1e-14 {
+                    ratio.add(err, bound);
+                }
+            }
+        }
+        let mut ratio = Ratio::NEW;
+        check::<4>(&mut ratio);
+        check::<7>(&mut ratio);
+        check::<10>(&mut ratio);
+        println!("interpolation error of 1/(a - t) over its bound: {ratio:.3?}");
+        assert!(ratio.above <= 0.1 && ratio.below > 0.01 && ratio.n > 10);
     }
 }

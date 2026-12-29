@@ -372,7 +372,15 @@ centre at `Y_c + sigma^2 P`,
 so `x_c/sin xi` hardly depends on the camera. `sky_sup` covers the
 `(sigma^2, P)` plane with boxes, `sigma = 0` included, and `far_max` the rest
 `sigma^2 <= 1e-3, P >= 200`. On each box the ellipse is covered by discs, and all
-quantities are bounded over disc and box together. Twelve tests repeat it. ∎
+quantities are bounded over disc and box together. Twelve tests `proof_*` repeat it
+and check that the boxes leave no centre and no camera out. ∎
+
+*How the bounds themselves are tested.* `bound::tests` evaluates the maps at complex
+arguments straight from (1.4), (1.5) and (6.2), by quadrature with `V'` from Newton's
+iteration, on random ellipses. On the real axis the quadrature agrees with the closed
+forms of section 2 and 3 to 6e-11. The largest value on an ellipse over its bound was
+0.64 (star), 0.34 (delay), 0.95 (sky) and 0.92 (far sky): never above 1, and not so
+small that a wrong factor could hide.
 
 *What the machine part is:* the sweeps run in `f64`, and each inequality is
 widened by a relative 1e-9. It is not interval arithmetic with directed rounding.
