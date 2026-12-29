@@ -60,7 +60,10 @@ fn errors(star: &Star, cam: &Camera, xy: (f64, f64), got: &Got, want: &reference
     let tol = forward + backward * sd;
     let mut e = [(0.0, tol); 8];
     e[0].0 = d(got.dir, want.dir);
-    e[1] = ((got.g / want.g - 1.0).abs(), forward);
+    // g ~ 1/(1 + s q sin Theta), q the sight line in radii of the star's disc
+    let spin = star.omega().abs() * star.radius() / exact::C_CGS * star.one_plus_z();
+    let kappa = star.b_max() / (cam.event().r / (1.0 - star.r_g() / cam.event().r).sqrt());
+    e[1] = ((got.g / want.g - 1.0).abs(), forward + if want.star { backward * spin / ((1.0 - spin) * kappa) } else { 0.0 });
     if want.star {
         let dl = (got.lon - want.lon).abs();
         let dl = dl.min(std::f64::consts::TAU - dl).abs();

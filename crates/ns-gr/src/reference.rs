@@ -50,9 +50,16 @@ pub(crate) struct Emission {
     pub frame: [f64; 2],
 }
 
+/// Rotation angle of the body axes at `t - delay`, reduced to one turn.
+pub(crate) fn phase(star: &Star, t: f64, delay: Dd) -> f64 {
+    let p = Dd::new(star.omega) * (Dd::new(t) - delay);
+    let turn = Dd::PI.scale(2.0);
+    (p - turn * Dd::new((p.hi / turn.hi).round())).hi
+}
+
 /// `n`: position on the sphere; `tau`: tangent of the ray there, toward the
 /// observer; `lhat = n x tau`; `(sa, ca)` of the static emission angle.
-pub(crate) fn emission(star: &Star, n: V3, tau: V3, lhat: V3, sa: f64, ca: f64, t_em: f64) -> Emission {
+pub(crate) fn emission(star: &Star, n: V3, tau: V3, lhat: V3, sa: f64, ca: f64, phase: f64) -> Emission {
     // static tetrad at the surface: energy and direction of the photon
     let e_r = star.one_plus_z();
     let q = P4(e_r, combine(e_r * ca, n, e_r * sa, tau, 0.0, n));
@@ -67,7 +74,6 @@ pub(crate) fn emission(star: &Star, n: V3, tau: V3, lhat: V3, sa: f64, ca: f64, 
     let k_em = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|ax| q.dot(boosted(us, ax)) / e_em);
 
     // body axes at the emission time
-    let phase = star.omega * t_em;
     let m2 = cross(axis, star.meridian);
     let bx = combine(phase.cos(), star.meridian, phase.sin(), m2, 0.0, axis);
     let by = combine(-phase.sin(), star.meridian, phase.cos(), m2, 0.0, axis);
@@ -144,11 +150,11 @@ pub fn trace_sight(star: &Star, cam: &Camera, n_cam: V3) -> Pixel {
     let psi = exact::psi(&ends, sa, ca);
     let (s, c) = psi.sin_cos();
     let n = combine(c.hi, r_hat, s.hi, t_hat, 0.0, r_hat);
-    let delay = (exact::light_time_rg(&ends, sa, ca) * Dd::new(star.rg) / Dd::new(C_CGS)).hi;
+    let delay = exact::light_time_rg(&ends, sa, ca) * Dd::new(star.rg) / Dd::new(C_CGS);
     // tangent of the ray at n: from n toward the camera in the orbit plane
     let tau = combine(s.hi, r_hat, -c.hi, t_hat, 0.0, r_hat);
     let lhat = cross(r_hat, scale(t_hat, -1.0)); // r x p / |r x p|
-    let em = emission(star, n, tau, lhat, sa.hi, ca.hi, ev.t - delay);
+    let em = emission(star, n, tau, lhat, sa.hi, ca.hi, phase(star, ev.t, delay));
 
     // parallel transport: the components of e_perp on the orbit-plane normal
     // and its companion in the plane are constant along the ray
@@ -178,7 +184,7 @@ pub fn trace_sight(star: &Star, cam: &Camera, n_cam: V3) -> Pixel {
         lon: em.lon(),
         cos_em: em.cos_em,
         k_body: em.k_body,
-        delay,
+        delay: delay.hi,
         pol: [(px * px - py * py) / pn, 2.0 * px * py / pn],
     }
 }

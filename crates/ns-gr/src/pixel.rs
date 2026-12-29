@@ -10,7 +10,7 @@
 use crate::maps::LogMap;
 use crate::real::Dd;
 use crate::simd::{Scalar, Vector, Wide};
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use std::sync::LazyLock;
 
 pub const RUN: usize = 128;
@@ -21,7 +21,7 @@ pub(crate) struct Atan {
     double: [f64; 12],
     single: [f64; 7],
 }
-static ATAN: LazyLock<Atan> = LazyLock::new(|| Atan { double: atan_coefficients(), single: atan_coefficients() });
+pub(crate) static ATAN: LazyLock<Atan> = LazyLock::new(|| Atan { double: atan_coefficients(), single: atan_coefficients() });
 
 /// Results of one run of pixels, structure of arrays. See API.md. Hand the same
 /// `RunOf` back for the next run unmodified: the kernel remembers which arrays
@@ -134,61 +134,70 @@ pub(crate) struct Literals<T> {
     pub tau: T,
     pub inv_tau: T,
 }
-pub(crate) const LITERALS: Literals<f64> = Literals {
-    one: 1.0,
-    atan: [-1.0 / 3.0, 0.2, -1.0 / 7.0, 1.0 / 9.0],
-    anchor_tan: ANCHOR_TAN,
-    tau: TAU,
-    inv_tau: 1.0 / TAU,
-};
 type Wides<V> = Consts<Wide<<V as Vector>::S>>;
 
 /// Keeps the products of the polarisation (sixth power of the distance from
 /// the centre) inside the range of `f32`.
 pub(crate) const POL_SCALE: f64 = (1u64 << 30) as f64;
 
-impl Consts<f64> {
-    pub fn cast<S: Scalar>(&self) -> Consts<Wide<S>> {
-        let f = Wide::<S>::of;
+impl<T> Consts<T> {
+    /// Apply `f` to every number.
+    pub fn map<U>(&self, f: impl Fn(&T) -> U) -> Consts<U> {
+        let f = &f;
+        let two = |a: &[T; 2]| [f(&a[0]), f(&a[1])];
+        let three = |a: &[T; 3]| [f(&a[0]), f(&a[1]), f(&a[2])];
+        let four = |a: &[T; 4]| [f(&a[0]), f(&a[1]), f(&a[2]), f(&a[3])];
         let l = &self.lit;
         Consts {
-            form: self.form.map(|a| a.map(f)),
-            near: self.near.map(f),
-            kappa2: f(self.kappa2),
-            irt_fc: f(self.irt_fc),
-            axes: self.axes.map(|a| a.map(f)),
-            st: f(self.st),
-            ct: f(self.ct),
-            lon0: f(self.lon0),
-            lon0_sc: self.lon0_sc.map(f),
-            lk: f(self.lk),
-            lk_st: f(self.lk_st),
-            lk_ct: f(self.lk_ct),
-            er: f(self.er),
-            s: f(self.s),
-            s_lk_st: f(self.s_lk_st),
-            er_s: f(self.er_s),
-            er_s_st: f(self.er_s_st),
-            sq: f(self.sq),
-            half_sq: f(self.half_sq),
-            phase: f(self.phase),
-            delay0: f(self.delay0),
-            delay1: f(self.delay1),
-            legs: self.legs.map(|a| a.map(f)),
-            u_star0: f(self.u_star0),
-            u_star_max: Wide([S::of(self.u_star_max).next_down(); 8]),
-            y_sky0: f(self.y_sky0),
-            u_sky_min: f(self.u_sky_min),
-            u_sky_max: Wide([S::of(self.u_sky_max).next_down(); 8]),
-            invf: f(self.invf),
+            form: [four(&self.form[0]), four(&self.form[1]), four(&self.form[2]), four(&self.form[3])],
+            near: two(&self.near),
+            kappa2: f(&self.kappa2),
+            irt_fc: f(&self.irt_fc),
+            axes: [three(&self.axes[0]), three(&self.axes[1]), three(&self.axes[2])],
+            st: f(&self.st),
+            ct: f(&self.ct),
+            lon0: f(&self.lon0),
+            lon0_sc: two(&self.lon0_sc),
+            lk: f(&self.lk),
+            lk_st: f(&self.lk_st),
+            lk_ct: f(&self.lk_ct),
+            er: f(&self.er),
+            s: f(&self.s),
+            s_lk_st: f(&self.s_lk_st),
+            er_s: f(&self.er_s),
+            er_s_st: f(&self.er_s_st),
+            sq: f(&self.sq),
+            half_sq: f(&self.half_sq),
+            phase: f(&self.phase),
+            delay0: f(&self.delay0),
+            delay1: f(&self.delay1),
+            legs: [two(&self.legs[0]), two(&self.legs[1]), two(&self.legs[2])],
+            u_star0: f(&self.u_star0),
+            u_star_max: f(&self.u_star_max),
+            y_sky0: f(&self.y_sky0),
+            u_sky_min: f(&self.u_sky_min),
+            u_sky_max: f(&self.u_sky_max),
+            invf: f(&self.invf),
             lit: Literals {
-                one: f(l.one),
-                atan: l.atan.map(f),
-                anchor_tan: f(if S::FRACTION == 52 { l.anchor_tan } else { ANCHOR_TAN32 }),
-                tau: f(l.tau),
-                inv_tau: f(l.inv_tau),
+                one: f(&l.one),
+                atan: four(&l.atan),
+                anchor_tan: f(&l.anchor_tan),
+                tau: f(&l.tau),
+                inv_tau: f(&l.inv_tau),
             },
         }
+    }
+}
+impl Consts<f64> {
+    pub fn cast<S: Scalar>(&self) -> Consts<Wide<S>> {
+        let mut c = self.map(|x| Wide::<S>::of(*x));
+        // the last argument that is inside the last piece
+        c.u_star_max = Wide([S::of(self.u_star_max).next_down(); 8]);
+        c.u_sky_max = Wide([S::of(self.u_sky_max).next_down(); 8]);
+        if S::FRACTION != 52 {
+            c.lit.anchor_tan = Wide::of(ANCHOR_TAN32);
+        }
+        c
     }
 }
 
@@ -244,18 +253,18 @@ pub(crate) trait Source<V: Vector> {
 
 /// What a row of pinhole pixels has in common: the constant parts of `K` and
 /// of the polarisation coefficients (see [`Sight`]).
-struct RowParts {
-    k: [f64; 4],
-    h2: f64,
+struct RowParts<T> {
+    k: [T; 4],
+    h2: T,
     /// `az = legs + n_right slope`
-    legs: [f64; 2],
-    slope: [f64; 2],
-    bz: [f64; 2],
+    legs: [T; 2],
+    slope: [T; 2],
+    bz: [T; 2],
 }
 #[inline(always)]
-fn row_parts(c: &Consts<f64>, y: f64) -> RowParts {
+fn row_parts<T: Scalar>(c: &Consts<T>, y: T) -> RowParts<T> {
     let (m, g) = (&c.form, &c.legs);
-    let h2 = y * y + 1.0;
+    let h2 = y * y + T::of(1.0);
     RowParts {
         k: [m[0][1] * y + m[0][2], m[1][1] * y + m[1][2], m[2][1] * y + m[2][2], m[3][1] * y + m[3][2]],
         h2,
@@ -271,18 +280,18 @@ const NUDGE: f64 = 1e-30;
 const NUDGE32: f64 = 1e-8;
 
 /// A row of pinhole pixels in `f64`.
-pub(crate) struct Row {
-    x0: f64,
-    p: RowParts,
+pub(crate) struct Row<T> {
+    x0: T,
+    p: RowParts<T>,
 }
-impl Row {
+impl<T: Scalar> Row<T> {
     /// `x0`, `y`: image position of the first pixel in focal lengths.
     #[inline(always)]
-    pub fn new(c: &Consts<f64>, x0: f64, y: f64) -> Row {
+    pub fn new(c: &Consts<T>, x0: T, y: T) -> Self {
         Row { x0, p: row_parts(c, y) }
     }
 }
-impl<V: Vector<S = f64>> Source<V> for Row {
+impl<V: Vector> Source<V> for Row<V::S> {
     #[inline(always)]
     fn sight(&self, _: usize, pos: V, c: &Wides<V>) -> Sight<V> {
         let (s, w) = (V::splat, V::wide);
@@ -301,75 +310,75 @@ impl<V: Vector<S = f64>> Source<V> for Row {
     }
 }
 
-/// A row of pinhole pixels in `f32`: everything at the middle of the run is
-/// computed in `f64`, the pixels only add the change from there. So the
-/// position on the star's disc keeps the relative precision of `f32` however
-/// small the star is on the sky.
-pub(crate) struct Row32 {
+/// A row of pinhole pixels in the short format `T` (`f32`): everything at the
+/// middle of the run is computed in the long format `D` (`f64`), the pixels
+/// only add the change from there. So the position on the star's disc keeps the
+/// relative precision of `T` however small the star is on the sky.
+pub(crate) struct Row32<T> {
     /// `n_right` and `|n|` in the middle of the run
-    x: f32,
-    l: f32,
+    x: T,
+    l: T,
     /// half a run in focal lengths
-    half: f32,
+    half: T,
     /// `|n| - l` in powers of the distance from the middle
-    dl: [f32; 6],
-    k: [f32; 4],
-    legs: [f32; 2],
-    slope: [f32; 2],
-    bz: [f32; 2],
+    dl: [T; 6],
+    pub k: [T; 4],
+    legs: [T; 2],
+    slope: [T; 2],
+    bz: [T; 2],
 }
 /// Largest half length of a run in focal lengths that [`Row32`] takes: the
 /// first omitted term of `|n|` is below `2/13 0.092^7 = 9e-9`.
 pub(crate) const ROW32_MAX: f64 = 0.092;
-impl Row32 {
+impl<T: Scalar> Row32<T> {
     #[inline(always)]
-    pub fn new(c: &Consts<f64>, x0: f64, y: f64) -> Row32 {
+    pub fn new<D: Scalar>(c: &Consts<D>, x0: D, y: D) -> Self {
         let RowParts { k: r, h2, legs, slope, bz } = row_parts(c, y);
+        let f = D::of;
         // the lanes subtract the rounded product, so the middle is where that puts it
-        let half = ((RUN / 2) as f64 * c.invf) as f32;
-        let x = x0 + half as f64;
-        let l = (x * x + h2).sqrt();
+        let half: T = (f((RUN / 2) as f64) * c.invf).cast();
+        let x = x0 + half.cast();
+        let l = (x * x + h2).root();
         // sqrt(1 + 2 u s + s^2) = 1 + sum (-1)^n (P_{n-2}(u) - P_n(u))/(2n - 1) s^n
-        let i = 1.0 / l;
+        let i = f(1.0) / l;
         let u = x * i;
         let (u2, w) = (u * u, h2 * i * i);
         let mut dl = [
             u,
-            0.5 * w,
-            -0.5 * u * w,
-            0.125 * w * (5.0 * u2 - 1.0),
-            -0.125 * u * w * (7.0 * u2 - 3.0),
-            0.0625 * w * ((21.0 * u2 - 14.0) * u2 + 1.0),
+            f(0.5) * w,
+            f(-0.5) * u * w,
+            f(0.125) * w * (f(5.0) * u2 - f(1.0)),
+            f(-0.125) * u * w * (f(7.0) * u2 - f(3.0)),
+            f(0.0625) * w * ((f(21.0) * u2 - f(14.0)) * u2 + f(1.0)),
         ];
         let mut q = i;
         let mut n = 1;
         while n < 6 {
-            dl[n] *= q;
-            q *= i;
+            dl[n] = dl[n] * q;
+            q = q * i;
             n += 1;
         }
         let m = &c.form;
-        let mut k = [0.0f32; 4];
+        let mut k = [T::of(0.0); 4];
         let mut j = 0;
         while j < 4 {
-            k[j] = (m[j][0] * x + r[j] + m[j][3] * l) as f32;
+            k[j] = (m[j][0] * x + r[j] + m[j][3] * l).cast();
             j += 1;
         }
-        k[1] += NUDGE32 as f32;
-        let f = |a: [f64; 2]| [a[0] as f32, a[1] as f32];
+        k[1] = k[1] + T::of(NUDGE32);
         Row32 {
-            x: x as f32,
-            l: l as f32,
+            x: x.cast(),
+            l: l.cast(),
             half,
-            dl: [dl[0] as f32, dl[1] as f32, dl[2] as f32, dl[3] as f32, dl[4] as f32, dl[5] as f32],
+            dl: [dl[0].cast(), dl[1].cast(), dl[2].cast(), dl[3].cast(), dl[4].cast(), dl[5].cast()],
             k,
-            legs: f(legs),
-            slope: f(slope),
-            bz: f(bz),
+            legs: [legs[0].cast(), legs[1].cast()],
+            slope: [slope[0].cast(), slope[1].cast()],
+            bz: [bz[0].cast(), bz[1].cast()],
         }
     }
 }
-impl<V: Vector<S = f32>> Source<V> for Row32 {
+impl<V: Vector> Source<V> for Row32<V::S> {
     #[inline(always)]
     fn sight(&self, _: usize, pos: V, c: &Wides<V>) -> Sight<V> {
         let (s, w) = (V::splat, V::wide);
@@ -391,8 +400,8 @@ impl<V: Vector<S = f32>> Source<V> for Row32 {
 }
 
 /// Unit sight vectors in camera axes.
-pub(crate) struct Sights(pub [[f64; RUN]; 3]);
-impl<V: Vector<S = f64>> Source<V> for Sights {
+pub(crate) struct Sights<T>(pub [[T; RUN]; 3]);
+impl<V: Vector> Source<V> for Sights<V::S> {
     #[inline(always)]
     fn sight(&self, i: usize, _: V, c: &Wides<V>) -> Sight<V> {
         let w = V::wide;
@@ -417,7 +426,7 @@ impl<V: Vector<S = f64>> Source<V> for Sights {
 }
 /// Unit sight vectors of image positions in focal lengths.
 #[inline(always)]
-pub(crate) fn project<V: Vector<S = f64>>(x: &[f64; RUN], y: &[f64; RUN], equidistant: bool, out: &mut Sights) {
+pub(crate) fn project<V: Vector>(x: &[V::S; RUN], y: &[V::S; RUN], equidistant: bool, out: &mut Sights<V::S>) {
     let one = V::lit(1.0);
     for i in (0..RUN).step_by(V::N) {
         let (x, y) = (V::load(&x[i..]), V::load(&y[i..]));
@@ -605,7 +614,7 @@ fn slack<V: Vector>(r: &[V; 4], c: &Wides<V>) -> V {
 }
 /// `(n1/d1, n2/d2, 1/n)`; one shared division when the range allows it.
 #[inline(always)]
-fn quotients<V: Vector>(n1: V, d1: V, n2: V, d2: V, pn: V, c: &Wides<V>) -> [V; 3] {
+pub(crate) fn quotients<V: Vector>(n1: V, d1: V, n2: V, d2: V, pn: V, c: &Wides<V>) -> [V; 3] {
     let one = V::wide(&c.lit.one);
     let d12 = d1.mul(d2);
     let (id, ip) = if V::S::FRACTION == 52 {
@@ -650,7 +659,7 @@ fn angles<V: Vector>(p: &Star4<V>, anchor: &mut Option<Anchor<V>>, atan: &Atan, 
 /// `a + atan t`, `|t| <= 0.05`: the first omitted term is `t^11/11 < 5e-16 t`
 /// in `f64`; `f32` goes to 0.15, where it is `t^9/9 < 3e-8 t`.
 #[inline(always)]
-fn atan_short<V: Vector>(t: V, a: V, c: &Wides<V>) -> V {
+pub(crate) fn atan_short<V: Vector>(t: V, a: V, c: &Wides<V>) -> V {
     let (s, k) = (V::wide, &c.lit.atan);
     let z = t.mul(t);
     let p = if V::S::FRACTION == 52 {
@@ -845,9 +854,12 @@ fn put_over<V: Vector>(a: &mut [V::S; RUN], o: usize, v: V, mask: Option<V>) {
     v.store(&mut a[o..]);
 }
 
+/// Largest turn of the star during the light-time spread of its disc, rad. The
+/// first omitted term of the cosine is `1.2^20/20! = 1.6e-17`.
+pub(crate) const SPAN_MAX: f64 = 1.2;
 /// `(sin d, cos d)`: Taylor to rounding for the spans of [`Spin`].
 #[inline(always)]
-fn sin_cos_small<V: Vector>(d: V, spin: Spin) -> (V, V) {
+pub(crate) fn sin_cos_small<V: Vector>(d: V, spin: Spin) -> (V, V) {
     let s = V::lit;
     let q = d.mul(d);
     let (mut a, mut b) = (s(1.0), s(1.0));
@@ -880,14 +892,14 @@ fn cos_sinc_sqrt<V: Vector>(q: V) -> (V, V) {
     (b, a)
 }
 
-const TAN_PI_8: f64 = 0.414_213_562_373_095_05;
+pub(crate) const TAN_PI_8: f64 = 0.414_213_562_373_095_05;
 
 #[derive(Clone, Copy)]
-struct AtanFlags<V> {
-    big: V,
-    swap: V,
-    neg_x: V,
-    sign: V,
+pub(crate) struct AtanFlags<V> {
+    pub big: V,
+    pub swap: V,
+    pub neg_x: V,
+    pub sign: V,
 }
 /// `atan2(y, x)` reduced to `atan(num/den) + constants`, `|num/den| <= tan(pi/8)`.
 #[inline(always)]
@@ -900,12 +912,15 @@ fn atan_reduce<V: Vector>(y: V, x: V) -> (V, V, AtanFlags<V>) {
     let floor = if V::S::FRACTION == 52 { 1e-60 } else { 1e-18 };
     let (mx, mn) = (ax.max(ay).max(s(floor)), ax.min(ay));
     let big = mn.gt(mx.mul(s(TAN_PI_8)));
-    let num = mn.sub(mx.and(big));
-    let den = mx.add(mn.and(big));
+    let (num, den) = atan_quotient(mx, mn, big);
     (num, den, AtanFlags { big, swap, neg_x: x.and(sgn), sign: y.and(sgn) })
 }
 #[inline(always)]
-fn atan_finish<V: Vector>(t: V, f: AtanFlags<V>, c: &Atan) -> V {
+pub(crate) fn atan_quotient<V: Vector>(mx: V, mn: V, big: V) -> (V, V) {
+    (mn.sub(mx.and(big)), mx.add(mn.and(big)))
+}
+#[inline(always)]
+pub(crate) fn atan_finish<V: Vector>(t: V, f: AtanFlags<V>, c: &Atan) -> V {
     let s = V::lit;
     let z = t.mul(t);
     let p = if V::S::FRACTION == 52 { horner(z, &c.double) } else { horner(z, &c.single) };

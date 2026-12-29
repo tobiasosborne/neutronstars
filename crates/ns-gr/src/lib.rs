@@ -12,6 +12,7 @@ pub mod orbit;
 pub mod pixel;
 pub mod real;
 pub mod reference;
+mod setup;
 pub mod simd;
 pub mod star;
 pub mod vec3;

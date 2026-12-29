@@ -39,6 +39,8 @@ pub fn scenes() -> Vec<(&'static str, Star, Camera)> {
     v.push(("close, 0.4 c", rx, Camera::new(&rx, &o, -2e-5, Pointing::TrackStar { roll: 1.0 }, Projection::Equidistant { f_px: 400.0 }, 1920, 1080)));
     let o = Orbit::new(&fast, 0.1, 3e6, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     v.push(("millisecond pulsar", fast, Camera::new(&fast, &o, 5e-5, Pointing::TrackStar { roll: 0.0 }, pin(700.0), 1920, 1080)));
+    let o = Orbit::new(&fast, 0.01, 1e10, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    v.push(("millisecond pulsar, 1e5 km", fast, Camera::new(&fast, &o, 5.0, Pointing::TrackStar { roll: 0.0 }, pin(4e6), 1920, 1080)));
     let o = Orbit::new(&tight, 0.02, 8e6, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
     v.push(("R = 1.6 r_g", tight, Camera::new(&tight, &o, 1e-5, Pointing::TrackStar { roll: 0.0 }, pin(3000.0), 1920, 1080)));
     let ev = CameraEvent::static_at(&rx, 1.2e6 * (1.0 + 1e-6), [0.0, 0.6, 0.8]);

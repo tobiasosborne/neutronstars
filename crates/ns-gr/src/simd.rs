@@ -3,9 +3,23 @@
 //! order (with `mul_add`), so both give identical bits.
 use crate::maps::LogMap;
 use std::fmt::Debug;
+use std::ops::{Add, Div, Mul, Neg, Sub};
 
 /// Storage format of a kernel.
-pub trait Scalar: Copy + Debug + PartialEq + PartialOrd + Send + Sync + 'static {
+pub trait Scalar:
+    Copy
+    + Debug
+    + PartialEq
+    + PartialOrd
+    + Add<Output = Self>
+    + Sub<Output = Self>
+    + Mul<Output = Self>
+    + Div<Output = Self>
+    + Neg<Output = Self>
+    + Send
+    + Sync
+    + 'static
+{
     /// Mask word of `Run::hit`.
     type Mask: Copy + Debug + PartialEq + Send + Sync + 'static;
     const HIT: Self::Mask;
@@ -26,6 +40,20 @@ pub trait Scalar: Copy + Debug + PartialEq + PartialOrd + Send + Sync + 'static 
     fn arith(self, o: Self, op: Op) -> Self;
     fn mask(b: bool) -> Self;
     fn negative(self) -> bool;
+    /// Convert to another format. The audit scalar carries its bounds along.
+    #[inline(always)]
+    fn cast<T: Scalar>(self) -> T {
+        T::with_bounds(self.bounds())
+    }
+    /// `[lowest exact value, highest exact value, error]`
+    #[inline(always)]
+    fn bounds(self) -> [f64; 3] {
+        [self.val(), self.val(), 0.0]
+    }
+    #[inline(always)]
+    fn with_bounds(b: [f64; 3]) -> Self {
+        Self::of(b[0])
+    }
 }
 #[derive(Clone, Copy)]
 pub enum Op {
@@ -36,6 +64,8 @@ pub enum Op {
     And,
     AndNot,
     Xor,
+    Min,
+    Max,
 }
 
 macro_rules! scalar {
@@ -88,6 +118,8 @@ macro_rules! scalar {
                     Op::And => <$t>::from_bits(self.to_bits() & o.to_bits()),
                     Op::AndNot => <$t>::from_bits(self.to_bits() & !o.to_bits()),
                     Op::Xor => <$t>::from_bits(self.to_bits() ^ o.to_bits()),
+                    Op::Min => if self < o { self } else { o },
+                    Op::Max => if self > o { self } else { o },
                 }
             }
             #[inline(always)]
@@ -376,10 +408,10 @@ impl<S: Scalar, const N: usize> Vector for Portable<S, N> {
         Portable(self.0.map(S::root))
     }
     fn min(self, o: Self) -> Self {
-        zip!(self, o, |a: S, b: S| if a < b { a } else { b })
+        zip!(self, o, |a: S, b| a.arith(b, Op::Min))
     }
     fn max(self, o: Self) -> Self {
-        zip!(self, o, |a: S, b: S| if a > b { a } else { b })
+        zip!(self, o, |a: S, b| a.arith(b, Op::Max))
     }
     fn gt(self, o: Self) -> Self {
         zip!(self, o, |a, b| S::mask(a > b))
