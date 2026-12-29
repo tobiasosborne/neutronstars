@@ -316,6 +316,12 @@ Laurent coefficients are half the Chebyshev coefficients `a_k` of `f`, so
 or 0. So interpolation replaces each such `a_k T_k` by a term no larger, and the
 error is at most `2 sum_{k>n} |a_k| <= 4 M r^(-n)/(r - 1)`. ∎
 
+The argument reaches a little beyond 1. The middle of a piece is rounded to the format
+of the map, by at most `2^-24` of a distance that is at most 65 half lengths, so
+`|t| <= 1 + 4e-6`. There `T_k(t) <= cosh(k arcosh |t|) <= cosh(2.83e-3 k)`, and the sum
+of `r^-k (1 + T_k)` over `k >= n` grows by a factor below 1.0006 for `r >= 1.2`,
+`n <= 10`. `bound::chebyshev` carries the factor and asserts the two conditions.
+
 **Where the maps are singular.** `cos psi`, `sin psi/sin alpha` and `T` are functions of
 `w = cos alpha` (even in `alpha`); `cos Phi`, `sin Phi/sin xi` of `Y`. By (1.4) they are
 analytic as long as `|x sin c/sin eta| < X_CRIT` on some path. What stops them is the
@@ -388,7 +394,10 @@ against section 2 and 3. `L` is the maximum of a sum over a grid of 2000 angles;
 in `cos a` each summand has degree `n`, so between grid points the sum changes by
 at most `n` times its maximum per radian, and `L <= grid max/(1 - n step/2)`.
 
-**(b) Rounding.** The kernel is generic over its scalar. `audit::Iv` is a scalar that
+**(b) Rounding.** Two properties of the scalar matter where intervals
+cancel: a square is never negative, and a fused product is widened by its own rounding
+before the sum is taken. Literals that are not short binary fractions count half a unit
+of `f64`; a value beyond the range of the format is refused. The kernel is generic over its scalar. `audit::Iv` is a scalar that
 carries an interval for the exact value and a bound for the distance of the
 computed one, and applies `fl(x op y) = (x op y)(1 + d)`, `|d| <= u`, at each operation.
 The audit runs *the kernel's own functions* on boxes that cover all pixels: 8 x 8
@@ -397,17 +406,41 @@ the rest. The bounds are computed in `f64` and widened by 4e-16 relative at each
 step. Errors of the forms do not depend on where the star is, so they are taken
 as absolute errors `e_q, e_E, e_K` over the smallest `E = gamma (1 - v)`.
 
-**(c) Which sight line.** The errors of the forms are explained as a displacement.
-- `cos alpha >= 1/2`: take the line with the computed `q/E`. It is `e_q + e_E` limb
-  radii away. `cos alpha` from (5.1) then differs from the exact one of that line by
-  rounding only.
+**(c) Which sight line.** The errors of the forms are explained as a displacement of
+the sight line. With `sin xi = kappa |q|/E`, a radial step `d` in `|q|/E` is a step of
+`kappa d/cos xi` in `xi`, and a step `d` across the plane of the ray turns the sight line
+by at most `kappa d`. `cos xi` is taken at the smallest value it has in the box and
+after the step.
+- `cos alpha >= 1/2`: take the line with the computed `q/E`, `e = e_q + e_E` away in
+  `q/E`. `cos alpha` from (5.1) then differs from the exact one of that line by rounding
+  only.
 - `cos alpha < 1/2`: take the line with the computed `cos alpha` and the azimuth of
-  `q`. If `nu` is the error of (5.1) over `E^2`, it is `nu/(2 sin alpha)` away
-  radially. No square root of an error appears, so the limb costs nothing.
-- Sky, `Y < 1.6`: the line with the computed `Y`, `e_Y/sin xi` away. `Y > 1.6`: the line
-  with the computed `q`, since `Y` loses its meaning as a coordinate at the antipode.
+  `q`. No square root of an error appears, so the limb costs nothing.
+  Far from the star (`kappa^2 <= 1/2`), if `nu` is the error of (5.1) over `E^2`, the
+  step is `nu/(2 sin alpha - nu)` radially *plus* `e` (radial and azimuthal errors come from
+  the same `q`, so they are added, not combined as a hypotenuse).
+  Near the star `cos alpha` follows from `K_in/E = cos xi` alone. An error `dk` of `cos xi`
+  is `dk/(kappa sin alpha - dk)` in `xi`, and independent of `q`, so here the
+  hypotenuse with `kappa e` is right. `dk` contains 3.1 roundings for the products in
+  between.
+- Sky, `Y < 1.6`: the line with the computed `Y`. If `Y` is off by `y`, `xi` is off by the
+  `h` with `y >= h (sin xi - h)`, that is `h <= (y/sin xi)(1 + 1.4 z)` for
+  `z = y/sin^2 xi <= 1/8`, and for larger `z`, where `xi < pi/2`, by `y = 1 - cos h`,
+  `h <= 1.12 sqrt(2 y)`. For `Y >= 1` the step `kappa slip` of `q` across the plane adds
+  as a hypotenuse.
+- Sky, `Y > 1.6`: the line with the computed `q`, since `Y` loses its meaning as a
+  coordinate at the antipode.
 - Near the centre and the antipode boxes are geometric down to `sin = 1e-9`. Closer
   in, the only error that grows, that of `sin psi/sin alpha`, meets the factor `q`.
+- The camera sky is the static sky aberrated: a small angle grows by at most
+  `gamma (1 + beta)`, and `E` changes by at most `gamma^2 beta (1 + beta)` per radian.
+
+*Sight lines.* The rows of the image are audited as the rows compute them. In `f64`
+the audit also covers unit vectors in **every** direction of the sky, at the rounding
+that `trace_sights` (3.5 units) and `trace_points` (10.5 units, counted as 11) can have,
+and equidistant positions in the whole disc of field angle `pi`. So the certificate of
+`f64` holds for any sight line, inside the image or not. The certificate of `f32` holds for
+the rows of the image, which is all that `trace_run32` accepts.
 
 **(d) Errors that pass a rotation.** The position on the body is an isometric image
 of `(cos psi, sin alpha (sin psi/sin alpha))`, so the map error enters its length
@@ -416,9 +449,30 @@ once, not once per component. `k'` is linear in the position with norm at most
 
 **(e) Angles.** `colat` and `lon` add up to 15 (`f64`) or 3 (`f32`) short steps to one
 full arc tangent; `angle_errors` audits both. The same bound holds in all frames.
+The short step is taken only where all its tangents exist and are small: at the spin
+axis itself there is no azimuth to start from, and the full arc tangent decides.
+The certificate is for `lon` times `sin(colat)`: a position that is off by `p`
+at a distance `rho` from the axis changes the longitude by `asin(p/rho)`, or by up to `pi`
+when `p > rho`; both are at most `pi p/rho`, and that is what is certified.
+
+**(e') Polarisation at the centre of the disc.** `(cos 2 chi, sin 2 chi)` divides by
+`|(a, b)|^2`, which falls like the sixth power of the distance from the centre. The
+error is certified relative to `sqrt(1 - cos_em^2) sqrt(1 - n_right^2)`, the size
+that a finite displacement leaves it. The floor that keeps the division finite is
+1e-200 in `f64`: a floor of 1e-37 replaced the direction by zero within 7e-10 limb
+radii of the centre.
 
 **(f) Homogeneity.** All outputs are homogeneous of degree 0 in `(q, K_in, E, |n|)`, so
 the boxes are audited at `E = 1`.
+
+**Range of the `f32` rows.** Single precision has no exponent to spare and its
+displacement grows like `gamma^3`. Frames with a field angle beyond 86 degrees,
+`gamma > 2`, `r > 1e12 R` or a focal length below 696 px are traced in `f64` and
+rounded; `certificate32` then is the `f64` one plus one `f32` rounding.
+
+**What it costs to be fast.** The shift on the sky is a few `1e-14` rad in slow
+frames and grows like `gamma^3` (1.1e-4 rad at `gamma = 1e3`). Near `gamma = 1e7` the forms
+have lost all digits and the certificate refuses instead of returning a number.
 
 A test feeds random programs to `Iv` and checks enclosure; `fast_path.rs` compares
 the kernels pixel by pixel with a double-double reference and allows exactly the

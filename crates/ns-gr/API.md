@@ -1,4 +1,4 @@
-# ns-gr — API contract (v0.5, 2026-12-29, lane `gr`)
+# ns-gr — API contract (v0.6, 2026-12-29, lane `gr`)
 
 Everything geometric between an emitting point on the star and a pixel of a
 free-falling camera. Written before the code so that `render` and `surf` can
@@ -30,8 +30,13 @@ start. Names below are frozen unless the log at the bottom says otherwise.
 - **Emission angle** is measured in the **co-rotating** surface frame from the
   outward normal. `cos_em ∈ [0, 1]`. That is the angle atmosphere models want.
 - Out-of-domain input panics with the offending numbers (rule 5).
-  Domain: `R > 1.5 r_g`, `r_cam > R`, `|v_surface| < c`. The certified maps
-  behind `Frame::trace_*`, `images` and `disc` need `R >= 1.6 r_g`.
+  Domain: `R > 1.5 r_g`, `r_cam > R`, `|v_surface| < c`. `Frame::new` needs
+  `R >= 1.6 r_g`, and a star that turns by at most 1.2 rad during the light-time
+  spread of its disc (1.4 solar masses, 12 km: 6.8e-5 s, so up to 1.75e4 rad/s; the
+  equator reaches c at 2.0e4 rad/s).
+- **Frame dragging is left out.** For moment of inertia `I = M R^2` it would move the
+  image by 3.6e-5 / 2.5e-5 / 1.7e-5 / 1.0e-5 disc radii at `R = 1.6 / 2 / 2.7 / 4 r_g`
+  for the 7.055 s spin, and change `g` by as much. Both grow in proportion to the spin.
 
 ## Star
 
@@ -119,9 +124,12 @@ impl Frame {
     /// Trace `len <= RUN` pixels of row `j` starting at column `i0`.
     /// Pixel centres. `&self`, no allocation, no shared state: call it from any thread.
     pub fn trace_run(&self, i0: u32, j: u32, len: usize, out: &mut Run);
-    /// The same in single precision, about twice as fast. Accuracy: 1e-6 plus a
-    /// few 1e-7 of the star's angular radius of sight-line displacement, which is
-    /// far below a pixel and below 16-bit colour. `coverage` stays f64.
+    /// The same in single precision, about twice as fast. Accuracy: what
+    /// `certificate32` says, in typical frames 1e-5 rad for directions, 2e-6 in g and
+    /// 2e-6 of the limb radius of sight-line displacement, 1e-3 pixel for a limb of 500.
+    /// What f32 cannot hold is traced in f64 and rounded (same results, f64 speed):
+    /// focal length < 696 px, field angle > 86 deg, equidistant images,
+    /// gamma > 2, r > 1e12 R. `coverage` stays f64.
     pub fn trace_run32(&self, i0: u32, j: u32, len: usize, out: &mut Run32);
     /// Skip `k_body` and, on star pixels, `dir`: those entries are then
     /// meaningless. Everything else is written. Faster.
@@ -129,9 +137,11 @@ impl Frame {
     /// The maps are compiled at first use. Call this (single = f32 tier) before
     /// handing the frame to a thread pool, or the first thread pays.
     pub fn warm_up(&self, single: bool);
-    /// Same for arbitrary sub-pixel positions (adaptive antialiasing).
+    /// Same for arbitrary sub-pixel positions (adaptive antialiasing), inside the
+    /// image or not. Equidistant: field angle <= pi. Pinhole: < 1e100 focal lengths.
     pub fn trace_points(&self, xs: &[f64], ys: &[f64], out: &mut Run);
-    /// Same for unit sight directions in camera axes.
+    /// Same for unit sight directions in camera axes. A length within 1e-12 of 1
+    /// is divided out, anything else is refused.
     pub fn trace_sights(&self, n: &[[f64; 3]], out: &mut Run);
     /// Rigorous bound on the error of every output of trace_run for this frame.
     pub fn certificate(&self) -> Certificate;
@@ -157,8 +167,9 @@ pub struct Run {
     pub g: [f64; RUN],             // nu_cam/nu_em (star) or nu_cam/nu_inf (sky)
     // star pixels only (0 on sky pixels):
     pub colat: [f64; RUN],         // rad, from the spin axis
-    pub lon: [f64; RUN],           // rad, body longitude in (-pi, pi]
-    pub cos_em: [f64; RUN],        // co-rotating emission cosine
+    pub lon: [f64; RUN],           // rad, body longitude, |lon| <= pi rounded to the format
+                                   // (f32: 3.1415927, which is above pi); any value on the axis
+    pub cos_em: [f64; RUN],        // co-rotating emission cosine, 0 <= cos_em <= 1
     pub k_body: [[f64; RUN]; 3],   // co-rotating photon direction at emission, B axes
     pub delay: [f64; RUN],         // t_cam - t_em, s (Schwarzschild time)
     pub pol: [[f64; RUN]; 2],      // (cos 2χ, sin 2χ), see Polarisation
@@ -266,12 +277,21 @@ impl Frame {
     pub fn certificate32(&self) -> Certificate; // of trace_run32
 }
 ```
-**Meaning.** For every pixel there is a sight line within `shift_*` of the nominal
-one for which every output is the exact one up to the errors listed. The shift
+**Meaning.** For every sight line there is another one within `shift_*` of it
+for which every output is the exact one up to the errors listed. The shift
 is stated apart because at the limb the slope of the map is infinite: no kernel
-in any precision can promise a flat error there. Sizes over 120 random frames of
-the whole domain: 4e-13 rad (f64), 3e-5 rad (f32) at worst; see
-`tests/certificate.rs`. The theorem behind it is in `DERIVATION.md`.
+in any precision can promise a flat error there.
+
+- `certificate` holds for `trace_run`, `trace_points` and `trace_sights`, for any sight
+  line, inside the image or not. `certificate32` holds for `trace_run32`.
+- Sizes. Largest value in 120 random frames (`1.6 <= R/r_g <= 40`, `r - R` from `1e-6 R` to
+  `1e6 R`, speeds to 0.6 c, equator to 0.3 c), f64 / f32: `direction` 4.5e-13 / 3.3e-5,
+  `angles` 3.3e-13 / 3.4e-5, `cos_em` 6.8e-14 / 9.3e-6, `g_rel` 8.2e-14 / 1.3e-5,
+  `delay` 1.1e-13 / 1.1e-5 of `r/c`, `pol` 4.1e-15 / 6.8e-7, `shift_sky`
+  1.0e-13 / 1.8e-5 rad. Limits that a test keeps: `tests/certificate.rs`.
+- `shift_*` grows like `gamma^3` (`shift_sky` 1.1e-4 rad at `gamma = 1e3`, f64). Near
+  `gamma = 1e7` no digit is left and `certificate` panics instead of returning a number.
+- The theorem and its proof are in `DERIVATION.md`, sections 6 and 7.
 
 ## Change log
 - v0.1 first contract.
@@ -286,3 +306,7 @@ the whole domain: 4e-13 rad (f64), 3e-5 rad (f32) at worst; see
 - v0.5 `Certificate` has the fields above (`shift_star`, `shift_sky` and
   `coefficients` are new, `pol` has a denominator), `certificate32`,
   `Camera::turned`.
+- v0.6 no name changed. The certificate covers every sight line, not only those of the
+  image. `trace_sights` divides by the length. `cos_em <= 1` strictly. `Frame::new`
+  refuses `R < 1.6 r_g` itself. `trace_run32` falls back to f64 in more cases (listed
+  there). The accuracy of f32 is stated by the certificate; "1e-6" was too good.

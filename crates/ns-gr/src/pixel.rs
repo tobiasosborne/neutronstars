@@ -338,11 +338,11 @@ impl<T: Scalar> Row32<T> {
         // the lanes subtract the rounded product, so the middle is where that puts it
         let half: T = (f((RUN / 2) as f64) * c.invf).cast();
         let x = x0 + half.cast();
-        let l = (x * x + h2).root();
+        let l = (x.square() + h2).root();
         // sqrt(1 + 2 u s + s^2) = 1 + sum (-1)^n (P_{n-2}(u) - P_n(u))/(2n - 1) s^n
         let i = f(1.0) / l;
         let u = x * i;
-        let (u2, w) = (u * u, h2 * i * i);
+        let (u2, w) = (u.square(), h2 * i * i);
         let mut dl = [
             u,
             f(0.5) * w,
@@ -566,12 +566,14 @@ pub(crate) fn star<V: Vector>(
     };
     Star4 {
         g: l.mul(rg),
-        cos_em: wr.mul(rg),
+        cos_em: wr.mul(rg).min(s(&c.lit.one)),
         delay: tt.fma(s(&c.delay1), s(&c.delay0)),
         late: tt,
         pa,
         pb,
-        pn: pa.fma(pa, pb.mul(pb)).max(V::lit(1e-37)),
+        // of order (distance from the disc centre)^6: the floor only keeps the
+        // division finite and must stay below everything the format can resolve
+        pn: pa.fma(pa, pb.mul(pb)).max(V::lit(if V::S::FRACTION == 52 { 1e-200 } else { 1e-37 })),
         x,
         y,
         z,
@@ -606,11 +608,14 @@ pub(crate) fn from_anchor<V: Vector>(p: &Star4<V>, [xr, yr, _, pr, zr, _]: Ancho
         p.rho.fms(zr, p.z.mul(pr)),
     ]
 }
-/// Negative where one of the two tangents exceeds `ANCHOR_TAN`.
+/// All tangents to the anchor are below `ANCHOR_TAN`. Strictly: a position or an
+/// anchor on the spin axis has no azimuth and must take the full arc tangent,
+/// and so must one so close that the products leave the range of `f32`.
 #[inline(always)]
-fn slack<V: Vector>(r: &[V; 4], c: &Wides<V>) -> V {
+fn close_by<V: Vector>(r: &[V; 4], c: &Wides<V>) -> bool {
     let (t, sign) = (V::wide(&c.lit.anchor_tan), V::lit(-0.0));
-    r[0].fms(t, r[1].and_not(sign)).min(r[2].fms(t, r[3].and_not(sign)))
+    let slack = r[0].fms(t, r[1].and_not(sign)).min(r[2].fms(t, r[3].and_not(sign)));
+    slack.gt(V::lit(1e-30)).bits() == full::<V>()
 }
 /// `(n1/d1, n2/d2, 1/n)`; one shared division when the range allows it.
 #[inline(always)]
@@ -646,7 +651,7 @@ fn anchor_at<V: Vector>(p: &Star4<V>, a: &Angles<V>) -> Anchor<V> {
 fn angles<V: Vector>(p: &Star4<V>, anchor: &mut Option<Anchor<V>>, atan: &Atan, c: &Wides<V>) -> Angles<V> {
     if let Some(a) = *anchor {
         let r = from_anchor(p, a);
-        if slack(&r, c).bits() == 0 {
+        if close_by(&r, c) {
             let out = short_angles(p.pn, r, &a, c);
             *anchor = Some(anchor_at(p, &out));
             return out;
@@ -986,5 +991,38 @@ impl Run32 {
             hits: r.hits,
             clean: r.clean,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fast paths are taken where, and only where, their series are exact:
+    /// `s^4/8` and `span^4/24` against a tenth of the unit roundoff, then 5e-3.
+    #[test]
+    fn spin_mode_follows_the_series() {
+        use Spin::*;
+        let edge = |u: f64, k: f64| (0.1 * u * k).powf(0.25);
+        let (d, f) = (f64::EPSILON / 2.0, f32::EPSILON as f64 / 2.0);
+        assert_eq!((<f64 as Scalar>::U, <f32 as Scalar>::U), (d, f));
+        for (s, span, double, single) in [
+            (0.0, 0.0, Slow, Slow),
+            (4.4e-5, 4.5e-5, Slow, Slow), // obs.rxj1856-spin-period, 12 km
+            (0.999 * edge(d, 8.0), 0.0, Slow, Slow),
+            (1.001 * edge(d, 8.0), 0.0, Medium, Slow),
+            (-1.001 * edge(d, 8.0), 0.0, Medium, Slow),
+            (0.0, 0.999 * edge(d, 24.0), Slow, Slow),
+            (0.0, 1.001 * edge(d, 24.0), Medium, Slow),
+            (5e-3, 5e-3, Medium, Slow),
+            (5.001e-3, 0.0, Fast, Slow),
+            (0.0, 5.001e-3, Fast, Slow),
+            (0.999 * edge(f, 8.0), 0.0, Fast, Slow),
+            (1.001 * edge(f, 8.0), 0.0, Fast, Fast),
+            (0.0, 1.001 * edge(f, 24.0), Fast, Fast),
+            (0.5, 0.5, Fast, Fast),
+        ] {
+            assert_eq!((Spin::of::<f64>(s, span), Spin::of::<f32>(s, span)), (double, single), "s = {s:e}, span = {span:e}");
+        }
     }
 }

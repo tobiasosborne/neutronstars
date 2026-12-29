@@ -149,8 +149,13 @@ impl Truncation {
 }
 const ZERO: Truncation = Truncation { direction: 0.0, delay: 0.0 };
 
+/// Theorem 4, for `r >= 1.2`, `n <= 10` and arguments up to `|t| = 1 + 4e-6`: the
+/// midpoint of a piece is rounded to the format of the map, by at most `2^-24`
+/// of its distance `<= 65` half lengths. There `T_k(t) <= cosh(2.83e-3 k)`, and
+/// summing `2 r^-k (1 + T_k)` over `k >= n` costs a factor below 1.0006.
 fn chebyshev(m: f64, r: f64, n: usize) -> f64 {
-    4.0 * m * SLOP * r.powi(-(n as i32)) / (r - 1.0)
+    assert!(r >= 1.2 && n <= 10, "ellipse {r}, degree {n}");
+    4.0 * m * 1.0006 * SLOP * r.powi(-(n as i32)) / (r - 1.0)
 }
 /// Ellipse parameter whose major axis is `s` times the distance of the foci.
 fn parameter(s: f64) -> f64 {
