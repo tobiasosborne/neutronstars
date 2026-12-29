@@ -95,3 +95,20 @@ fn right_ascension_and_declination_round_trip() {
         assert!((a / DEG - ra).abs() < 1e-11 && (d / DEG - dec).abs() < 1e-12, "{ra} {dec} -> {} {}", a / DEG, d / DEG);
     }
 }
+
+/// Flux at the camera / flux at the Sun = (d_sun / d_cam)^2 * g, from the oracle's
+/// distances and Doppler factors, and one case by hand.
+#[test]
+fn brightness_scales_with_the_distance_ratio_squared() {
+    let cam = Rxj1856::default().vantage();
+    for (name, p, _, dist, g, _) in ORACLE {
+        let m = motion(&p);
+        let got = Vantage::flux_factor(norm(m.b0), &cam.see(&m));
+        let want = (1000.0 / p[2]) * (1000.0 / p[2]) / (dist * dist) * g;
+        println!("{name}: flux ratio {got:.12e}, oracle {want:.12e}, error {:+.1e}, tolerance 1e-11", got / want - 1.0);
+        assert!((got / want - 1.0).abs() < 1e-11);
+    }
+    // three times closer to the camera, receding with g = 0.5: 9 * 0.5
+    let s = Seen { dir: [0.0, 0.0, 1.0], dist: 10.0, doppler: 0.5 };
+    assert_eq!(Vantage::flux_factor(30.0, &s), 4.5);
+}
