@@ -153,9 +153,16 @@ impl<S: Scalar, const F: usize, const N: usize> LogMap<S, F, N> {
     /// Evaluate at arguments inside the map (up to rounding).
     #[inline(always)]
     pub fn eval<V: Vector<S = S>>(&self, u: V) -> [V; F] {
+        u.eval_map(self)
+    }
+
+    /// All lanes in one piece, or `None`.
+    #[inline(always)]
+    pub(crate) fn eval_common<V: Vector<S = S>>(&self, u: V) -> Option<[V; F]> {
+        // no closure: it would lose the target features of the caller
         match u.common_key(self.shift) {
-            Some(k) => self.horner(k - self.base, u),
-            None => self.eval_mixed(u),
+            Some(k) => Some(self.horner(k - self.base, u)),
+            None => None,
         }
     }
 
@@ -177,27 +184,27 @@ impl<S: Scalar, const F: usize, const N: usize> LogMap<S, F, N> {
         y
     }
 
+    /// One hardware vector whose lanes lie in several pieces.
     #[inline(always)]
-    fn eval_mixed<V: Vector<S = S>>(&self, u: V) -> [V; F] {
-        let mut lanes = [S::of(0.0); 16];
-        u.store(&mut lanes);
-        let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-        for x in &lanes[..V::N] {
-            let k = x.key(self.shift);
-            lo = lo.min(k);
-            hi = hi.max(k);
-        }
-        if hi == lo + 1 {
-            // neighbours along a row: evaluate both pieces
-            let (a, b) = (self.horner(lo - self.base, u), self.horner(hi - self.base, u));
-            let m = u.ge(V::splat(S::from_key(hi, self.shift)));
-            let mut y = a;
-            for f in 0..F {
-                y[f] = b[f].select(m, a[f]);
+    pub(crate) fn eval_mixed<V: Vector<S = S>>(&self, u: V) -> [V; F] {
+        let r = u.range();
+        let (mut lo, hi) = (r.0.key(self.shift), r.1.key(self.shift));
+        if hi - lo <= 4 {
+            // neighbours along a row: evaluate every piece
+            let mut y = self.horner(lo - self.base, u);
+            while lo < hi {
+                lo += 1;
+                let z = self.horner(lo - self.base, u);
+                let m = u.ge(V::splat(S::from_key(lo, self.shift)));
+                for f in 0..F {
+                    y[f] = z[f].select(m, y[f]);
+                }
             }
             return y;
         }
-        let mut y = [[S::of(0.0); 16]; F];
+        let mut lanes = [S::of(0.0); LANES];
+        u.store(&mut lanes);
+        let mut y = [[S::of(0.0); LANES]; F];
         for (i, x) in lanes[..V::N].iter().enumerate() {
             let d = self.at(x.key(self.shift) - self.base);
             let t = x.arith(d[0].0[0], Op::Sub).arith(d[1].0[0], Op::Mul);
@@ -216,6 +223,9 @@ impl<S: Scalar, const F: usize, const N: usize> LogMap<S, F, N> {
         out
     }
 }
+
+/// Lanes of the widest vector.
+const LANES: usize = 32;
 
 #[cfg(test)]
 mod tests {

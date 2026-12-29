@@ -80,7 +80,7 @@ impl Orbit {
             kp.hi > 0.0,
             "no periastron at {r_peri} cm for v_inf = {vinf} c: the orbit is captured (-Q'(v_p) = {})", kp.hi
         );
-        let cubic = Cubic { a, c: e2 * a, r: vp };
+        let cubic = Cubic::new(a, e2 * a, vp);
         let normal = unit(normal, "orbit normal");
         let peri = unit_orthogonal(peri_dir, normal, "periastron direction");
         let side = cross(normal, peri);

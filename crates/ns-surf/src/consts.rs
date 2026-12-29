@@ -19,7 +19,7 @@ pub const M_E: f64 = 9.1093837015e-28;
 pub const M_P: f64 = 1.67262192369e-24;
 /// const.atomic-mass-constant, g
 pub const M_U: f64 = 1.66053906660e-24;
-/// const.gravitational-constant, cm^3 g^-1 s^-2
+/// const.newtonian-gravitation, cm^3 g^-1 s^-2
 pub const G_NEWTON: f64 = 6.67430e-8;
 /// const.electronvolt (exact 2019 SI), erg
 pub const EV: f64 = 1.602176634e-12;

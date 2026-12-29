@@ -19,6 +19,8 @@ pub trait Real:
     /// Below this size of the expansion variable the series of the kernels
     /// (nine orders) are exact to rounding.
     const SERIES: f64;
+    /// Newton steps in this type after convergence in `f64`.
+    const POLISH: u32;
     fn of(x: f64) -> Self;
     /// Leading value, for branching and Newton stopping rules only.
     fn val(self) -> f64;
@@ -32,6 +34,10 @@ pub trait Real:
     }
     fn scale(self, k: f64) -> Self {
         self * Self::of(k)
+    }
+    /// `self/n` for a small number `n`.
+    fn over(self, n: f64) -> Self {
+        self / Self::of(n)
     }
     /// `artanh(self) `, accurate for small arguments.
     fn atanh(self) -> Self {
@@ -54,6 +60,7 @@ pub trait Real:
 
 impl Real for f64 {
     const SERIES: f64 = 2e-2;
+    const POLISH: u32 = 0;
     #[inline]
     fn of(x: f64) -> f64 {
         x
@@ -80,6 +87,10 @@ impl Real for f64 {
     }
     fn pi() -> f64 {
         std::f64::consts::PI
+    }
+    #[inline]
+    fn over(self, n: f64) -> f64 {
+        self * (1.0 / n) // folded at compile time in unrolled loops
     }
 }
 
@@ -215,6 +226,7 @@ impl Div for Dd {
 
 impl Real for Dd {
     const SERIES: f64 = 4e-4;
+    const POLISH: u32 = 2;
     #[inline]
     fn of(x: f64) -> Dd {
         Dd::new(x)
@@ -337,6 +349,7 @@ impl<T: Real> Div for Dual<T> {
 }
 impl<T: Real> Real for Dual<T> {
     const SERIES: f64 = T::SERIES;
+    const POLISH: u32 = T::POLISH + 1;
     fn of(x: f64) -> Self {
         Dual::cst(T::of(x))
     }

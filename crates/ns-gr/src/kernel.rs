@@ -17,6 +17,9 @@ pub struct Cubic<T> {
     pub a: T,
     pub c: T,
     pub r: T,
+    /// `>= max(|1/3 - a|^(1/2), |2/27 - a/3 - c|^(1/3))`: the variable of the
+    /// pole series at arc coordinate `v` is at most `size/(v - 1/3)`.
+    size: f64,
 }
 
 /// Number of coefficients of the pole series.
@@ -27,7 +30,7 @@ impl<T: Real> Cubic<T> {
     /// `r = -y`, `y^2 (1 + y) = c`.
     pub fn null(c: T) -> Self {
         let y = negative_root(c);
-        Cubic { a: T::of(0.0), c, r: -y }
+        Cubic { a: T::of(0.0), c, r: -y, size: null_size(y.val()) }
     }
 
     /// For `beta > 3 sqrt(3)/2`: the same cubic referred to its largest root.
@@ -38,7 +41,13 @@ impl<T: Real> Cubic<T> {
         let disc = (one + y) * (one - y.scale(3.0));
         assert!(disc.val() >= 0.0, "no turning point: 1/beta^2 = {} exceeds 4/27", c.val());
         let v1 = (one + y + disc.sqrt()).scale(0.5);
-        Cubic { a: T::of(0.0), c, r: v1 }
+        Cubic { a: T::of(0.0), c, r: v1, size: null_size(y.val()) }
+    }
+
+    /// Any cubic with one known root.
+    pub fn new(a: T, c: T, r: T) -> Self {
+        let a3 = 2.0 / 27.0 - a.val() / 3.0 - c.val();
+        Cubic { a, c, r, size: (1.0 / 3.0 - a.val()).abs().sqrt().max(a3.abs().cbrt()) }
     }
 
     pub fn eval(&self, v: T) -> T {
@@ -56,17 +65,9 @@ impl<T: Real> Cubic<T> {
             if k >= 3 {
                 s = s + a3 * c[k - 3].scale(k as f64 - 1.5);
             }
-            c[k] = s / T::of(k as f64);
+            c[k] = s.over(k as f64);
         }
         c
-    }
-
-    /// Size of the pole-series variable at arc coordinate `v`.
-    fn tail(&self, v: T) -> f64 {
-        let w = v.val() - 1.0 / 3.0;
-        let a2 = (1.0 / 3.0 - self.a.val()).abs();
-        let a3 = (2.0 / 27.0 - self.a.val() / 3.0 - self.c.val()).abs();
-        (a2.sqrt().max(a3.cbrt()) / w).abs()
     }
 
     /// One halving: arc coordinate of `h` to that of `h/2`.
@@ -92,7 +93,8 @@ impl<T: Real> Cubic<T> {
         let c = self.pole_series();
         let (mut v, mut scale) = (v, 1.0);
         let mut rx = rx.unwrap_or_else(|| (v - self.r).sqrt());
-        while self.tail(v) > T::SERIES || rx.val() < 0.0 {
+        let big = self.size / T::SERIES;
+        while (v.val() - 1.0 / 3.0).abs() < big || rx.val() < 0.0 {
             v = self.halve(v, rx).0;
             rx = (v - self.r).sqrt();
             scale *= 2.0;
@@ -107,7 +109,7 @@ impl<T: Real> Cubic<T> {
         let x = T::of(1.0) / w;
         let mut s = T::of(0.0);
         for k in (0..NC).rev() {
-            s = s * x + c[k] / T::of(k as f64 + 0.5);
+            s = s * x + c[k].over(k as f64 + 0.5);
         }
         s * x.sqrt()
     }
@@ -141,9 +143,9 @@ impl<T: Real> Cubic<T> {
         // integrals from the pole for one segment, by halving
         let mut lv = Vec::with_capacity(24);
         let (mut u, mut m) = (vs, 0i32);
-        while self.tail(u).max(poles.iter().map(|p| p.0.norm2().val().sqrt() / u.val()).fold(0.0, f64::max))
-            > T::SERIES
-        {
+        let far = poles.iter().map(|p| p.0.norm2().val().sqrt()).fold(0.0, f64::max) / T::SERIES;
+        let big = self.size / T::SERIES;
+        while (u.val() - 1.0 / 3.0).abs() < big || u.val() < far {
             let (u1, s, q1) = self.halve(u, (u - self.r).sqrt());
             lv.push((u1, s, q1));
             u = u1;
@@ -158,7 +160,7 @@ impl<T: Real> Cubic<T> {
         // 4 zeta(h) = 2 w^(1/2) - sum_{k>=2} c_k w^(1/2-k)/(k-1/2)
         let mut z = T::of(0.0);
         for k in (2..NC).rev() {
-            z = z * x + c[k] / T::of(k as f64 - 0.5);
+            z = z * x + c[k].over(k as f64 - 0.5);
         }
         let ztail = z * x.sq() * w.sqrt();
         let mut z4 = w.sqrt().scale(2.0) - ztail;
@@ -172,7 +174,7 @@ impl<T: Real> Cubic<T> {
             }
             let mut s = Cx::real(T::of(0.0));
             for k in (0..NC).rev() {
-                s = s.mul_real(x) + e[k].mul_real(T::of(1.0) / T::of(k as f64 + 1.5));
+                s = s.mul_real(x) + e[k].mul_real(T::of(1.0).over(k as f64 + 1.5));
             }
             s.mul_real(rtx * x)
         });
@@ -220,7 +222,13 @@ impl<T: Real> Cubic<T> {
     }
 }
 
-/// `y > 0` with `y^2 (1 + y) = c`, by Newton from above (monotone).
+/// `|2/27 - c| <= max(2/27, c)` and `c = y^2 (1 + y) <= (y + 1/3)^3`; the
+/// first is below `3^(-3/2)`.
+fn null_size(y: f64) -> f64 {
+    (y + 1.0 / 3.0).max(0.577_350_269_189_625_8)
+}
+
+/// `y > 0` with `y^2 (1 + y) = c`, by Newton (convex: monotone after the first step).
 pub fn negative_root<T: Real>(c: T) -> T {
     let cv = c.val();
     assert!(cv >= 0.0 && cv.is_finite(), "1/beta^2 = {cv} out of range");
@@ -229,7 +237,8 @@ pub fn negative_root<T: Real>(c: T) -> T {
         // every sum it enters, and the cubic degenerates to v^2 (v - 1)
         return T::of(0.0);
     }
-    let mut yv = cv.sqrt().min(cv.cbrt());
+    let s = cv.sqrt();
+    let mut yv = if cv < 8.0 { s / (1.0 + s).sqrt() } else { cv.cbrt() };
     for _ in 0..40 {
         let f = yv * yv * (1.0 + yv) - cv;
         let s = f / (yv * (2.0 + 3.0 * yv));
@@ -240,7 +249,7 @@ pub fn negative_root<T: Real>(c: T) -> T {
     }
     // two steps in the working type also carry derivatives through
     let mut y = T::of(yv);
-    for _ in 0..3 {
+    for _ in 0..T::POLISH {
         let one = T::of(1.0);
         y = y - (y.sq() * (one + y) - c) / (y * (y.scale(3.0) + T::of(2.0)));
     }

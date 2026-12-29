@@ -82,7 +82,7 @@ impl MapKind {
     }
 }
 
-/// PPP15 Appendix B profile (surface.ppp15-fit-b5, -b6): a published fit, used
+/// PPP15 Appendix B profile (surface.ppp15-fit-b5-pole-equator-ratio, -b6): a published fit, used
 /// only as a verification target. Returns T_s/T_p.
 pub fn ppp15_t_rel(c: f64, t9: f64, b12: f64) -> f64 {
     let ratio = 1.0

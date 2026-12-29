@@ -1,4 +1,4 @@
-# ns-gr — API contract (v0.3, 2026-12-29, lane `gr`)
+# ns-gr — API contract (v0.4, 2026-12-29, lane `gr`)
 
 Everything geometric between an emitting point on the star and a pixel of a
 free-falling camera. Written before the code so that `render` and `surf` can
@@ -30,7 +30,8 @@ start. Names below are frozen unless the log at the bottom says otherwise.
 - **Emission angle** is measured in the **co-rotating** surface frame from the
   outward normal. `cos_em ∈ [0, 1]`. That is the angle atmosphere models want.
 - Out-of-domain input panics with the offending numbers (rule 5).
-  Domain: `R > 1.5 r_g`, `r_cam > R`, `|v_surface| < c`.
+  Domain: `R > 1.5 r_g`, `r_cam > R`, `|v_surface| < c`. The certified maps
+  behind `Frame::trace_*`, `images` and `disc` need `R >= 1.6 r_g`.
 
 ## Star
 
@@ -110,7 +111,7 @@ impl Camera {
 ## Frame: the fast path
 
 ```rust
-pub const RUN: usize = 64;
+pub const RUN: usize = 128;          // write `RUN`, not the number
 pub struct Frame { /* private: compiled certified 1-D maps + constant matrices */ }
 impl Frame {
     pub fn new(star: &Star, cam: &Camera) -> Frame;        // well under 1 ms
@@ -264,3 +265,5 @@ The theorem behind it is in `DERIVATION.md`.
   in `surface_jacobian` and of the polarisation axes at infinity.
 - v0.3 no name changed. Added the single-precision tier `Run32/trace_run32`,
   `without_vectors`, `warm_up`. A `Run` must be handed back unmodified.
+- v0.4 `RUN` is 128 instead of 64 (5% faster). No name changed. The certified maps
+  refuse `R < 1.6 r_g`.

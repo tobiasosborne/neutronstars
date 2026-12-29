@@ -126,7 +126,7 @@ fn fast_kernel_matches_the_reference_pixel_by_pixel() {
                 fr.trace_points(&p.0, &p.1, &mut run);
                 p
             } else {
-                let (i, j) = ((rng.u() * (1920.0 - 64.0)) as u32, (rng.u() * 1080.0) as u32);
+                let (i, j) = ((rng.u() * (1920 - RUN) as f64) as u32, (rng.u() * 1080.0) as u32);
                 fr.trace_run(i, j, RUN, &mut run);
                 ((0..RUN).map(|k| i as f64 + k as f64 + 0.5).collect(), vec![j as f64 + 0.5; RUN])
             };
@@ -163,7 +163,7 @@ fn single_precision_rows_match_the_reference() {
         let radius = fr.limb().radius;
         let (mut hits, mut n, mut flips) = (0, 0, 0);
         for _ in 0..60 {
-            let (i, j) = ((rng.u() * (1920.0 - 64.0)) as u32, (rng.u() * 1080.0) as u32);
+            let (i, j) = ((rng.u() * (1920 - RUN) as f64) as u32, (rng.u() * 1080.0) as u32);
             fr.trace_run32(i, j, RUN, &mut run);
             hits += run.hits;
             for k in 0..RUN {
