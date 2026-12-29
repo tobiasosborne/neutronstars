@@ -206,3 +206,21 @@ fn support_ends_at_the_last_zero() {
     println!("{e}");
     assert!(e.contains("do not overlap"));
 }
+
+/// A spectrum with the noise of f32 cannot meet the tolerance by bisection. It must still come back
+/// soon, with a bound that covers its error and is no larger than the noise explains.
+#[test]
+fn noisy_spectra_end_with_an_honest_bound() {
+    let vega = Vega::load(&refs()).unwrap();
+    let start = std::time::Instant::now();
+    for id in [BandId::Wfpc2F606w, BandId::StisF28x50lp] {
+        let b = Passband::load(&refs(), id).unwrap();
+        let mag = |f: &dyn Fn(f64) -> f64| b.magnitude(f, &no_ext(), 0.05, MagSystem::St, &vega).unwrap();
+        let smooth = mag(&xray_blackbody);
+        let noisy = mag(&|nu| (xray_blackbody(nu) * 1e30) as f32 as f64 * 1e-30);
+        let shift = (noisy.value - smooth.value).abs();
+        println!("{}: f32 noise moves the magnitude by {shift:.1e}, bound {:.1e}, {:.1} s", id.name(), noisy.error, start.elapsed().as_secs_f64());
+        assert!(shift <= noisy.error + smooth.error && noisy.error < 1e-6);
+    }
+    assert!(start.elapsed().as_secs() < 20, "took {:?}", start.elapsed());
+}
