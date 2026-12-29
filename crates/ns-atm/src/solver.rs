@@ -46,6 +46,9 @@ pub struct SolverConfig {
     pub nu_panels: f64,
     /// required |F/F_0 - 1| at every depth and local radiative equilibrium error
     pub tol: f64,
+    /// a model whose balance stalls above `tol`, also with the frequencies doubled, is returned all the same if both
+    /// errors are below this (0 = never); `Report` holds the errors reached
+    pub accept: f64,
     pub max_newton: usize,
     pub conversion: Conversion,
     pub parallel: bool,
@@ -67,6 +70,7 @@ impl Default for SolverConfig {
             nu_order: 4,
             nu_panels: 4.0,
             tol: 1e-6,
+            accept: 0.0,
             max_newton: 30,
             conversion: Conversion::Partial,
             parallel: true,
@@ -382,6 +386,15 @@ impl<'a> Problem<'a> {
     }
 }
 
+/// Coarse Jacobian, factorised, and the same with the slope of the net heating reversed where that rises with T
+/// (with the sink that does it, units of H_0 per ln T), if it does anywhere.
+pub struct Preconditioner {
+    lu: Lu,
+    turned: Option<(Lu, Vec<f64>)>,
+}
+/// Error of the balance above which such layers are pushed towards their stable branch.
+const TURN: f64 = 5e-3;
+
 /// ln(1 + x) for x = (absorption - emission)/emission and its derivative, continued by its tangent below
 /// 1 + x = 0.1: far from equilibrium the weak-form absorption of a basis function can have the wrong sign.
 fn ln_ratio(x: f64) -> (f64, f64) {
@@ -550,6 +563,29 @@ impl<'a> Problem<'a> {
         th
     }
 
+    /// First profile. Magnetised models: the grey one, with layers above 1 g/cm^2 no hotter than T_eff f m^0.2. The
+    /// solutions follow such a law from T_eff/20 at the top to T_eff at 0.1 g/cm^2; from the grey start, 0.8 T_eff at the
+    /// top, Newton's method needs half a dozen steps of limited length to get there. Of several factors f the one
+    /// closest to balance is taken.
+    fn cold_start(&self) -> Vec<f64> {
+        let grey = self.grey_start();
+        if self.medium.field() == 0.0 {
+            return grey;
+        }
+        let (xs, te) = (self.mesh.nodes(), self.spec.teff.ln());
+        let mut best = (f64::INFINITY, vec![]);
+        for f in [1.0, 1.5, 2.25, f64::INFINITY] {
+            let th: Vec<f64> = grey.iter().zip(&xs).map(|(t, x)| if *x < 0.0 { t.min(te + f.ln() + 0.2 * x) } else { *t }).collect();
+            let eq = self.balance(&th, &self.systems(&th, None, 1e-3, true)).eq;
+            let norm = eq.iter().map(|e| e * e).sum::<f64>();
+            assert!(norm.is_finite(), "cold start: balance {eq:?}");
+            if norm < best.0 {
+                best = (norm, th);
+            }
+        }
+        best.1
+    }
+
     /// Explicit approximate Jacobian of the balanced equations (preconditioner, on a coarse problem).
     pub fn jacobian(&self, theta: &[f64], sys: &[AnySystem], t0: &Totals, sweeps: usize) -> Vec<f64> {
         self.jacobian_and_slope(theta, sys, t0, sweeps).0
@@ -612,15 +648,9 @@ impl<'a> Problem<'a> {
         eq
     }
 
-    /// Newton-Krylov iteration on `theta`; `coarse` supplies the preconditioner, `lu`, which may come from an
-    /// earlier iteration on a similar profile. On failure `theta` holds the last iterate.
-    pub fn newton(&self, theta: &mut Vec<f64>, coarse: &Problem, lu: &mut Option<Lu>, tol: f64, max: usize, rep: &mut Report) -> Result<(), AtmError> {
-        let mut sys = self.systems(theta, None, 1e-9, true);
-        let mut bal = self.balance(theta, &sys);
-        let n = theta.len();
-        let (mut sink, mut turned) = (vec![0.0; n], false);
-        let mut stuck = 0;
-        let mut stale = false;
+    /// Newton-Krylov iteration on `theta`; `coarse` supplies the preconditioner `pre`, which may come from an
+    /// earlier iteration on a similar profile. Returns the last error; `theta` holds the best iterate.
+    pub fn newton(&self, theta: &mut Vec<f64>, coarse: &Problem, pre: &mut Option<Preconditioner>, tol: f64, max: usize, rep: &mut Report) -> Result<(), AtmError> {
         let trace = std::env::var_os("NS_ATM_TRACE").is_some();
         let mut clock = std::time::Instant::now();
         let mut lap = |what: &str| {
@@ -629,8 +659,18 @@ impl<'a> Problem<'a> {
             }
             clock = std::time::Instant::now();
         };
+        let mut sys = self.systems(theta, None, 1e-9, true);
+        lap("first systems");
+        let mut bal = self.balance(theta, &sys);
+        let n = theta.len();
+        let mut stuck = 0;
+        let mut stale = false;
+        let mut nearest = (f64::INFINITY, [0.0; 2], vec![]);
         for _it in 0..max {
             let err = bal.flux_error.max(bal.equilibrium_error);
+            if err < nearest.0 {
+                nearest = (err, [bal.flux_error, bal.equilibrium_error], theta.clone());
+            }
             if err <= tol {
                 rep.history.push((bal.flux_error, bal.equilibrium_error, 0.0));
                 rep.flux_error = bal.flux_error;
@@ -638,19 +678,18 @@ impl<'a> Problem<'a> {
                 return Ok(());
             }
             let b: Vec<f64> = bal.eq.iter().map(|e| -e).collect();
-            let fresh = lu.is_none() || stale;
+            let fresh = pre.is_none() || stale;
             if fresh {
                 let cs = coarse.systems(theta, None, 1e-3, true);
                 lap("coarse systems");
                 let t = coarse.balance(theta, &cs).totals;
-                let (mut a, slope) = coarse.jacobian_and_slope(theta, &cs, &t, 0);
+                let (a, slope) = coarse.jacobian_and_slope(theta, &cs, &t, 0);
                 // Where the net heating rises with T, Newton's step points away from the solution: a layer on the
                 // cold side of its equilibrium, with little heating left, would be cooled further. A sink that
-                // reverses the slope and keeps its size turns the step round. It vanishes at a stable solution.
-                sink = slope.iter().map(|s| if *s > 0.0 { -2.0 * s } else { 0.0 }).collect();
-                turned = sink.iter().any(|s| *s != 0.0);
-                if turned {
-                    let mut d = vec![0.0; n];
+                // reverses the slope and keeps its size turns the step round.
+                let turned = slope.iter().any(|s| *s > 0.0).then(|| {
+                    let sink: Vec<f64> = slope.iter().map(|s| if *s > 0.0 { -2.0 * s } else { 0.0 }).collect();
+                    let (mut a, mut d) = (a.clone(), vec![0.0; n]);
                     for k in 0..n {
                         d[k] = 1.0;
                         for (i, e) in coarse.sink_rows(&t, &sink, &d).into_iter().enumerate() {
@@ -658,24 +697,32 @@ impl<'a> Problem<'a> {
                         }
                         d[k] = 0.0;
                     }
-                }
-                *lu = Some(Lu::new(a, n));
+                    (Lu::new(a, n), sink)
+                });
                 lap("coarse jacobian");
-                if trace && turned {
+                if let (true, Some((_, sink))) = (trace, &turned) {
                     eprintln!("    heating rises with T at nodes {:?}", sink.iter().enumerate().filter(|s| *s.1 != 0.0).map(|(k, s)| format!("{k}: {:.1e}", -0.5 * s)).collect::<Vec<_>>());
                 }
+                *pre = Some(Preconditioner { lu: Lu::new(a, n), turned });
             }
+            // Close to the solution the plain step converges, also where a layer whose heating rises with T is held
+            // in place by the light of its surroundings; the sink would drive the profile away from it.
+            let pre = pre.as_ref().unwrap();
+            let (lu, sink) = match &pre.turned {
+                Some((lu, sink)) if err > TURN => (lu, Some(sink)),
+                _ => (&pre.lu, None),
+            };
             // forcing term: quadratic convergence needs a linear residual ~ err, the last step no more than tol
             let eta = (0.1 * err).max(0.05 * tol / err).clamp(1e-9, 1e-2);
             let (mut d, _lr, its) = gmres(
                 |v| {
                     let mut e = self.jvp(theta, &sys, &bal.totals, v, (0.1 * eta).max(1e-11));
-                    if turned {
-                        e.iter_mut().zip(self.sink_rows(&bal.totals, &sink, v)).for_each(|(e, s)| *e += s);
+                    if let Some(sink) = sink {
+                        e.iter_mut().zip(self.sink_rows(&bal.totals, sink, v)).for_each(|(e, s)| *e += s);
                     }
                     e
                 },
-                lu.as_ref().unwrap(),
+                lu,
                 &b,
                 eta,
                 40,
@@ -699,7 +746,7 @@ impl<'a> Problem<'a> {
                 stale = true;
                 continue;
             }
-            stale = its > 8 && err > 1e-3 || turned && err > 10.0 * tol;
+            stale = its > 8 && err > 1e-3 || sink.is_some();
             if step > lim {
                 d.iter_mut().for_each(|d| *d = d.clamp(-lim, lim));
             }
@@ -742,8 +789,11 @@ impl<'a> Problem<'a> {
             lap("balance");
         }
         rep.history.push((bal.flux_error, bal.equilibrium_error, 0.0));
-        rep.flux_error = bal.flux_error;
-        rep.equilibrium_error = bal.equilibrium_error;
+        if nearest.0 > bal.flux_error.max(bal.equilibrium_error) {
+            nearest = (0.0, [bal.flux_error, bal.equilibrium_error], theta.clone());
+        }
+        [rep.flux_error, rep.equilibrium_error] = nearest.1;
+        *theta = nearest.2;
         Err(AtmError::NotConverged { report: Box::new(rep.clone()) })
     }
 }
@@ -765,17 +815,18 @@ pub fn solve_from(medium: &dyn Medium, base: Option<&dyn LowerBoundary>, spec: &
         let c = SolverConfig { rings: 4, azimuths: 4, nu_order: cfg.coarse_nu.0, nu_panels: cfg.coarse_nu.1, double_gauss: true, ..cfg.clone() };
         Problem::new(medium, base, spec, &c)
     };
+    let mut start = start.map(|t| t.to_vec());
     let (theta, p) = loop {
         let last = rep.refinements == REFINE;
         let c = coarse(&cfg)?;
-        let mut lu = None;
-        let mut th = match start {
-            Some(t) => t.to_vec(),
+        let mut pre = None;
+        let mut th = match start.take() {
+            Some(t) => t,
             // nested iteration: the long way of the surface temperature is travelled on the coarse problem
             None => {
-                let mut th = c.grey_start();
+                let mut th = c.cold_start();
                 let mut r = Report::default();
-                let done = c.newton(&mut th, &c, &mut lu, 2e-3, cfg.max_newton, &mut r);
+                let done = c.newton(&mut th, &c, &mut pre, 2e-3, cfg.max_newton, &mut r);
                 rep.coarse_history = r.history;
                 match done {
                     Err(e) if last => return Err(e),
@@ -790,10 +841,13 @@ pub fn solve_from(medium: &dyn Medium, base: Option<&dyn LowerBoundary>, spec: &
         };
         let p = Problem::new(medium, base, spec, &cfg)?;
         rep.history.clear();
-        match p.newton(&mut th, &c, &mut lu, cfg.tol, cfg.max_newton, &mut rep) {
+        match p.newton(&mut th, &c, &mut pre, cfg.tol, cfg.max_newton, &mut rep) {
             Ok(()) => break (th, p),
+            Err(_) if rep.refinements > 0 && rep.flux_error.max(rep.equilibrium_error) <= cfg.accept => break (th, p),
             Err(e) if last => return Err(e),
             Err(_) => {
+                // a profile close to balance is a better start than none
+                start = (rep.flux_error.max(rep.equilibrium_error) < 2e-2).then_some(th);
                 cfg.nu_panels *= 2.0;
                 cfg.coarse_nu.1 *= 2.0;
                 rep.refinements += 1;

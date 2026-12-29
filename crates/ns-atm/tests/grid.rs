@@ -167,3 +167,24 @@ fn a_failing_model_is_reported_after_all_others_are_stored() {
     assert!(e.contains("4 of 8 models failed") && e.matches("Fragile: T").count() == 4, "{e}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Models accepted short of the tolerance keep their error in the store, and the grid names them.
+#[test]
+fn accepted_errors_are_stored_and_listed() {
+    let layout = Layout { below: 36, above: 40, angles: 16, mus: 4, ..Layout::default() };
+    let config = SolverConfig { elements: 10, rings: 4, nu_panels: 1.0, coarse_nu: (2, 1.0), tol: 1e-17, accept: 1e-4, max_newton: 6, ..SolverConfig::default() };
+    let axes = Axes { teff: Axis::log(4e5, 4e5, 1), b: Axis::log(1.5e13, 1.5e13, 1), theta: 2, gravity: Axis::log(1.6e14, 1.6e14, 1), column: None };
+    let build = Build { axes, layout, config, label: "test".into() };
+    let medium = |b: f64| -> Box<dyn Medium> { Box::new(IonisedStub::new(b, true)) };
+    let dir = std::env::temp_dir().join(format!("ns-atm-accepted-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let first = build.compute(&medium, None, Some(&dir)).unwrap();
+    let again = build.compute(&medium, None, Some(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    println!("errors {:?}", first.iter().map(|r| r.error).collect::<Vec<_>>());
+    assert!(first.iter().all(|r| r.error > 1e-17 && r.error < 1e-4) && first == again);
+    let mut grid = AtmGrid::compress(&build, first, 1e-2);
+    grid.certify("measured errors".into());
+    println!("{}", grid.certificate());
+    assert!(grid.certificate().contains("2 of 2 models") && grid.certificate().contains("measured errors"));
+}

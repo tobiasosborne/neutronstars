@@ -1,6 +1,7 @@
 //! Build the grid of atmospheres, compress it and measure its errors. Usage: atm-grid out=DIR key=value ...
 //! kind=semi (default) or black (finite columns over a black base); label=TEXT
 //! teff=lo,hi,n  b=lo,hi,n  theta=n  g=lo,hi,n  column=lo,hi,n (g/cm^2)
+//! accept = error of flux and heating at which a model that stalls above 1e-5 is taken all the same (it is listed)
 //! tol = tolerance of the reduced basis; check = number of held-out models of the certificate
 //! OUT/raw holds one table per model: an interrupted build continues there, and a finer grid takes over the nodes it
 //! shares with a coarser one. OUT/rates.bin holds the collision rates. n = 1 with lo = hi fixes a parameter.
@@ -18,7 +19,7 @@ fn main() {
         .skip(1)
         .map(|s| s.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())).unwrap_or_else(|| panic!("expected key=value, got {s}")))
         .collect();
-    let known = ["out", "kind", "teff", "b", "theta", "g", "column", "tol", "check"];
+    let known = ["out", "kind", "teff", "b", "theta", "g", "column", "tol", "check", "accept"];
     for k in a.keys() {
         assert!(known.contains(&k.as_str()), "unknown key {k}");
     }
@@ -57,7 +58,7 @@ fn main() {
     let black = |_: f64| -> Box<dyn LowerBoundary> { Box::new(BlackBase) };
     let base: Option<&dyn Fn(f64) -> Box<dyn LowerBoundary>> = finite.then_some(&black);
     let label = format!("{}; {}", IonisedMicro::new(1.5e13, true).label(), if finite { "finite column over a black base" } else { "semi-infinite" });
-    let build = Build { axes, layout: Layout::default(), config: SolverConfig { tol: 1e-5, ..Default::default() }, label };
+    let build = Build { axes, layout: Layout::default(), config: SolverConfig { tol: 1e-5, accept: get("accept", "3e-3").parse().expect("accept"), ..Default::default() }, label };
     let start = std::time::Instant::now();
     println!("{} models: {:?}", build.axes.count(), build.axes);
     let tables = build.compute(&medium, base, Some(&raw)).unwrap_or_else(|e| panic!("{e:?}"));

@@ -1594,22 +1594,36 @@ impl<S: Num> NuSystem<S> {
     /// the transfer equation holds for the test function V_k, on a segment [a, b] it equals
     ///   mu h(a) V(a) - mu h(b) V(b) + sum_q rho_q V(x_q),  rho = mass chi (u - S),
     /// identically in the discrete system. The second form is used where the line is transparent.
+    ///
+    /// The basis functions do not depend on the ray: everything is first summed over the rays, node by node.
     #[target_feature(enable = "avx2,fma")]
     fn balance(&self, wnu: f64, f: &Field, dq: Option<(&NodeDelta, &Delta<S>)>, t: &mut Totals) {
         let bas = Basis::get();
         let n = &self.n;
         let nq = n.nq;
         let ne = n.elems.len();
+        let ng = t.c.len() / P;
+        let zero = V::default();
+        // transparent parts of the rays: w rho and w rho_0 at the nodes that belong to the element beginning there or
+        // containing them, w mu h at the beginning of each global element
+        let mut rho_t = vec![[zero; 2]; nq];
+        let mut begin = vec![zero; ng];
+        // the ends of the two half columns at the resonance: w rho - w mu h and what moves with it
+        let (mut above, mut below) = ([zero; 2], [zero; 2]);
+        // opaque parts: w mu h and w mu h_0 at the nodes of each element
+        let mut h_o = vec![[zero; 2]; ne * NP];
+        // w kappa (u - S), w dkappa (u_0 - S_0), w kappa (u_0 - S_0), w kappa, w dkappa
+        let mut col = vec![[zero; 5]; nq];
         for (ic, ch) in self.main.lines.chunks.iter().enumerate() {
             let k2 = 2 * ic * nq;
             let (uc, u0) = (&f.u[k2..][..2 * nq], &self.f.u[k2..][..2 * nq]);
-            let wm = ch.w * ch.mu * V::set(wnu);
-            let w = ch.w * V::set(wnu);
+            let (w, wm) = (ch.w, ch.w * ch.mu);
             for j in 0..2 {
                 let k0 = (2 * ch.col + j) * nq;
                 let (rho, rho0) = (&f.rho[k2 + j * nq..][..nq], &self.f.rho[k2 + j * nq..][..nq]);
+                let chi = &self.main.chi[k0..][..nq];
                 let ka = n.split.unwrap_or(ne);
-                let segs = [(0, ka, uc[j * nq], f.face[ic].hr[j]), (ka, ne, f.face[ic].hd[j], V::default())];
+                let segs = [(0, ka, uc[j * nq], f.face[ic].hr[j]), (ka, ne, f.face[ic].hd[j], zero)];
                 for (a, b, start, end) in segs {
                     let mut acc = start * wm;
                     let mut tau = 0.0f64;
@@ -1621,114 +1635,130 @@ impl<S: Num> NuSystem<S> {
                         while hi < b && n.elems[hi].g == g {
                             hi += 1;
                         }
-                        let march = tau < TAU_MARCH;
-                        let first_inside = lo == a && a > 0;
-                        let mut c = [0.0; P];
-                        if march {
-                            for e in &n.elems[lo..hi] {
-                                for q in 0..P {
-                                    let i = e.i0 + q;
-                                    let r = w * rho[i];
-                                    let rs = r.hsum();
-                                    let rx = if let Some((d, _)) = dq { (w * rho0[i]).hsum() * d.x[i] } else { 0.0 };
-                                    if q == 0 && e.i0 == n.elems[lo].i0 {
-                                        let s = acc.hsum();
-                                        // the end of the segment moves with the resonance
-                                        let sx = if let (true, Some((d, _))) = (first_inside, dq) { (wm * self.f.face[ic].hd[j]).hsum() * d.x[i] } else { 0.0 };
-                                        for k in 0..P {
-                                            c[k] += if first_inside { s * e.vphi[0][k] + sx * e.dv[0][k] } else { s };
-                                        }
-                                    }
-                                    for k in 0..P {
-                                        c[k] += rs * e.vphi[q][k] + rx * e.dv[q][k];
-                                    }
-                                    acc += r;
-                                    let i = k0 + i;
-                                    let x = self.main.chi[i].v();
-                                    tau += x.0[0].max(x.0[1]).max(x.0[2].max(x.0[3])) * n.mass[i - k0];
-                                }
+                        if tau < TAU_MARCH {
+                            if lo == a && a > 0 {
+                                below[0] += acc;
+                                below[1] += wm * self.f.face[ic].hd[j];
+                            } else {
+                                begin[g] += acc;
+                            }
+                            for i in n.elems[lo].i0..n.elems[hi - 1].i0 + P {
+                                let r = w * rho[i];
+                                rho_t[i][0] += r;
+                                rho_t[i][1] = rho_t[i][1].fma(w, rho0[i]);
+                                acc += r;
+                                let x = chi[i].v();
+                                tau += x.0[0].max(x.0[1]).max(x.0[2].max(x.0[3])) * n.mass[i];
                             }
                             if hi == b && b < ne {
                                 // the segment ends at the resonance, inside this global element
-                                let e = &n.elems[hi - 1];
-                                let i = e.i0 + P;
-                                let (rs, he) = ((w * rho[i]).hsum(), (wm * end).hsum());
-                                let rx = if let Some((d, _)) = dq { (w * rho0[i] - wm * self.f.face[ic].hr[j]).hsum() * d.x[i] } else { 0.0 };
-                                for k in 0..P {
-                                    c[k] += (rs - he) * e.vphi[P][k] + rx * e.dv[P][k];
-                                }
+                                let i = n.elems[hi - 1].i0 + P;
+                                above[0] += w * rho[i] - wm * end;
+                                above[1] += w * rho0[i] - wm * self.f.face[ic].hr[j];
                             }
                         } else {
-                            for e in &n.elems[lo..hi] {
-                                let mut h = self.main.elem_flux(n, ch, j, e, uc, bas);
+                            for (ie, e) in n.elems[lo..hi].iter().enumerate() {
+                                let o = &mut h_o[(lo + ie) * NP..][..NP];
+                                let h = self.main.elem_flux(n, ch, j, e, uc, bas);
                                 if let Some((d, dl)) = dq {
                                     let h0 = self.main.elem_flux(n, ch, j, e, u0, bas);
                                     for q in 0..NP {
-                                        h[q] = h[q].fnma(h0[q], self.main.dln_stream(n, d, dl, k0, e.i0 + q));
-                                        let f = 0.5 * e.h * bas.w[q] * (wm * h0[q]).hsum() * d.x[e.i0 + q];
-                                        for k in 0..P {
-                                            c[k] -= e.d2v[q][k] * f;
-                                        }
+                                        let h = h[q].fnma(h0[q], self.main.dln_stream(n, d, dl, k0, e.i0 + q));
+                                        o[q][0] = o[q][0].fma(wm, h);
+                                        o[q][1] = o[q][1].fma(wm, h0[q]);
                                     }
-                                }
-                                for q in 0..NP {
-                                    let f = 0.5 * e.h * bas.w[q] * (wm * h[q]).hsum();
-                                    for k in 0..P {
-                                        c[k] -= e.dv[q][k] * f;
+                                } else {
+                                    for q in 0..NP {
+                                        o[q][0] = o[q][0].fma(wm, h[q]);
                                     }
                                 }
                             }
-                        }
-                        for k in 0..P {
-                            t.c[g * P + k] += c[k];
                         }
                         lo = hi;
                     }
                 }
-                for (ie, e) in n.elems.iter().enumerate() {
-                    for q in 0..NP {
-                        let i = e.i0 + q;
-                        let s = V::set(wnu * 0.5 * e.h * bas.w[q] * n.m[i]);
-                        let kap = self.main.kap[k0 + i].v();
-                        let f = match dq {
-                            None => kap * (uc[j * nq + i] - V::set(n.bh[i])),
-                            Some((d, dl)) => {
-                                let u0 = u0[j * nq + i] - V::set(n.bh[i]);
-                                if d.x[i] != 0.0 {
-                                    let f = (ch.w * kap * u0 * s).hsum() * d.x[i];
-                                    for k in 0..NP {
-                                        t.rd[e.g * P + k] += e.dphi[q][k] * f;
-                                    }
-                                }
-                                kap * (uc[j * nq + i] - V::set(n.db[i] * d.t[i])) + (dl.kap[k0 + i].v() + kap * V::set(d.lnh[ie] + d.x[i])) * u0
-                            }
-                        };
-                        let f = (ch.w * f * s).hsum();
-                        let g = match dq {
-                            None => (ch.w * kap * s).hsum() * n.bh[i],
-                            Some((d, dl)) => {
-                                let kd = kap * V::set(n.db[i] * d.t[i] + n.bh[i] * (d.lnh[ie] + d.x[i])) + dl.kap[k0 + i].v() * V::set(n.bh[i]);
-                                if d.x[i] != 0.0 {
-                                    let f = (ch.w * kap * s).hsum() * n.bh[i] * d.x[i];
-                                    for k in 0..NP {
-                                        t.em[e.g * P + k] += e.dphi[q][k] * f;
-                                    }
-                                }
-                                (ch.w * kd * s).hsum()
-                            }
-                        };
-                        for k in 0..NP {
-                            t.rd[e.g * P + k] += e.phi[q][k] * f;
-                            t.em[e.g * P + k] += e.phi[q][k] * g;
-                        }
+                let kap = &self.main.kap[k0..][..nq];
+                let (uj, u0j) = (&uc[j * nq..][..nq], &u0[j * nq..][..nq]);
+                if let Some((d, dl)) = dq {
+                    let dkap = &dl.kap[k0..][..nq];
+                    for i in 0..nq {
+                        let (k, dk) = (w * kap[i].v(), w * dkap[i].v());
+                        let u0 = u0j[i] - V::set(n.bh[i]);
+                        let c = &mut col[i];
+                        c[0] = c[0].fma(k, uj[i] - V::set(n.db[i] * d.t[i]));
+                        c[1] = c[1].fma(dk, u0);
+                        c[2] = c[2].fma(k, u0);
+                        c[3] += k;
+                        c[4] += dk;
+                    }
+                } else {
+                    for i in 0..nq {
+                        let k = w * kap[i].v();
+                        let c = &mut col[i];
+                        c[0] = c[0].fma(k, uj[i] - V::set(n.bh[i]));
+                        c[3] += k;
                     }
                 }
-                t.h_top += (wm * uc[j * nq]).hsum();
+                t.h_top += wnu * (wm * uc[j * nq]).hsum();
             }
             if dq.is_none() {
                 let ib = self.base_up(ic, &self.x, true);
                 for j in 0..2 {
-                    t.h_bot += (wm * (ib[j] - uc[j * nq + nq - 1])).hsum();
+                    t.h_bot += wnu * (wm * (ib[j] - uc[j * nq + nq - 1])).hsum();
+                }
+            }
+        }
+
+        for (g, s) in begin.iter().enumerate() {
+            let s = wnu * s.hsum();
+            for k in 0..P {
+                t.c[g * P + k] += s;
+            }
+        }
+        // displacement of node i, 0 without a variation
+        let shift = |i: usize| dq.map_or(0.0, |(d, _)| d.x[i]);
+        for (ie, e) in n.elems.iter().enumerate() {
+            let c: &mut [f64; P] = (&mut t.c[e.g * P..][..P]).try_into().unwrap();
+            let mut end = |q: usize, s: [V; 2]| {
+                let (s, x) = (wnu * s[0].hsum(), wnu * s[1].hsum() * shift(e.i0 + q));
+                for k in 0..P {
+                    c[k] += s * e.vphi[q][k] + x * e.dv[q][k];
+                }
+            };
+            for q in 0..P {
+                end(q, rho_t[e.i0 + q]);
+            }
+            if Some(ie) == n.split {
+                end(0, below);
+            }
+            if Some(ie + 1) == n.split {
+                end(P, above);
+            }
+            for q in 0..NP {
+                let [h, h0] = h_o[ie * NP + q];
+                let f = 0.5 * e.h * bas.w[q] * wnu;
+                let (h, x) = (f * h.hsum(), f * h0.hsum() * shift(e.i0 + q));
+                for k in 0..P {
+                    c[k] -= h * e.dv[q][k] + x * e.d2v[q][k];
+                }
+            }
+        }
+        let col: Vec<[f64; 5]> = col.iter().map(|c| [c[0].hsum(), c[1].hsum(), c[2].hsum(), c[3].hsum(), c[4].hsum()]).collect();
+        for (ie, e) in n.elems.iter().enumerate() {
+            for q in 0..NP {
+                let i = e.i0 + q;
+                let s = wnu * 0.5 * e.h * bas.w[q] * n.m[i];
+                let [a, da, k0, kap, dkap] = col[i];
+                let (mut rd, mut em, mut rx, mut ex) = (a, kap * n.bh[i], 0.0, 0.0);
+                if let Some((d, _)) = dq {
+                    let y = d.lnh[ie] + d.x[i];
+                    rd = a + da + y * k0;
+                    em = kap * (n.db[i] * d.t[i] + n.bh[i] * y) + dkap * n.bh[i];
+                    (rx, ex) = (k0 * d.x[i], kap * n.bh[i] * d.x[i]);
+                }
+                for k in 0..NP {
+                    t.rd[e.g * P + k] += s * (e.phi[q][k] * rd + e.dphi[q][k] * rx);
+                    t.em[e.g * P + k] += s * (e.phi[q][k] * em + e.dphi[q][k] * ex);
                 }
             }
         }

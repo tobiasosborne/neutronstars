@@ -200,6 +200,8 @@ pub struct Raw {
     pub ln_base: Option<f64>,
     /// ln(T/T_eff) at PROFILE depths, equidistant in ln m from the top to the base
     pub profile: Vec<f32>,
+    /// larger of the errors of flux and radiative equilibrium of the model
+    pub error: f64,
 }
 pub const PROFILE: usize = 129;
 
@@ -240,7 +242,7 @@ impl Atmosphere {
                 Ok((up, deficit, depth))
             })
             .collect::<Result<_, AtmError>>()?;
-        let mut o = Raw::default();
+        let mut o = Raw { error: self.report.flux_error.max(self.report.equilibrium_error), ..Raw::default() };
         for (u, d, z) in rows {
             o.up.extend(u);
             o.deficit.extend(d);

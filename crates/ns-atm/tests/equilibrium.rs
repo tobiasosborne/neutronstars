@@ -94,3 +94,31 @@ fn cold_start_beside_a_layer_that_heats_the_more_the_hotter_it_is() {
     println!("flux error {:.1e}, equilibrium error {:.1e} (tol 1e-5), {} steps, {} refinements (0 allowed)", r.flux_error, r.equilibrium_error, r.history.len(), r.refinements);
     assert!(r.flux_error < 1e-5 && r.equilibrium_error < 1e-5 && r.refinements == 0 && r.history.len() <= 12);
 }
+
+/// The start of a magnetised model follows the power law of the solutions: the coarse stage needs a few steps, where
+/// from a grey start it needs seven or eight to cool the surface, half an e-fold at a time.
+#[test]
+fn cold_start_takes_few_steps() {
+    for (b, teff, theta) in [(1.5e13, 4e5, 0.8), (3e12, 1.5e5, 1.2), (3e13, 1e6, 0.4)] {
+        let spec = ModelSpec { teff, gravity: 1.4e14, theta_bn: theta, column: Extent::SemiInfinite };
+        let atm = solve(&IonisedStub::new(b, true), None, &spec, &SolverConfig::default()).unwrap();
+        let r = &atm.report;
+        println!("B {b:e} T_eff {teff:e}: {} coarse rows (tol 5), {} fine rows (tol 5), {} refinements, flux error {:.1e} (tol 1e-6)", r.coarse_history.len(), r.history.len(), r.refinements, r.flux_error);
+        assert!(r.coarse_history.len() <= 5 && r.history.len() <= 5 && r.refinements == 0 && r.flux_error < 1e-6);
+    }
+}
+
+/// An unreachable tolerance: the balance stalls at rounding. That is an error, unless the caller names a larger error
+/// that will do; the report then says what was reached.
+#[test]
+fn a_stalled_balance_is_accepted_only_on_request() {
+    let spec = ModelSpec { teff: 4e5, gravity: 1.4e14, theta_bn: 0.0, column: Extent::SemiInfinite };
+    let cfg = SolverConfig { elements: 8, rings: 4, nu_panels: 0.5, coarse_nu: (2, 0.5), tol: 1e-17, max_newton: 6, ..SolverConfig::default() };
+    let med = IonisedStub::new(1.5e13, true);
+    let run = |accept: f64| solve(&med, None, &spec, &SolverConfig { accept, ..cfg.clone() });
+    assert!(matches!(run(0.0), Err(AtmError::NotConverged { .. })));
+    let r = run(1e-6).unwrap().report;
+    println!("tolerance 1e-17, accepted up to 1e-6: flux error {:.1e}, equilibrium error {:.1e}", r.flux_error, r.equilibrium_error);
+    let e = r.flux_error.max(r.equilibrium_error);
+    assert!(e > 1e-17 && e < 1e-6);
+}

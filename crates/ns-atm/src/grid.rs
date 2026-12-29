@@ -371,6 +371,22 @@ impl AtmGrid {
         o
     }
 
+    /// First lines of the certificate: the models accepted short of the tolerance.
+    fn unbalanced(build: &Build, raw: &[Raw]) -> String {
+        let tol = build.config.tol;
+        let list: Vec<(usize, f64)> = raw.iter().enumerate().filter(|r| r.1.error > tol).map(|(i, r)| (i, r.error)).collect();
+        let worst = raw.iter().fold(0.0f64, |m, r| m.max(r.error));
+        if list.is_empty() {
+            return format!("All {} models balance flux and heating to {worst:.1e} at every depth.\n", raw.len());
+        }
+        let mut s = format!("{} of {} models balance flux and heating only to {worst:.1e} or better, not to {tol:e}:\n", list.len(), raw.len());
+        for (i, e) in &list {
+            let p = build.axes.point(*i);
+            s += &format!("  {e:.1e}: T_eff {:.4e} K, B {:.4e} G, theta_Bn {:.1} deg, g {:.2e}, {:?}\n", p.teff, p.b, p.theta_bn.to_degrees(), p.gravity, p.column);
+        }
+        s
+    }
+
     /// Greedy reduced basis: the model with the largest remaining deviation joins the basis until no cell of any
     /// model deviates by more than `tol`: relative error of the intensity, or absolute error of the shares.
     /// Two regions that hardly carry energy are allowed more: photon energies above 40 k T_eff (there
@@ -402,6 +418,7 @@ impl AtmGrid {
             })
             .collect();
         let models = raw.len();
+        let certificate = Self::unbalanced(build, &raw);
         let mut rest: Vec<Vec<f32>> = raw.into_par_iter().map(|r| Self::flatten(l, &r, finite).iter().zip(&scale).map(|(a, s)| a * s).collect()).collect();
         let size = |v: &[f32]| v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
         let mut coef: Vec<Vec<f64>> = vec![vec![]; models];
@@ -449,7 +466,7 @@ impl AtmGrid {
             axes: build.axes.clone(),
             layout: l.clone(),
             label: build.label.clone(),
-            certificate: String::new(),
+            certificate,
             truncation,
             rank,
             coef: coef.concat(),
@@ -473,8 +490,9 @@ impl AtmGrid {
     pub fn certificate(&self) -> &str {
         &self.certificate
     }
+    /// Add to the certificate, which begins with the models accepted short of the tolerance.
     pub fn certify(&mut self, text: String) {
-        self.certificate = text;
+        self.certificate += &text;
     }
 
     /// Interpolate between models: one table for all directions and photon energies of a surface element.
@@ -677,7 +695,7 @@ pub(crate) fn read_words(path: &Path) -> std::io::Result<Vec<u64>> {
     Ok(w)
 }
 
-const RAW: u64 = u64::from_le_bytes(*b"nsatmrw2");
+const RAW: u64 = u64::from_le_bytes(*b"nsatmrw3");
 impl Raw {
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let mut w = vec![RAW, self.up.len() as u64, self.deficit.len() as u64, self.depth.len() as u64, self.ln_base.unwrap_or(f64::NAN).to_bits()];
@@ -686,17 +704,19 @@ impl Raw {
             w.extend((0..3).map(|i| c[2 * i].to_bits() as u64 | (c[2 * i + 1].to_bits() as u64) << 32));
         }
         w.extend(self.profile.iter().map(|x| x.to_bits() as u64));
+        w.push(self.error.to_bits());
         write_words(path, w)
     }
     pub fn load(path: &Path, layout: &Layout) -> std::io::Result<Raw> {
         let w = read_words(path)?;
         let n: Vec<usize> = w.get(1..4).unwrap_or(&[]).iter().map(|x| *x as usize).collect();
-        if w[0] != RAW || n.len() < 3 || n[0] != layout.cells() || w.len() != 5 + 3 * (n[0] + n[1] + n[2]) + PROFILE {
+        if w[0] != RAW || n.len() < 3 || n[0] != layout.cells() || w.len() != 6 + 3 * (n[0] + n[1] + n[2]) + PROFILE {
             return Err(std::io::Error::other(format!("{}: not a table of this layout", path.display())));
         }
         let (cells, tail) = w[5..].split_at(3 * (n[0] + n[1] + n[2]));
+        let (tail, error) = tail.split_at(PROFILE);
         let c: Vec<Cell> = cells.chunks_exact(3).map(|c| std::array::from_fn(|i| if i < 6 { f32::from_bits((c[i / 2] >> (32 * (i % 2))) as u32) } else { 0.0 })).collect();
         let b = f64::from_bits(w[4]);
-        Ok(Raw { up: c[..n[0]].to_vec(), deficit: c[n[0]..n[0] + n[1]].to_vec(), depth: c[n[0] + n[1]..].to_vec(), ln_base: (!b.is_nan()).then_some(b), profile: tail.iter().map(|x| f32::from_bits(*x as u32)).collect() })
+        Ok(Raw { up: c[..n[0]].to_vec(), deficit: c[n[0]..n[0] + n[1]].to_vec(), depth: c[n[0] + n[1]..].to_vec(), ln_base: (!b.is_nan()).then_some(b), profile: tail.iter().map(|x| f32::from_bits(*x as u32)).collect(), error: f64::from_bits(error[0]) })
     }
 }
