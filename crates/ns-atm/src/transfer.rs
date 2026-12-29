@@ -9,7 +9,7 @@
 //!
 //! Partial mode conversion (rt.pjump-val) couples the two modes and the two faces of the
 //! resonance: with i = upward intensity below, j = downward intensity above,
-//!   I_up(above) = M i,  I_down(below) = M j,  M = [[P, 1-P], [1-P, P]].
+//!   I_up(above) = M i,  I_down(below) = M j,  M = [[P, 1-P], [1-P, P]]  (rt.resonance-interface).
 //! Each half column is eliminated towards the resonance, which leaves one scalar per mode and
 //! face; the interface is then a 2x2 solve that is regular for every P in [0, 1].
 use crate::consts::*;
@@ -2141,5 +2141,43 @@ impl<S: Num> LineSys<S> {
             v = v.fma(ch.y1, (z * (p * S::set(c[4]) + m * S::set(c[5]))).v());
         }
         v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::medium::IonisedStub;
+
+    /// Our gamma_res comes from the local wave operator; VAL06 eqs. 3 and 4 (rt.adiabatic-energy-val, rt.pjump-val)
+    /// give it for eps ~ 1 and |g| << 1. Points: refs/van_adelsberg_lai_2006_magnetic_atm.tex, caption of fig. 5, "For
+    /// $E=0.35$ keV: $H_{\rho}=0.69$ cm, $E<E_{ad}$, and $P_{\rm jump}=1.0$" and so on, at 1e14 G and theta_kB =
+    /// pi/4. An isothermal layer has the density scale height 2 k T/(m_p g mu) along the ray.
+    /// The printed 0.65 at 0.65 keV does not follow from their eq. 3: the proton line is at 0.63 keV, and the factor
+    /// |1 - (E_Bi/E)^2| = 0.06 makes P_jump 0.002. It is shown but not asserted.
+    #[test]
+    fn jump_probability_follows_val06() {
+        let (b, g) = (1e14, 2.4e14);
+        let med = IonisedStub::new(b, true);
+        let v = med.vacuum();
+        let c = std::f64::consts::FRAC_1_SQRT_2;
+        for (e, h, printed) in [(0.35, 0.69, Some(1.0)), (0.65, 0.78, None), (2.72, 0.98, Some(0.15)), (1.2, 0.8, None), (2.0, 0.9, None), (4.0, 1.1, None)] {
+            let t: f64 = h * c * MP * g / (2.0 * KB);
+            let mesh = Mesh::uniform(1e-7, 1e4, 26);
+            let th = vec![t.ln(); mesh.nodes().len()];
+            let col = Column::new(&med, g, &mesh, &th);
+            let (nodes, _) = Nodes::build(&col, e * KEV / H, MeshOptions::default());
+            let r = nodes.res.expect("resonance inside the column");
+            let got = r.pjump(c, c, Conversion::Partial);
+            // f_B = [3 delta/(q + m)]^(1/2), refs/van_adelsberg_lai_2006_magnetic_atm.tex eq. 2
+            let f_b = (3.0 * ALPHA_F / (45.0 * PI) * (b / B_Q).powi(2) / (v.q + v.m)).sqrt();
+            let ebi = H / KEV * E * b / (2.0 * PI * MP * C);
+            // coefficient of eq. 3 from the constants: truth/analysis/vacuum_resonance.md "2.5528429467"; printed 2.52
+            let ead = 2.5528429467 * (f_b * (1.0 - (ebi / e) * (ebi / e)).abs()).powf(2.0 / 3.0) * h.powf(-1.0 / 3.0);
+            let want = (-0.5 * PI * (e / ead).powi(3)).exp();
+            println!("E {e} keV, H_rho {h} cm: P_jump expected {want:.4} (VAL06 eqs. 3-4 with the exact coefficient; printed {printed:?}), computed {got:.4}, tol 1e-3");
+            assert!((got - want).abs() < 1e-3);
+            assert!(printed.is_none_or(|p| (got - p).abs() < 0.02), "printed");
+        }
     }
 }

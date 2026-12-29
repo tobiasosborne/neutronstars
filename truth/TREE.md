@@ -1,6 +1,6 @@
 # Recomputation tree (rendered by truth/check.py; do not edit)
 
-roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
+roots: 91; nodes: 551; green: 329, yellow: 222, red: 0
 
 - 🟡 **colour.planckian-locus-end** [owned/derivable] Colour of an infinitely hot blackbody — 1 stub(s) below
   - 🟡 **rt.planck-function-bnu** [stub/derivable] Planck function B_nu(T) (per unit frequency)
@@ -363,7 +363,7 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
     - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
   - 🟢 **const.fine-structure** [leaf/measured] Fine-structure constant
 
-- 🟡 **pipeline.rendered-frame** [stub/derivable] Rendered frame (HDR radiance plus derived display image) — 4556 stub(s) below
+- 🟡 **pipeline.rendered-frame** [stub/derivable] Rendered frame (HDR radiance plus derived display image) — 3788 stub(s) below
   - 🟡 **pipeline.pixel-radiance** [owned/derivable] Pixel spectral radiance in the camera frame (unpolarised)
     - 🟡 **gr.approx-opaque-surface** [stub/derivable] Opaque star with transparent exterior
     - 🟡 **pipeline.camera-tetrad-projection** [owned/derivable] Camera tetrad and pixel-to-photon-momentum projection
@@ -694,7 +694,7 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
         - (see above)
     - 🟡 **pipeline.surface-radiance** [stub/derivable] Surface radiance interface (three interchangeable models)
       - 🟡 **rt.mode-stokes-relations-val** [stub/derivable] Mode intensities from Stokes parameters and back (VAL06)
-        - 🟡 **rt.two-mode-transfer-val** [stub/derivable] Mode transfer equation in Thomson optical depth (VAL06)
+        - 🟢 **rt.two-mode-transfer-val** [owned/derivable] Mode transfer equation in Thomson optical depth (VAL06)
           - 🟢 **rt.notation-val** [?/?] Two-mode RT with vacuum conversion notation (van Adelsberg & Lai 2006)
       - 🟢 **gr.emission-angle-definition** [leaf/convention] Emission angle alpha in terms of the photon four-velocity
         - (see above)
@@ -731,7 +731,7 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
       - 🟡 **pipeline.surface-radiance-h-atmosphere** [stub/derivable] Hydrogen-atmosphere surface radiance
         - 🟡 **rt.emergent-intensity-mcphac** [stub/derivable] Emergent specific intensity from the Feautrier solution (McPHAC)
           - 🟡 **rt.boundary-conditions-mcphac** [stub/derivable] Transfer-equation boundary conditions (McPHAC)
-            - 🟡 **rt.feautrier-second-order-mcphac** [stub/derivable] Feautrier second-order transfer equation (McPHAC)
+            - 🟢 **rt.feautrier-second-order-mcphac** [owned/derivable] Feautrier second-order transfer equation (McPHAC)
               - 🟢 **rt.notation-mcphac** [?/?] McPHAC plane-parallel RT notation (Haakonsen 2012)
         - 🟡 **rt.observed-flux-redshift-mcphac** [stub/derivable] Observed flux from emergent flux with redshift (McPHAC)
         - 🟡 **rt.mode-stokes-relations-val** [stub/derivable] Mode intensities from Stokes parameters and back (VAL06)
@@ -740,11 +740,11 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
         - 🟡 **eos.surface-gravity** [stub/derivable] Surface gravity with the GR factor
           - 🟢 **eos.notation-structure** [?/?] Stellar-structure symbols (TOV, metric, redshift)
         - 🟡 **pipeline.atmosphere-solve** [stub/derivable] Two-mode Feautrier atmosphere solve with temperature correction
-          - 🟡 **rt.feautrier-second-order-mcphac** [stub/derivable] Feautrier second-order transfer equation (McPHAC)
+          - 🟢 **rt.feautrier-second-order-mcphac** [owned/derivable] Feautrier second-order transfer equation (McPHAC)
             - (see above)
           - 🟡 **rt.feautrier-discrete-mcphac** [stub/derivable] Discretised Feautrier equation with Gauss-Legendre angle quadrature (McPHAC)
             - 🟡 **rt.source-function-mcphac** [stub/derivable] Source function with anisotropic Thomson scattering (McPHAC)
-              - 🟡 **rt.feautrier-second-order-mcphac** [stub/derivable] Feautrier second-order transfer equation (McPHAC)
+              - 🟢 **rt.feautrier-second-order-mcphac** [owned/derivable] Feautrier second-order transfer equation (McPHAC)
                 - (see above)
               - 🟡 **rt.approx-coherent-scattering-mcphac** [stub/derivable] Coherent (non-Compton) scattering (McPHAC)
           - 🟡 **rt.source-function-mcphac** [stub/derivable] Source function with anisotropic Thomson scattering (McPHAC)
@@ -757,13 +757,13 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
           - 🟢 **rt.eddington-factors-mcphac** [leaf/convention] Eddington factors and mean intensity (McPHAC)
             - 🟢 **rt.notation-mcphac** [?/?] McPHAC plane-parallel RT notation (Haakonsen 2012)
               - (see above)
-          - 🟡 **rt.flux-constancy-mcphac** [stub/derivable] Radiative equilibrium: flux independent of depth (McPHAC App. A)
+          - 🟢 **rt.flux-constancy-mcphac** [owned/derivable] Radiative equilibrium: flux independent of depth (McPHAC App. A)
             - 🟢 **rt.eddington-factors-mcphac** [leaf/convention] Eddington factors and mean intensity (McPHAC)
               - (see above)
-            - 🟡 **rt.feautrier-second-order-mcphac** [stub/derivable] Feautrier second-order transfer equation (McPHAC)
+            - 🟢 **rt.feautrier-second-order-mcphac** [owned/derivable] Feautrier second-order transfer equation (McPHAC)
               - (see above)
           - 🟡 **rt.te-delta-t-mcphac** [stub/derivable] Linearised temperature correction enforcing constant flux (McPHAC App. A)
-            - 🟡 **rt.flux-constancy-mcphac** [stub/derivable] Radiative equilibrium: flux independent of depth (McPHAC App. A)
+            - 🟢 **rt.flux-constancy-mcphac** [owned/derivable] Radiative equilibrium: flux independent of depth (McPHAC App. A)
               - (see above)
           - 🟡 **rt.te-moment-equation-mcphac** [stub/derivable] Moment equation and boundary conditions for the temperature correction (McPHAC)
             - 🟡 **rt.te-delta-t-mcphac** [stub/derivable] Linearised temperature correction enforcing constant flux (McPHAC App. A)
@@ -774,7 +774,7 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
             - 🟡 **rt.te-moment-equation-mcphac** [stub/derivable] Moment equation and boundary conditions for the temperature correction (McPHAC)
               - (see above)
           - 🟡 **rt.eddington-temperature-profile-mcphac** [stub/fit] Eddington-approximation initial temperature profile (McPHAC)
-            - 🟡 **rt.hydrostatic-column-mcphac** [stub/derivable] Hydrostatic equilibrium in column depth (McPHAC)
+            - 🟡 **rt.hydrostatic-column-mcphac** [owned/derivable] Hydrostatic equilibrium in column depth (McPHAC)
               - 🟡 **rt.approx-no-radiation-pressure-mcphac** [stub/derivable] Radiation pressure neglected (McPHAC)
               - 🟡 **rt.approx-plane-parallel-mcphac** [stub/derivable] Plane-parallel atmosphere (McPHAC)
                 - (see above)
@@ -782,40 +782,40 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
             - (see above)
           - 🟡 **rt.approx-plane-parallel-mcphac** [stub/derivable] Plane-parallel atmosphere (McPHAC)
             - (see above)
-          - 🟡 **rt.two-mode-transfer-spw09** [stub/derivable] Radiative transfer equations for the two modes with scattering (SPW09)
+          - 🟡 **rt.two-mode-transfer-spw09** [owned/derivable] Radiative transfer equations for the two modes with scattering (SPW09)
             - 🟢 **rt.notation-spw09** [?/?] Two-mode RT notation (Suleimanov, Potekhin, Werner 2009)
             - 🟡 **rt.hydrostatic-spw09** [stub/derivable] Hydrostatic equilibrium with radiation pressure (SPW09)
               - 🟢 **rt.notation-spw09** [?/?] Two-mode RT notation (Suleimanov, Potekhin, Werner 2009)
                 - (see above)
-          - 🟡 **rt.energy-balance-spw09** [stub/derivable] Energy balance (radiative equilibrium) equation, two modes (SPW09)
-            - 🟡 **rt.two-mode-transfer-spw09** [stub/derivable] Radiative transfer equations for the two modes with scattering (SPW09)
+          - 🟡 **rt.energy-balance-spw09** [owned/derivable] Energy balance (radiative equilibrium) equation, two modes (SPW09)
+            - 🟡 **rt.two-mode-transfer-spw09** [owned/derivable] Radiative transfer equations for the two modes with scattering (SPW09)
               - (see above)
-          - 🟡 **rt.surface-flux-spw09** [stub/derivable] Surface flux condition and Eddington flux (SPW09)
-            - 🟡 **rt.energy-balance-spw09** [stub/derivable] Energy balance (radiative equilibrium) equation, two modes (SPW09)
+          - 🟡 **rt.surface-flux-spw09** [owned/derivable] Surface flux condition and Eddington flux (SPW09)
+            - 🟡 **rt.energy-balance-spw09** [owned/derivable] Energy balance (radiative equilibrium) equation, two modes (SPW09)
               - (see above)
-          - 🟡 **rt.boundary-conditions-spw09** [stub/derivable] Outer and inner boundary conditions, two modes (SPW09)
-            - 🟡 **rt.two-mode-transfer-spw09** [stub/derivable] Radiative transfer equations for the two modes with scattering (SPW09)
+          - 🟡 **rt.boundary-conditions-spw09** [owned/derivable] Outer and inner boundary conditions, two modes (SPW09)
+            - 🟡 **rt.two-mode-transfer-spw09** [owned/derivable] Radiative transfer equations for the two modes with scattering (SPW09)
               - (see above)
           - 🟡 **rt.temperature-correction-spw09** [stub/derivable] Lambda-iteration temperature correction for two modes (SPW09)
-            - 🟡 **rt.energy-balance-spw09** [stub/derivable] Energy balance (radiative equilibrium) equation, two modes (SPW09)
+            - 🟡 **rt.energy-balance-spw09** [owned/derivable] Energy balance (radiative equilibrium) equation, two modes (SPW09)
               - (see above)
-          - 🟡 **rt.two-mode-transfer-val** [stub/derivable] Mode transfer equation in Thomson optical depth (VAL06)
+          - 🟢 **rt.two-mode-transfer-val** [owned/derivable] Mode transfer equation in Thomson optical depth (VAL06)
             - (see above)
-          - 🟡 **rt.flux-constraints-val** [stub/derivable] Radiative equilibrium and constant flux constraints (VAL06)
-            - 🟡 **rt.two-mode-transfer-val** [stub/derivable] Mode transfer equation in Thomson optical depth (VAL06)
+          - 🟢 **rt.flux-constraints-val** [owned/derivable] Radiative equilibrium and constant flux constraints (VAL06)
+            - 🟢 **rt.two-mode-transfer-val** [owned/derivable] Mode transfer equation in Thomson optical depth (VAL06)
               - (see above)
-          - 🟡 **rt.boundary-conditions-val** [stub/derivable] Boundary conditions for integrating the mode equations (VAL06)
-            - 🟡 **rt.two-mode-transfer-val** [stub/derivable] Mode transfer equation in Thomson optical depth (VAL06)
+          - 🟢 **rt.boundary-conditions-val** [owned/derivable] Boundary conditions for integrating the mode equations (VAL06)
+            - 🟢 **rt.two-mode-transfer-val** [owned/derivable] Mode transfer equation in Thomson optical depth (VAL06)
               - (see above)
           - 🟡 **rt.no-feautrier-with-conversion-val** [stub/derivable] Standard Feautrier substitution not used for VAL06 partial conversion
-            - 🟡 **rt.pjump-val** [stub/derivable] Non-adiabatic jump probability and mode conversion rule (VAL06)
-              - 🟡 **rt.adiabatic-energy-val** [stub/derivable] Adiabatic energy for resonant conversion (VAL06)
+            - 🟡 **rt.pjump-val** [owned/derivable] Non-adiabatic jump probability and mode conversion rule (VAL06)
+              - 🟡 **rt.adiabatic-energy-val** [owned/derivable] Adiabatic energy for resonant conversion (VAL06)
                 - 🟡 **rt.vacuum-resonance-val** [stub/derivable] Vacuum resonance energy and density (VAL06)
                   - 🟢 **rt.notation-vacuum** [?/?] Vacuum-resonance notation (van Adelsberg & Lai 2006)
-            - 🟡 **rt.feautrier-second-order-mcphac** [stub/derivable] Feautrier second-order transfer equation (McPHAC)
+            - 🟢 **rt.feautrier-second-order-mcphac** [owned/derivable] Feautrier second-order transfer equation (McPHAC)
               - (see above)
           - 🟡 **pipeline.atmosphere-structure** [stub/derivable] Atmosphere structure: hydrostatics and equation of state
-            - 🟡 **rt.hydrostatic-column-mcphac** [stub/derivable] Hydrostatic equilibrium in column depth (McPHAC)
+            - 🟡 **rt.hydrostatic-column-mcphac** [owned/derivable] Hydrostatic equilibrium in column depth (McPHAC)
               - (see above)
             - 🟡 **rt.hydrostatic-spw09** [stub/derivable] Hydrostatic equilibrium with radiation pressure (SPW09)
               - (see above)
@@ -1006,12 +1006,12 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
                   - (see above)
                 - 🟢 **opacity.notation-particles-plasma** [?/?] Particle, thermodynamic and plasma symbols
                   - (see above)
-            - 🟡 **rt.adiabatic-energy-val** [stub/derivable] Adiabatic energy for resonant conversion (VAL06)
+            - 🟡 **rt.adiabatic-energy-val** [owned/derivable] Adiabatic energy for resonant conversion (VAL06)
               - (see above)
-            - 🟡 **rt.pjump-val** [stub/derivable] Non-adiabatic jump probability and mode conversion rule (VAL06)
+            - 🟡 **rt.pjump-val** [owned/derivable] Non-adiabatic jump probability and mode conversion rule (VAL06)
               - (see above)
-            - 🟡 **rt.pjump-conversion-spw09** [stub/derivable] Partial mode conversion at the vacuum resonance (SPW09)
-              - 🟡 **rt.pjump-val** [stub/derivable] Non-adiabatic jump probability and mode conversion rule (VAL06)
+            - 🟡 **rt.pjump-conversion-spw09** [owned/derivable] Partial mode conversion at the vacuum resonance (SPW09)
+              - 🟡 **rt.pjump-val** [owned/derivable] Non-adiabatic jump probability and mode conversion rule (VAL06)
                 - (see above)
               - 🟢 **rt.notation-vacuum** [?/?] Vacuum-resonance notation (van Adelsberg & Lai 2006)
                 - (see above)
@@ -1746,7 +1746,50 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
         - 🟢 **const.gauss-tesla** [leaf/convention] Gauss in tesla (CGS magnetic flux density)
         - 🟢 **const.notation-atomic** [leaf/measured] Notation: atomic and electromagnetic constants (CODATA 2018)
 
-- 🟡 **rt.cond-isothermal-layer** [owned/derivable] Emission of an isothermal absorbing layer on a reflecting base (derived here) — 21 stub(s) below
+- 🟡 **rt.azimuthal-parts** [owned/derivable] Exact azimuthal expansion of the emergent mode intensity about B (derived here) — 2 stub(s) below
+  - 🟡 **opacity.mode-scattering-opacity** [owned/derivable] Scattering opacity between normal modes
+    - 🟢 **opacity.mode-polarization-vector** [owned/derivable] Normal-mode polarisation vector
+      - 🟢 **opacity.mode-parameters-k** [owned/derivable] Mode parameters K_j and K_{z,j}
+        - 🟢 **opacity.mode-parameter-beta** [owned/derivable] Polarisation parameter beta (exact form)
+          - 🟢 **opacity.dielectric-tensor-polarizability** [owned/derivable] Plasma plus vacuum dielectric tensor and cyclic polarisabilities
+            - 🟢 **opacity.notation-modes-polarization** [?/?] Normal-mode and dielectric-tensor symbols
+            - 🟢 **opacity.notation-vacuum** [?/?] Vacuum-polarisation symbols
+        - 🟢 **opacity.dielectric-tensor-polarizability** [owned/derivable] Plasma plus vacuum dielectric tensor and cyclic polarisabilities
+          - (see above)
+      - 🟢 **opacity.notation-modes-polarization** [?/?] Normal-mode and dielectric-tensor symbols
+        - (see above)
+    - 🟢 **opacity.scattering-electron-magnetic** [owned/derivable] Magnetic electron scattering cross section
+      - 🟢 **opacity.thomson-cross-section** [owned/derivable] Nonmagnetic Thomson cross section
+        - 🟢 **opacity.notation-opacity-symbols** [?/?] Opacity, cross-section and collision-frequency symbols
+      - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
+        - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
+          - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
+            - 🟢 **opacity.quantisation-parameter-beta-e** [owned/derivable] Electron quantisation parameter beta_e
+              - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+              - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
+                - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
+                - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+                  - (see above)
+            - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+              - 🟢 **opacity.notation-opacity-symbols** [?/?] Opacity, cross-section and collision-frequency symbols
+                - (see above)
+          - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+            - (see above)
+      - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+        - (see above)
+    - 🟢 **opacity.scattering-proton-magnetic** [owned/derivable] Magnetic proton scattering cross section
+      - 🟢 **opacity.thomson-cross-section** [owned/derivable] Nonmagnetic Thomson cross section
+        - (see above)
+      - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
+        - (see above)
+    - 🟡 **opacity.approx-isotropic-scattering** [stub/derivable] Isotropic scattering in magnetic radiative transfer
+  - 🟡 **rt.two-mode-transfer-spw09** [owned/derivable] Radiative transfer equations for the two modes with scattering (SPW09)
+    - 🟢 **rt.notation-spw09** [?/?] Two-mode RT notation (Suleimanov, Potekhin, Werner 2009)
+    - 🟡 **rt.hydrostatic-spw09** [stub/derivable] Hydrostatic equilibrium with radiation pressure (SPW09)
+      - 🟢 **rt.notation-spw09** [?/?] Two-mode RT notation (Suleimanov, Potekhin, Werner 2009)
+        - (see above)
+
+- 🟡 **rt.cond-isothermal-layer** [owned/derivable] Emission of an isothermal absorbing layer on a reflecting base (derived here) — 19 stub(s) below
   - 🟢 **rt.cond-kirchhoff-law** [owned/derivable] Kirchhoff emission of a macroscopic body, van Adelsberg 2005 eqs. 7-8
     - 🟢 **rt.notation-cond-emissivity-fit** [?/?] Notation: emissivities, reflectivities and fit functions
   - 🟢 **rt.cond-bc-mode-reflection** [owned/derivable] Normal-mode reflectivities R_MM' from the r_mj amplitudes, Potekhin 2012 eqs. B.5-B.7
@@ -1916,7 +1959,7 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
         - 🟢 **rt.notation-cond-energies-geometry** [?/?] Notation: energies, field and angle geometry of the condensed surface
       - 🟡 **rt.dipole-phase-function-mcphac** [stub/derivable] Dipole (Rayleigh) and isotropic Thomson scattering kernels (McPHAC)
         - 🟡 **rt.source-function-mcphac** [stub/derivable] Source function with anisotropic Thomson scattering (McPHAC)
-          - 🟡 **rt.feautrier-second-order-mcphac** [stub/derivable] Feautrier second-order transfer equation (McPHAC)
+          - 🟢 **rt.feautrier-second-order-mcphac** [owned/derivable] Feautrier second-order transfer equation (McPHAC)
             - 🟢 **rt.notation-mcphac** [?/?] McPHAC plane-parallel RT notation (Haakonsen 2012)
           - 🟡 **rt.approx-coherent-scattering-mcphac** [stub/derivable] Coherent (non-Compton) scattering (McPHAC)
       - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
@@ -1938,7 +1981,7 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
       - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
         - (see above)
       - 🟡 **rt.mode-stokes-relations-val** [stub/derivable] Mode intensities from Stokes parameters and back (VAL06)
-        - 🟡 **rt.two-mode-transfer-val** [stub/derivable] Mode transfer equation in Thomson optical depth (VAL06)
+        - 🟢 **rt.two-mode-transfer-val** [owned/derivable] Mode transfer equation in Thomson optical depth (VAL06)
           - 🟢 **rt.notation-val** [?/?] Two-mode RT with vacuum conversion notation (van Adelsberg & Lai 2006)
       - 🟡 **pipeline.vacuum-polarisation** [stub/derivable] QED vacuum-polarisation coefficients
         - 🟡 **opacity.vacuum-coeffs-heyl-hernquist** [owned/derivable] Vacuum polarisation coefficients for arbitrary field (Heyl-Hernquist form)
@@ -1964,10 +2007,10 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
       - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
         - (see above)
 
-- 🟡 **rt.feautrier-matrix-coeffs-mcphac** [stub/derivable] Hermitian-method matrix coefficients R and T (McPHAC) — 5 stub(s) below
+- 🟡 **rt.feautrier-matrix-coeffs-mcphac** [stub/derivable] Hermitian-method matrix coefficients R and T (McPHAC) — 4 stub(s) below
   - 🟡 **rt.feautrier-discrete-mcphac** [stub/derivable] Discretised Feautrier equation with Gauss-Legendre angle quadrature (McPHAC)
     - 🟡 **rt.source-function-mcphac** [stub/derivable] Source function with anisotropic Thomson scattering (McPHAC)
-      - 🟡 **rt.feautrier-second-order-mcphac** [stub/derivable] Feautrier second-order transfer equation (McPHAC)
+      - 🟢 **rt.feautrier-second-order-mcphac** [owned/derivable] Feautrier second-order transfer equation (McPHAC)
         - 🟢 **rt.notation-mcphac** [?/?] McPHAC plane-parallel RT notation (Haakonsen 2012)
       - 🟡 **rt.approx-coherent-scattering-mcphac** [stub/derivable] Coherent (non-Compton) scattering (McPHAC)
 
@@ -2000,11 +2043,24 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
     - 🟢 **const.boltzmann** [leaf/measured] Boltzmann constant
     - 🟢 **const.speed-of-light** [leaf/measured] Speed of light in vacuum
 
-- 🟡 **rt.source-function-val** [stub/derivable] Mode source function with scattering (VAL06) — 2 stub(s) below
-  - 🟡 **rt.two-mode-transfer-val** [stub/derivable] Mode transfer equation in Thomson optical depth (VAL06)
+- 🟡 **rt.resonance-interface** [owned/derivable] Mode conversion as an interface condition for the even and odd intensities (derived here) — 3 stub(s) below
+  - 🟡 **rt.pjump-val** [owned/derivable] Non-adiabatic jump probability and mode conversion rule (VAL06)
+    - 🟡 **rt.adiabatic-energy-val** [owned/derivable] Adiabatic energy for resonant conversion (VAL06)
+      - 🟡 **rt.vacuum-resonance-val** [stub/derivable] Vacuum resonance energy and density (VAL06)
+        - 🟢 **rt.notation-vacuum** [?/?] Vacuum-resonance notation (van Adelsberg & Lai 2006)
+  - 🟢 **rt.feautrier-second-order-mcphac** [owned/derivable] Feautrier second-order transfer equation (McPHAC)
+    - 🟢 **rt.notation-mcphac** [?/?] McPHAC plane-parallel RT notation (Haakonsen 2012)
+  - 🟡 **rt.no-feautrier-with-conversion-val** [stub/derivable] Standard Feautrier substitution not used for VAL06 partial conversion
+    - 🟡 **rt.pjump-val** [owned/derivable] Non-adiabatic jump probability and mode conversion rule (VAL06)
+      - (see above)
+    - 🟢 **rt.feautrier-second-order-mcphac** [owned/derivable] Feautrier second-order transfer equation (McPHAC)
+      - (see above)
+
+- 🟡 **rt.source-function-val** [stub/derivable] Mode source function with scattering (VAL06) — 1 stub(s) below
+  - 🟢 **rt.two-mode-transfer-val** [owned/derivable] Mode transfer equation in Thomson optical depth (VAL06)
     - 🟢 **rt.notation-val** [?/?] Two-mode RT with vacuum conversion notation (van Adelsberg & Lai 2006)
 
-- 🟡 **surface.energy-budget-radius** [owned/derivable] Radius of a uniform star from its optical excess (derived here) — 21 stub(s) below
+- 🟡 **surface.energy-budget-radius** [owned/derivable] Radius of a uniform star from its optical excess (derived here) — 19 stub(s) below
   - 🟡 **rt.cond-equilibrium-layer** [owned/derivable] Hydrogen layers in radiative equilibrium over condensed iron (computed here)
     - 🟢 **rt.cond-inner-bc** [owned/derivable] Inner boundary condition of a thin atmosphere on a condensed surface, Potekhin 2012 eqs. 29-30
       - 🟢 **rt.cond-emissivity-definition** [leaf/convention] Normal-mode intensity emitted by the condensed surface, Potekhin 2012 eq. 6
@@ -2174,7 +2230,7 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
           - 🟢 **rt.notation-cond-energies-geometry** [?/?] Notation: energies, field and angle geometry of the condensed surface
         - 🟡 **rt.dipole-phase-function-mcphac** [stub/derivable] Dipole (Rayleigh) and isotropic Thomson scattering kernels (McPHAC)
           - 🟡 **rt.source-function-mcphac** [stub/derivable] Source function with anisotropic Thomson scattering (McPHAC)
-            - 🟡 **rt.feautrier-second-order-mcphac** [stub/derivable] Feautrier second-order transfer equation (McPHAC)
+            - 🟢 **rt.feautrier-second-order-mcphac** [owned/derivable] Feautrier second-order transfer equation (McPHAC)
               - 🟢 **rt.notation-mcphac** [?/?] McPHAC plane-parallel RT notation (Haakonsen 2012)
             - 🟡 **rt.approx-coherent-scattering-mcphac** [stub/derivable] Coherent (non-Compton) scattering (McPHAC)
         - 🟢 **pipeline.constant-set** [owned/derivable] Constant set (CODATA 2018 plus IAU units)
@@ -2196,7 +2252,7 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
         - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
           - (see above)
         - 🟡 **rt.mode-stokes-relations-val** [stub/derivable] Mode intensities from Stokes parameters and back (VAL06)
-          - 🟡 **rt.two-mode-transfer-val** [stub/derivable] Mode transfer equation in Thomson optical depth (VAL06)
+          - 🟢 **rt.two-mode-transfer-val** [owned/derivable] Mode transfer equation in Thomson optical depth (VAL06)
             - 🟢 **rt.notation-val** [?/?] Two-mode RT with vacuum conversion notation (van Adelsberg & Lai 2006)
         - 🟡 **pipeline.vacuum-polarisation** [stub/derivable] QED vacuum-polarisation coefficients
           - 🟡 **opacity.vacuum-coeffs-heyl-hernquist** [owned/derivable] Vacuum polarisation coefficients for arbitrary field (Heyl-Hernquist form)
@@ -2477,23 +2533,6 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
     - 🟢 **opacity.gaunt-exact** [owned/derivable] Exact zero-field free-free Gaunt factor
       - 🟢 **const.rydberg-energy-joule** [leaf/measured] Rydberg energy in joules
 
-- 🟢 **opacity.two-fluid-response** [owned/derivable] Two-fluid dielectric response with friction (derived here)
-  - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
-    - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
-      - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
-        - 🟢 **opacity.quantisation-parameter-beta-e** [owned/derivable] Electron quantisation parameter beta_e
-          - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
-          - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
-            - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
-            - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
-              - (see above)
-        - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
-          - 🟢 **opacity.notation-opacity-symbols** [?/?] Opacity, cross-section and collision-frequency symbols
-      - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
-        - (see above)
-  - 🟢 **opacity.plasma-frequency** [owned/derivable] Electron plasma frequency
-    - 🟢 **opacity.notation-particles-plasma** [?/?] Particle, thermodynamic and plasma symbols
-
 - 🟢 **rt.airy-first-zero** [owned/derivable] First zero of the Airy pattern, 1.22 lambda/D
   - 🟢 **rt.airy-intensity-pattern** [owned/derivable] Airy diffraction pattern of a circular aperture (normalised PSF)
 
@@ -2504,6 +2543,33 @@ roots: 89; nodes: 548; green: 323, yellow: 225, red: 0
 - 🟢 **rt.cond-surface-density-ion-sphere** [owned/derivable] Zero-pressure density of a condensed Coulomb solid (derived here)
   - 🟢 **rt.cond-electron-plasma-energy** [owned/derivable] Electron plasma energy of the condensed matter, Potekhin 2012 eq. 3
     - 🟢 **rt.notation-cond-energies-geometry** [?/?] Notation: energies, field and angle geometry of the condensed surface
+
+- 🟢 **rt.mode-vectors-damped** [owned/derivable] Mode vectors in the frame of B without cancellation, with collisional damping (derived here)
+  - 🟢 **opacity.mode-parameters-k** [owned/derivable] Mode parameters K_j and K_{z,j}
+    - 🟢 **opacity.mode-parameter-beta** [owned/derivable] Polarisation parameter beta (exact form)
+      - 🟢 **opacity.dielectric-tensor-polarizability** [owned/derivable] Plasma plus vacuum dielectric tensor and cyclic polarisabilities
+        - 🟢 **opacity.notation-modes-polarization** [?/?] Normal-mode and dielectric-tensor symbols
+        - 🟢 **opacity.notation-vacuum** [?/?] Vacuum-polarisation symbols
+    - 🟢 **opacity.dielectric-tensor-polarizability** [owned/derivable] Plasma plus vacuum dielectric tensor and cyclic polarisabilities
+      - (see above)
+  - 🟢 **opacity.mode-parameter-beta** [owned/derivable] Polarisation parameter beta (exact form)
+    - (see above)
+  - 🟢 **opacity.two-fluid-response** [owned/derivable] Two-fluid dielectric response with friction (derived here)
+    - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances
+      - 🟢 **opacity.ff-effective-frequency** [owned/derivable] Effective free-free collision frequency
+        - 🟢 **opacity.coulomb-log-born-magnetic** [owned/derivable] Magnetic Coulomb logarithm in the Born approximation
+          - 🟢 **opacity.quantisation-parameter-beta-e** [owned/derivable] Electron quantisation parameter beta_e
+            - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+            - 🟢 **opacity.cyclotron-energy-electron** [owned/derivable] Electron cyclotron energy
+              - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
+              - 🟢 **opacity.notation-photon-cyclotron** [?/?] Photon frequency and cyclotron/quantisation parameters
+                - (see above)
+          - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+            - 🟢 **opacity.notation-opacity-symbols** [?/?] Opacity, cross-section and collision-frequency symbols
+        - 🟢 **opacity.coulomb-log-classical** [owned/derivable] Classical (Born, B = 0) Coulomb logarithm
+          - (see above)
+    - 🟢 **opacity.plasma-frequency** [owned/derivable] Electron plasma frequency
+      - 🟢 **opacity.notation-particles-plasma** [?/?] Particle, thermodynamic and plasma symbols
 
 - 🟢 **surface.gh83-modulation-definition** [leaf/convention] Degree of modulation of a pulsed thermal light curve (GH83)
   - 🟢 **surface.notation-geometry** [?/?] Surface/viewing geometry symbols (GH83, PPP15, PHC16)

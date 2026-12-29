@@ -3,7 +3,7 @@
 //! Opacities and mode vectors of a ray depend on its angle to B, the path on mu, and the scattering source on
 //! the azimuth psi about B through 1, cos psi and cos 2 psi only (see `LineSys::load`).
 //! The transfer equation is linear, so for any ray, whatever the field inclination,
-//!   I_j = I0_j(c, mu) + cos psi I1_j(c, mu) + cos 2psi I2_j(c, mu)   exactly.
+//!   I_j = I0_j(c, mu) + cos psi I1_j(c, mu) + cos 2psi I2_j(c, mu)   exactly (rt.azimuthal-parts).
 //! The three parts exist for every pair (c, mu), also for pairs that no ray realises: a full tensor grid with
 //! the narrow beam along B always at c = 1.
 //!

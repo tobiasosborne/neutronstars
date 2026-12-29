@@ -325,7 +325,7 @@ impl ModeState {
     /// Real cyclic components (e_+, e_-, e_0) of the X and O modes at cos th = c >= 0.
     /// `side` = sign of a0 to assume when a0 vanishes (the two faces of the vacuum resonance).
     ///
-    /// With k-frame amplitudes E ~ (i x, y, i z), D_z = 0 gives z, and in the frame of B
+    /// rt.mode-vectors-damped: with k-frame amplitudes E ~ (i x, y, i z), D_z = 0 gives z, and in the frame of B
     ///   E_x = Q/eps_zz,  Q = eta' c x - g s^2 y,     E_z = -s P/eps_zz,  P = eps' x + g c y,
     /// where eps_zz = eps' s^2 + eta' c^2. O is (x, y) = (q, b), X is (-r b, q), with b = 2 g eta' c and
     /// q = a +- sqrt(a^2 + r b^2). Where eps_zz vanishes (below the plasma energy) only O is longitudinal. For X
