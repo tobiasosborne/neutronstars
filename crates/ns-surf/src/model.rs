@@ -156,6 +156,10 @@ impl Problem<'_> {
         if (0..NP).any(|i| !(p[i] >= LO[i] && p[i] <= HI[i])) {
             return None;
         }
+        // `Body` refuses stars near the photon sphere; the grid ends before
+        if 2.0 * p[1] * GM_SUN / (p[2] * 1e5 * C_LIGHT * C_LIGHT) > 0.6 {
+            return None;
+        }
         let body = Body::new(p[1] * GM_SUN / G_NEWTON, p[2] * 1e5);
         let opz = body.one_plus_z;
         if opz < self.grid.opz[0] || opz > *self.grid.opz.last().unwrap() {
@@ -300,6 +304,20 @@ mod tests {
         println!("equatorial spin-down field: expected {want:.3e} [3.2e19 sqrt(P Pdot)], computed {equatorial:.3e}, tol 1 %");
         assert!((equatorial / want - 1.0).abs() < 0.01);
         println!("polar field for 1.4 Msun, 13 km: {:.2e} G", spin_down_field(1.4 * GM_SUN / G_NEWTON, 1.3e6).0);
+    }
+
+    #[test]
+    fn a_star_beyond_the_photon_sphere_limit_is_outside_the_domain() {
+        // the corner M = 2.2, R = 9 km of the parameter box has r_g/R = 0.72
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let j = Joint::load(&root.join("data"), &root.join("../../refs"));
+        let grid = KernelGrid::new(&opz_grid(), &[1e13], &j.nu, &BlackbodySurface, 4, 4);
+        let pr = Problem { j: &j, grid: &grid, map: MapChoice::Uniform, optical: Optical::Same, xray_only: false, pins: vec![], timing: true };
+        let mut p = vec![13.5, 1.4, 13.0, 123.0, 2.5, -2.0, -2.5, 1.0, 0.08, 0.5, 0.2, 1.0];
+        assert!(pr.eval(&p, &mut pr.work(), false).is_some());
+        (p[1], p[2]) = (2.2, 9.0);
+        println!("r_g/R = {:.3}: expected None", 2.0 * p[1] * GM_SUN / (p[2] * 1e5 * C_LIGHT * C_LIGHT));
+        assert!(pr.eval(&p, &mut pr.work(), false).is_none());
     }
 }
 
