@@ -52,6 +52,11 @@ impl Default for Pair {
     }
 }
 
+/// Bisections for each interval, twice what a kink takes.
+const BUDGET: usize = 48;
+/// Bisections shared by the intervals that need more, for narrow lines.
+const POOL: usize = 20_000;
+
 /// Integral, error bound and the integral of the absolute value.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Integral {
@@ -80,16 +85,21 @@ impl Pair {
     }
 
     /// Integrate over consecutive panels `knots[i]..knots[i+1]`. Panels whose bound
-    /// exceeds `rtol` times their own absolute integral are bisected, up to 24 times.
+    /// exceeds `rtol` times their own absolute integral are bisected, up to 24 times and
+    /// with at most `BUDGET` bisections per interval and `POOL` more for the whole integral:
+    /// noise in `f` above `rtol` never converges. What stays unresolved is in the bound.
     /// The bound includes rounding: 8 eps times the absolute integral.
     pub fn integrate(&self, f: &dyn Fn(f64) -> f64, knots: &[f64], rtol: f64) -> Integral {
         let mut out = Integral::default();
         let mut stack = Vec::new();
+        let mut pool = POOL;
         for k in knots.windows(2) {
             stack.push((k[0], k[1], 0));
+            let mut budget = BUDGET;
             while let Some((a, b, depth)) = stack.pop() {
                 let (v, e, m) = self.panel(f, a, b);
-                if e > rtol * m && depth < 24 {
+                if e > rtol * m && depth < 24 && budget + pool > 0 {
+                    if budget > 0 { budget -= 1 } else { pool -= 1 }
                     let c = 0.5 * (a + b);
                     stack.push((a, c, depth + 1));
                     stack.push((c, b, depth + 1));
@@ -143,6 +153,42 @@ mod tests {
             println!("{name}: expected {want}, computed {}, error {err:.2e}, bound {:.2e}", r.value, r.error);
             assert!(err <= r.error, "{name}: error {err:e} above bound {:e}", r.error);
             assert!(r.error <= 1e-9 * r.abs, "{name}: bound {:e} is loose", r.error);
+        }
+    }
+
+    /// Evaluations, and the integral, of `f` over `knots` at 1e-12.
+    fn counted(f: impl Fn(f64) -> f64, knots: &[f64]) -> (usize, Integral) {
+        let n = std::cell::Cell::new(0);
+        let r = Pair::default().integrate(
+            &|x| {
+                n.set(n.get() + 1);
+                f(x)
+            },
+            knots,
+            1e-12,
+        );
+        (n.get(), r)
+    }
+
+    /// Every bisection adds two panels of 7 + 10 points. A jump is followed down 24 times, noise until
+    /// the 48 bisections of each interval and the shared 20 000 are gone.
+    #[test]
+    fn effort_is_limited() {
+        let (n, r) = counted(|_| 3.0, &[0.0, 1.0, 4.0]);
+        assert_eq!(n, 2 * 17);
+        assert!((r.value - 12.0).abs() < 1e-14 && (r.abs - 12.0).abs() < 1e-14);
+        let (n, r) = counted(|x| if x < 1.0 / 3.0 { 1.0 } else { -2.0 }, &[0.0, 1.0]);
+        println!("jump: {n} evaluations, value {:.10}, bound {:.1e}, absolute integral {:.10}", r.value, r.error, r.abs);
+        assert_eq!(n, (1 + 2 * 24) * 17);
+        assert!((r.value + 1.0).abs() <= r.error && r.error < 1e-6);
+        assert!((r.abs - 5.0 / 3.0).abs() < 1e-6);
+        let noise = |x: f64| 1.0 + 1e-6 * ((x.to_bits().wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40) as f64 / 16_777_216.0 - 0.5);
+        for intervals in [1usize, 2, 3] {
+            let knots: Vec<f64> = (0..=intervals).map(|k| k as f64).collect();
+            let (n, r) = counted(noise, &knots);
+            println!("noise on {intervals} intervals: {n} evaluations, value {:.9}, bound {:.1e}", r.value, r.error);
+            assert_eq!(n, (intervals + 2 * (48 * intervals + 20_000)) * 17);
+            assert!((r.value - intervals as f64).abs() <= r.error && r.error < 1e-6 * intervals as f64);
         }
     }
 }
