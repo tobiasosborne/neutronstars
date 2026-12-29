@@ -229,7 +229,8 @@ pub fn solve_layer(med: &dyn Medium, base: &dyn LowerBoundary, spec: &ModelSpec,
         for mut theta in starts {
             let p = problem(&c)?;
             let mut report = Report::default();
-            let done = p.newton(&mut theta, &coarse, c.tol, c.max_newton, &mut report).is_ok();
+            // No preconditioner is carried over from an earlier start: each one builds its own.
+            let done = p.newton(&mut theta, &coarse, &mut None, c.tol, c.max_newton, &mut report).is_ok();
             // in units of what is accepted
             let err = (report.flux_error / ACCEPT.0).max(report.equilibrium_error / ACCEPT.1);
             if !err.is_finite() || (!done && best.as_ref().is_some_and(|b| b.0 <= err)) {
