@@ -1,4 +1,4 @@
-# ns-gr — API contract (v0.1, 2026-12-28, lane `gr`)
+# ns-gr — API contract (v0.3, 2026-12-29, lane `gr`)
 
 Everything geometric between an emitting point on the star and a pixel of a
 free-falling camera. Written before the code so that `render` and `surf` can
@@ -47,6 +47,8 @@ impl Star {
     pub fn compactness(&self) -> f64;    // r_g / R
     pub fn one_plus_z(&self) -> f64;     // (1 - r_g/R)^(-1/2)
     pub fn b_max(&self) -> f64;          // R (1 - r_g/R)^(-1/2), cm
+    pub fn axis(&self) -> [f64; 3];      // unit spin axis in W
+    pub fn omega(&self) -> f64;          // rad/s
     pub fn psi_max(&self) -> f64;        // largest swept angle to infinity, rad
 }
 ```
@@ -100,6 +102,8 @@ impl Camera {
     pub fn sight(&self, x: f64, y: f64) -> [f64; 3];      // N_cam in (right, up, forward)
     pub fn project(&self, n_cam: [f64; 3]) -> Option<(f64, f64)>;
     pub fn pixel_solid_angle(&self, x: f64, y: f64) -> f64; // sr of a unit pixel
+    pub fn static_sight(&self, x: f64, y: f64) -> [f64; 3]; // static-frame sight direction, W axes
+    pub fn sight_of_static(&self, k: [f64; 3]) -> ([f64; 3], f64); // inverse, and nu_cam/nu_static
 }
 ```
 
@@ -113,18 +117,34 @@ impl Frame {
     /// Trace `len <= RUN` pixels of row `j` starting at column `i0`.
     /// Pixel centres. `&self`, no allocation, no shared state: call it from any thread.
     pub fn trace_run(&self, i0: u32, j: u32, len: usize, out: &mut Run);
+    /// The same in single precision, about twice as fast. Accuracy: 1e-6 plus a
+    /// few 1e-7 of the star's angular radius of sight-line displacement, which is
+    /// far below a pixel and below 16-bit colour. `coverage` stays f64.
+    pub fn trace_run32(&self, i0: u32, j: u32, len: usize, out: &mut Run32);
+    /// Skip `k_body` and, on star pixels, `dir`: those entries are then
+    /// meaningless. Everything else is written. Faster.
+    pub fn without_vectors(self) -> Frame;
+    /// The maps are compiled at first use. Call this (single = f32 tier) before
+    /// handing the frame to a thread pool, or the first thread pays.
+    pub fn warm_up(&self, single: bool);
     /// Same for arbitrary sub-pixel positions (adaptive antialiasing).
     pub fn trace_points(&self, xs: &[f64], ys: &[f64], out: &mut Run);
+    /// Same for unit sight directions in camera axes.
+    pub fn trace_sights(&self, n: &[[f64; 3]], out: &mut Run);
     /// Rigorous bound on the error of every output of trace_run for this frame.
     pub fn certificate(&self) -> Certificate;
     /// The limb: a circle on the camera sky.
     pub fn limb(&self) -> Limb;                            // center: [f64;3], angular radius rad
-    /// Fraction of pixel (i, j) covered by the star, exact up to the curvature
-    /// of the limb inside one pixel; 0 or 1 away from the limb.
+    /// Fraction of pixel (i, j) covered by the star; 0 or 1 away from the limb.
+    /// Error O((pixel/limb radius)^2). Panics below 8 pixels of limb radius: use `disc`.
     pub fn coverage(&self, i: u32, j: u32) -> f64;
+    /// Same with `limb()` computed once by the caller. Use this in loops.
+    pub fn coverage_with(&self, limb: &Limb, i: u32, j: u32) -> f64;
 }
 
-/// Structure of arrays, 32-byte aligned, valid for 0..len.
+/// Structure of arrays, 32-byte aligned, valid for 0..len. Reuse one per thread
+/// and do not write to it: the kernel remembers which fields are already zero.
+/// `Run32` is the same with `f32` and `hit: [u32; RUN]`.
 pub struct Run {
     pub len: usize,
     pub hits: usize,               // number of star pixels in the run
@@ -181,14 +201,16 @@ pub struct Image {
     pub sense: i8,             // +1 / -1: side of the star the light passes
     pub n_cam: [f64; 3],       // sight direction in camera axes
     pub pixel: Option<(f64, f64)>,
-    pub magnification: f64,    // signed dΩ_cam/dΩ_source: flux gain at fixed g is |m|
+    pub magnification: f64,    // signed dΩ_cam/dΩ_source: flux gain at fixed g is |m|;
+                               // unbounded for a source exactly behind the star
     pub g: f64,                // nu_cam / nu_inf
     pub occulted: bool,        // the star is in the way (position still returned)
 }
 impl Frame {
-    /// All images with order <= max_order of a source in W direction `s` at infinity.
+    /// All images with order <= max_order (at most images::MAX_ORDER = 10) of a source in W direction `s` at infinity.
     pub fn images(&self, s: [f64; 3], max_order: u32) -> Vec<Image>;
     /// Fast batch for catalogues: the primary and the secondary image only.
+    /// Occulted entries have n_cam = 0, pixel = None, magnification = 0.
     pub fn images_batch(&self, s: &[[f64; 3]], out: &mut Vec<[Image; 2]>);
 }
 ```
@@ -209,13 +231,15 @@ impl Frame {
     /// F_nu(nu) = Σ weight · g³ · I_em(nu/g, node). Spectrally convergent:
     /// Gauss-Legendre in cos(alpha) × trapezoid in azimuth.
     pub fn disc(&self, n_radial: usize, n_azimuth: usize) -> Vec<DiscNode>;
-    /// dΩ_cam / dA_surface (sr cm^-2) at a star pixel (signed; the sign is the parity).
+    /// dΩ_cam / dA (sr cm^-2) at a star pixel, dA = R² sin(colat) dcolat dlon of the
+    /// rotating surface, retardation included. Negative on mirror images.
     pub fn surface_jacobian(&self, x: f64, y: f64) -> f64;
 }
 /// Static observer at infinity in W direction `obs`, for pulse profiles and
 /// Earth-distance spectra. weights are in cm² (divide by D² for sr);
 /// `delay` is relative to the radial ray from the sub-observer point;
-/// `t` is the arrival time minus that ray's travel time (rotation phase = omega t).
+/// `t` is the arrival time minus that ray's travel time; a node shines at t - delay.
+/// Polarisation axes: up = spin axis projected on the sky, right = up x obs.
 pub fn disc_at_infinity(star: &Star, obs: [f64; 3], t: f64,
                         n_radial: usize, n_azimuth: usize) -> Vec<DiscNode>;
 ```
@@ -234,3 +258,9 @@ The theorem behind it is in `DERIVATION.md`.
 
 ## Change log
 - v0.1 first contract.
+- v0.2 no name changed. Added `Star::axis/omega`, `Camera::static_sight/
+  sight_of_static`, `Frame::trace_sights/coverage_with`, `disc::gauss_legendre`.
+  Fixed the meaning of occulted entries in `images_batch`, of the area element
+  in `surface_jacobian` and of the polarisation axes at infinity.
+- v0.3 no name changed. Added the single-precision tier `Run32/trace_run32`,
+  `without_vectors`, `warm_up`. A `Run` must be handed back unmodified.
