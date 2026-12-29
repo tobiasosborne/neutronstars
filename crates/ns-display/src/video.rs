@@ -44,6 +44,17 @@ fn grouped(v: f64) -> String {
 }
 
 impl FrameInfo {
+    /// From the `frame` table of the renderer's manifest.
+    pub fn from_manifest(m: &serde_json::Value) -> Result<Self> {
+        let get = |k: &str| match m["frame"][k].as_f64() {
+            Some(v) => Ok(v),
+            None => domain(format!("frame.{k} in the manifest is {}, want a number", m["frame"][k])),
+        };
+        let info = FrameInfo { tau_s: get("tau_s")?, r_cm: get("r_cm")?, beta: get("speed_c")?, slowdown: get("slow_motion")? };
+        info.check()?;
+        Ok(info)
+    }
+
     pub fn check(&self) -> Result<()> {
         if self.tau_s.is_finite() && self.r_cm > 0.0 && self.r_cm.is_finite() && (0.0..1.0).contains(&self.beta) && self.slowdown > 0.0 && self.slowdown.is_finite() {
             return Ok(());

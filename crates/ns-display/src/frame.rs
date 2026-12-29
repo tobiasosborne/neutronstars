@@ -52,6 +52,9 @@ impl SpectralFrame {
     pub fn planes(&self) -> &[Vec<f32>] {
         &self.planes
     }
+    pub(crate) fn planes_mut(&mut self) -> &mut [Vec<f32>] {
+        &mut self.planes
+    }
 
     /// Adds an unresolved source of flux density `f_nu` (erg s^-1 cm^-2 Hz^-1, one value per
     /// plane) at `(x, y)`; pixel centres lie at integers + 1/2, `omega_px` is the pixel's

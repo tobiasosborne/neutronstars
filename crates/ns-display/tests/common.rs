@@ -28,3 +28,27 @@ pub fn chart(w: usize, h: usize, lo: f64, hi: f64) -> XyzFrame {
     }
     f
 }
+
+pub type Card = (&'static str, String);
+
+/// One FITS HDU, put together byte by byte.
+pub fn hdu(cards: &[Card], data: &[u8], fill: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (k, v) in cards {
+        out.extend(format!("{:<80}", format!("{k:<8}= {v:>20} / a comment")).bytes());
+    }
+    out.extend(format!("{:<80}", "END").bytes());
+    out.resize(out.len().next_multiple_of(2880), b' ');
+    out.extend(data);
+    out.resize(out.len().next_multiple_of(2880), fill);
+    out
+}
+
+pub fn image(first: Card, bitpix: i32, axes: &[usize], more: &[Card]) -> Vec<Card> {
+    let mut c = vec![first, ("BITPIX", bitpix.to_string()), ("NAXIS", axes.len().to_string())];
+    c.extend(axes.iter().enumerate().map(|(i, n)| (["NAXIS1", "NAXIS2", "NAXIS3", "NAXIS4"][i], n.to_string())));
+    c.extend(more.iter().cloned());
+    c
+}
+
+pub const UNIT: &str = "'erg s-1 cm-2 Hz-1 sr-1'";

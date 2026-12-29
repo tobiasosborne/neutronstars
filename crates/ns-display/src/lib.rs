@@ -6,6 +6,7 @@ pub mod design;
 pub mod engine;
 pub mod error;
 pub mod files;
+pub mod fits;
 pub mod frame;
 pub mod gamut;
 pub mod glare;

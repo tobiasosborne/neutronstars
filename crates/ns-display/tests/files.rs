@@ -14,7 +14,9 @@ fn exr_keeps_every_bit() {
     i.plane_mut(1)[40] = 3.25e-19;
     let s = StokesFrame { q: i.clone(), u: i.clone(), v: i.clone() };
     let path = scratch("exr").join("a.exr");
-    write_exr(&path, &xyz, Some(&i), Some(&s), &[("note", "test".into())]).unwrap();
+    // Characters outside ASCII are escaped as in JSON, so a manifest stays the same JSON.
+    let manifest = json!({"quote": "10\u{2212}23 \u{d7} \u{1d6fe}"});
+    write_exr(&path, &xyz, Some(&i), Some(&s), &[("note", "test".into()), ("manifest", manifest.to_string())]).unwrap();
     let back = read_exr_xyz(&path).unwrap();
     assert_eq!(back, xyz);
     let raw = std::fs::read(&path).unwrap();
@@ -22,6 +24,9 @@ fn exr_keeps_every_bit() {
     for name in ["I.491.1nm", "Q.435.3nm", "V.625.1nm", "ns.units.XYZ", "cd m^-2"] {
         assert!(has(name), "{name} not in the header");
     }
+    let escaped = r#"{"quote":"10\u221223 \u00d7 \ud835\udefe"}"#;
+    assert!(has(escaped), "manifest not in the header");
+    assert_eq!(serde_json::from_str::<serde_json::Value>(escaped).unwrap(), manifest);
     let small = SpectralFrame::new(3, 3, p.nodes_hz()).unwrap();
     assert!(write_exr(&path, &xyz, Some(&small), None, &[]).is_err());
 }

@@ -15,11 +15,24 @@ fn io<E: std::fmt::Display>(path: &Path) -> impl Fn(E) -> DisplayError + '_ {
     move |e| DisplayError::File(format!("{}: {e}", path.display()))
 }
 
+/// Escapes everything outside ASCII as JSON does: EXR headers hold no other characters.
+fn ascii(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c.is_ascii() {
+            true => out.push(c),
+            false => c.encode_utf16(&mut [0; 2]).iter().for_each(|u| out.push_str(&format!("\\u{u:04x}"))),
+        }
+    }
+    out
+}
+
 /// Writes absolute, linear, scene-referred data as 32-bit float OpenEXR.
 ///
 /// Channels `X`, `Y`, `Z`: CIE 1931, `Y` in cd m^-2. With `scene`, one channel per
 /// spectral plane before the glare, `I.<nm>` in erg s^-1 cm^-2 Hz^-1 sr^-1, and with `stokes`
-/// also `Q.<nm>`, `U.<nm>`, `V.<nm>`. `meta` goes into the header as text.
+/// also `Q.<nm>`, `U.<nm>`, `V.<nm>`. `meta` goes into the header as text,
+/// with characters outside ASCII escaped as in JSON.
 pub fn write_exr(
     path: &Path,
     xyz: &XyzFrame,
@@ -54,7 +67,7 @@ pub fn write_exr(
     let mut attributes = LayerAttributes::named("scene");
     attributes.software_name = Some(Text::from("ns-display"));
     let mut text = |k: &str, v: &str| {
-        attributes.other.insert(Text::from(k), AttributeValue::Text(Text::from(v)));
+        attributes.other.insert(Text::from(k), AttributeValue::Text(Text::from(ascii(v).as_str())));
     };
     text("ns.units.XYZ", "CIE 1931 2 deg, absolute, Y in cd m^-2, linear, no exposure applied");
     text("ns.units.IQUV", "erg s^-1 cm^-2 Hz^-1 sr^-1; Q > 0: electric vector along image up; angle counter-clockwise on screen");

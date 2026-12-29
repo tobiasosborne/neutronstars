@@ -20,6 +20,10 @@ let nodes = proj.represent(|nu| spectrum(nu))?;                              // 
 - `StokesFrame { q, u, v }`: same planes. `Q > 0` is an electric vector along image up; the
   angle grows counter-clockwise on the screen.
 
+From files: `fits::read_scene(path)?` reads a frame of `ns-render` into `Scene { frame, stokes, manifest }`,
+and `FrameInfo::from_manifest(&manifest)?` its clock. Other wavelengths than the four above work through
+`Projector::on_nodes`; `from_interleaved` and `read_scene` keep the renderer's bits.
+
 ## Camera and glare
 
 ```rust
@@ -76,6 +80,17 @@ v.finish()?;                                                       // fails if a
 ```
 
 `slowdown` is `slow_motion` of `ns-render`: video time per proper time.
+
+## Command
+
+```sh
+develop --refs refs --out DIR [--decades 6] [--exposure TOE,PEAK] [--ideal] [--fps 60] FRAME.fits...
+```
+
+Per frame: EXR, SDR and HDR10 PNG with sidecars, and the two polarisation panels when the file has Q, U, V. Several
+frames also give `sdr.mp4` and `hdr10.mp4` with one exposure for the shot. The focal length follows `camera.f_px`
+of the manifest. A 4k frame takes 60 MB of EXR and some 10 s, so a film of thousands of frames should
+call the library from the renderer instead: `from_interleaved`, `apply_into`, `encode`, `push`.
 
 ## Failure
 
