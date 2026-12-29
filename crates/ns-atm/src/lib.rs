@@ -1,8 +1,12 @@
 pub mod consts;
+pub mod fast;
+pub mod grid;
 pub mod ionised;
 pub mod linalg;
 pub mod lines;
 pub mod medium;
+pub mod parts;
+pub mod patch;
 pub mod quad;
 pub mod simd;
 pub mod solver;

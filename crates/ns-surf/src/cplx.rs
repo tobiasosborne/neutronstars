@@ -63,9 +63,6 @@ impl C {
     pub fn scale(self, s: f64) -> C {
         c(self.re * s, self.im * s)
     }
-    pub fn is_finite(self) -> bool {
-        self.re.is_finite() && self.im.is_finite()
-    }
 }
 
 impl Add for C {
@@ -159,6 +156,12 @@ fn rot_cols(m: &mut M4, p: usize, cs: f64, sn: C, to: usize) {
 /// Complex Schur form A = Z T Z^+, T upper triangular, Z unitary.
 /// Shifted QR on the Hessenberg form. Panics if it does not converge.
 pub fn schur4(a: &M4) -> (M4, M4) {
+    let (t, z, _) = schur4_counted(a);
+    (t, z)
+}
+/// The same with the number of QR sweeps.
+fn schur4_counted(a: &M4) -> (M4, M4, usize) {
+    let mut sweeps = 0;
     let mut t = *a;
     let mut z = [[ZERO; 4]; 4];
     for (i, row) in z.iter_mut().enumerate() {
@@ -196,6 +199,7 @@ pub fn schur4(a: &M4) -> (M4, M4) {
             continue;
         }
         iter += 1;
+        sweeps += 1;
         assert!(iter < 80, "schur4: no convergence for {a:?}");
         // Wilkinson shift from the trailing 2x2.
         let (p, q, r, d) = (t[hi - 1][hi - 1], t[hi - 1][hi], t[hi][hi - 1], t[hi][hi]);
@@ -224,7 +228,7 @@ pub fn schur4(a: &M4) -> (M4, M4) {
             }
         }
     }
-    (t, z)
+    (t, z, sweeps)
 }
 
 /// Swap the adjacent diagonal elements p and p+1 of an upper-triangular T,
@@ -329,22 +333,24 @@ mod tests {
         o
     }
 
+    /// Random matrices with entries in the unit square.
+    fn random(n: usize) -> impl Iterator<Item = M4> {
+        let mut s = 12345u64;
+        (0..n).map(move |_| {
+            let mut r = || {
+                s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                (s >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+            };
+            std::array::from_fn(|_| std::array::from_fn(|_| c(r(), r())))
+        })
+    }
+
     #[test]
     fn schur_reconstructs_random_matrices() {
-        let mut s = 12345u64;
-        let mut r = || {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            (s >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
-        };
-        let mut worst: f64 = 0.0;
-        for _ in 0..2000 {
-            let mut a = [[ZERO; 4]; 4];
-            for row in a.iter_mut() {
-                for e in row.iter_mut() {
-                    *e = c(r(), r());
-                }
-            }
-            let (t, z) = schur4(&a);
+        let (mut worst, mut sweeps, mut most) = (0.0f64, 0, 0);
+        for a in random(2000) {
+            let (t, z, n) = schur4_counted(&a);
+            (sweeps, most) = (sweeps + n, most.max(n));
             let mut zh = z;
             for i in 0..4 {
                 for j in 0..4 {
@@ -361,8 +367,34 @@ mod tests {
                 }
             }
         }
-        println!("schur4: max |Z T Z+ - A| = {worst:.2e}, tolerance 1e-13");
-        assert!(worst < 1e-13);
+        // Wilkinson's shift converges at least quadratically: two to three sweeps per eigenvalue
+        let mean = sweeps as f64 / 2000.0;
+        println!("schur4: max |Z T Z+ - A| = {worst:.2e}, tol 1e-13; sweeps: mean {mean:.3} (limit 10.1), most {most} (limit 17)");
+        assert!(worst < 1e-13 && mean < 10.1 && most <= 17);
+    }
+
+    /// A V = V S for the span V of the two eigenvalues of largest imaginary part.
+    #[test]
+    fn invariant_pair_spans_an_invariant_subspace() {
+        let mut worst = 0.0f64;
+        for a in random(2000) {
+            let top = |q: C, _: usize, t: &M4| (0..4).filter(|k| t[*k][*k].im > q.im).count() < 2;
+            let (v, w) = invariant_pair(&a, top);
+            let (t, _) = schur4(&a);
+            let mut im: Vec<f64> = (0..4).map(|k| t[k][k].im).collect();
+            im.sort_by(|x, y| y.total_cmp(x));
+            worst = worst.max((w[0].im + w[1].im - im[0] - im[1]).abs());
+            for j in 0..2 {
+                let av: [C; 4] = std::array::from_fn(|i| (0..4).fold(ZERO, |s, k| s + a[i][k] * v[k][j]));
+                // remove the projection on V; nothing must be left
+                let p: [C; 2] = std::array::from_fn(|l| (0..4).fold(ZERO, |s, k| s + v[k][l].conj() * av[k]));
+                for i in 0..4 {
+                    worst = worst.max((av[i] - v[i][0] * p[0] - v[i][1] * p[1]).abs());
+                }
+            }
+        }
+        println!("invariant_pair: worst residual {worst:.2e}, tol 1e-12");
+        assert!(worst < 1e-12);
     }
 
     #[test]
@@ -371,5 +403,24 @@ mod tests {
             let w = c(re, im).sqrt();
             assert!((w * w - c(re, im)).abs() < 1e-14 && w.re >= 0.0);
         }
+        // on the cut the root lies on the positive imaginary axis
+        assert_eq!(c(-4.0, 0.0).sqrt(), c(0.0, 2.0));
+    }
+
+    #[test]
+    fn arithmetic_by_hand() {
+        let (a, b) = (c(1.0, 2.0), c(3.0, -4.0));
+        assert_eq!(a + b, c(4.0, -2.0));
+        assert_eq!(a - b, c(-2.0, 6.0));
+        assert_eq!(a * b, c(11.0, 2.0));
+        // (1 + 2i)(3 + 4i) / 25
+        assert!((a / b - c(-0.2, 0.4)).abs() < 1e-16);
+        assert_eq!(-a, c(-1.0, -2.0));
+        let mut s = a;
+        s += b;
+        assert_eq!(s, c(4.0, -2.0));
+        s -= a;
+        assert_eq!(s, b);
+        assert!((I.inv() + I).abs() == 0.0 && (a.inv() * a - ONE).abs() < 1e-16);
     }
 }

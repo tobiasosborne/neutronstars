@@ -32,7 +32,7 @@ fn frequency_lattice_is_shared_and_integrates() {
     let (h, k) = (6.62607015e-27, 1.380649e-16);
     let kt = |t: f64| k * t / 1.602176634e-9;
     for b in [0.0, 1.5e13, 1e14] {
-        let g = |t: f64| frequency_grid(3e-3 * kt(t), 32.0 * kt(t), b, 6, 1.0);
+        let g = |t: f64| frequency_grid(3e-3 * kt(t), 32.0 * kt(t), b, 4, 4.0, (0.1 * kt(4e5), 20.0 * kt(4e5)));
         let (a, c) = (g(4e5), g(4.6e5));
         let s: HashSet<u64> = a.iter().map(|x| x.0.to_bits()).collect();
         let common = c.iter().filter(|x| s.contains(&x.0.to_bits())).count();

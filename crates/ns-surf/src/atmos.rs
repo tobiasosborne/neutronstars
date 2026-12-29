@@ -179,6 +179,10 @@ const NE: (usize, usize) = (40, 60);
 /// bridging it moves the flux by at most this fraction near the line.
 const CORE: f64 = 0.012;
 const E_RANGE: (f64, f64) = (1.95e-3, 2.7);
+/// Down to here ln(I/B_nu) is continued along its tangent in ln E. At 1+z = 1.13
+/// that is the light beyond 7200 A at Earth, 0.2 % of the F606W band; at
+/// 1.08 it is 6 %. Error of the continuation: see `red_end_over_the_table`.
+const E_RED: f64 = 1.2e-3;
 const N_E: usize = NE.0 + NE.1 + 2;
 /// Values of one (B, Theta, mu, phi) node: [column][T][energy][mode]
 const BLOCK: usize = TABLE_Y.len() * TABLE_T.2 * N_E * 2;
@@ -197,8 +201,14 @@ fn table_energy(b: f64, i: usize) -> f64 {
 }
 /// First point and weights of the cubic in energy; no stencil crosses the line.
 fn energy_stencil(b: f64, e: f64) -> (usize, [f64; 4]) {
-    assert!(e >= E_RANGE.0 * (1.0 - 1e-9) && e <= E_RANGE.1 * (1.0 + 1e-9), "LayerTable: {e} keV outside {E_RANGE:?}");
+    assert!(e >= E_RED && e <= E_RANGE.1 * (1.0 + 1e-9), "LayerTable: {e} keV outside {E_RED}..{}", E_RANGE.1);
     let c = e_cp(b);
+    if e < E_RANGE.0 {
+        // tangent at the edge, x being the node coordinate of the branch below
+        let lo = (E_RANGE.0 / (c * (-CORE).exp())).ln();
+        let d = NE.0 as f64 / (1.5 * lo) * -(e / E_RANGE.0).ln();
+        return (0, [1.0 - 11.0 / 6.0 * d, 3.0 * d, -1.5 * d, d / 3.0]);
+    }
     let (off, n, x) = if e < c {
         let lo = c * (-CORE).exp();
         (0, NE.0, NE.0 as f64 * (1.0 - ((e / lo).ln() / (E_RANGE.0 / lo).ln()).max(0.0).powf(1.0 / 1.5)))
@@ -284,15 +294,17 @@ impl LayerTable {
                     let spec = ModelSpec { teff, gravity: TABLE_G, theta_bn, column: Extent::Finite(TABLE_Y[iy]) };
                     let cfg = SolverConfig { tol: 3e-4, elements: 20, rings: 6, parallel: false, ..Default::default() };
                     let warm = start.as_ref().map(|(th, t)| th.iter().map(|x| x + (teff / t).ln()).collect::<Vec<_>>());
-                    let atm = warm
+                    let usual = warm
                         .and_then(|w| solve_from(&med, Some(&iron), &spec, &SolverConfig { max_newton: 12, ..cfg.clone() }, Some(&w)).ok())
-                        .or_else(|| solve(&med, Some(&iron), &spec, &cfg).ok())
+                        .or_else(|| solve(&med, Some(&iron), &spec, &cfg).ok());
+                    // only a profile on the usual mesh can start the next model
+                    start = usual.as_ref().map(|a| (a.theta.clone(), teff));
+                    let atm = usual
                         .or_else(|| {
                             log(format!("B {b:.3e} theta {theta_bn:.2} y {} T {teff:.3e}: finer mesh", TABLE_Y[iy]));
                             solve(&med, Some(&iron), &spec, &SolverConfig { elements: 28, nu_panels: 8.0, tol: 2e-3, ..cfg.clone() }).ok()
                         })
                         .unwrap_or_else(|| panic!("LayerTable: no solution at B = {b:.3e}, theta = {theta_bn}, y = {}, T_eff = {teff:.3e}", TABLE_Y[iy]));
-                    start = Some((atm.theta.clone(), teff));
                     layer_spectrum(&atm, &med, &iron, HARD[iy] * teff, dirs)
                 })
                 .collect()
@@ -531,5 +543,42 @@ mod tests {
         }
         println!("layer table: worst interpolation error {worst:.2e} in ln I, tol 0.02");
         assert!(worst < 0.02);
+    }
+
+    /// Below 1.95 eV the table continues ln(I/B_nu) linearly in ln E. Against
+    /// direct solutions, down to the reddest photometric node (10800 A at Earth) at 1+z = 1.08.
+    fn red_end(cases: &[(f64, f64, f64, f64)]) -> f64 {
+        let iron = |b| CondensedBase::new(&Condensed::iron(Ions::Free, 1.0), b);
+        let mut worst = 0.0f64;
+        for &(b, th, y, teff) in cases {
+            let (med, base) = (IonisedMicro::new(b, true), iron(b));
+            let spec = ModelSpec { teff, gravity: TABLE_G, theta_bn: th, column: Extent::Finite(y) };
+            let cfg = SolverConfig { tol: 3e-4, elements: 20, rings: 6, parallel: false, ..Default::default() };
+            let atm = solve(&med, Some(&base), &spec, &cfg).unwrap();
+            let ln_ratio = |e: f64| (atm.flux(&med, Some(&base), kev_to_hz(e)) / planck_nu(kev_to_hz(e), 1.5 * teff)).ln();
+            for e in [1.7e-3, 1.4e-3, 1.22e-3] {
+                let (i, w) = energy_stencil(b, e);
+                let got: f64 = (0..4).map(|k| w[k] * ln_ratio(table_energy(b, i + k))).sum();
+                let want = ln_ratio(e);
+                println!("B {b:.1e} theta {th:.1} y {y} T_eff {teff:.1e}, {:.2} eV: ln(F/B) expected {want:+.4} [direct], continued {got:+.4}, error {:+.4}, tol 0.03", 1e3 * e, got - want);
+                worst = worst.max((got - want).abs());
+            }
+        }
+        worst
+    }
+    #[test]
+    fn red_end_is_continued_with_a_measured_error() {
+        assert!(red_end(&[(2e13, 0.6, 1.0, 5e5)]) < 0.03);
+    }
+    #[test]
+    #[ignore = "one minute: more solved layers"]
+    fn red_end_over_the_table() {
+        let mut cases = vec![];
+        for (b, th) in [(2e12, 0.0), (1e13, 1.2), (3e13, 0.4)] {
+            for (y, t) in [(1.0, 5e5), (10.0, 3e5), (25.0, 9e5), (80.0, 5e5)] {
+                cases.push((b, th, y, t));
+            }
+        }
+        assert!(red_end(&cases) < 0.03);
     }
 }

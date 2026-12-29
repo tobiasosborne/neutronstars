@@ -63,6 +63,15 @@ pub fn b_grid() -> Vec<f64> {
     (0..19).map(|i| 3e12 * (100.0f64 / 3.0).powf(i as f64 / 18.0) * (1.0 + 1e-9 * (i as f64 / 9.0 - 1.0))).collect()
 }
 
+/// Polar fields of the stars a layer table covers: B runs from B_pole down to
+/// no less than B_pole / 2 at the equator. Steps of at most 0.2 in ln B.
+pub fn polar_fields((lo, ratio, n): (f64, f64, usize)) -> Vec<f64> {
+    let (a, b) = ((2.0 * lo).ln() + 1e-9, (lo * ratio.powi(n as i32 - 1)).ln() - 1e-9);
+    assert!(b > a, "polar_fields: the table spans less than a factor 2 above {lo:e} G");
+    let m = (((b - a) / 0.2).ceil() as usize).max(3);
+    (0..=m).map(|i| (a + (b - a) * i as f64 / m as f64).exp()).collect()
+}
+
 /// Hydrogen columns of the layer family, g/cm^2 at gravity `layer::G_REF`.
 pub const COLUMNS: [f64; 8] = [1e-3, 1e-2, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0];
 
@@ -89,9 +98,7 @@ pub fn grid(name: &str, j: &Joint, cache: &Path) -> KernelGrid {
         use crate::atmos::*;
         let table = LayerTable::load(&cache.join("layers"), base);
         let zs: Vec<f64> = (0..4).map(|i| 1.08 + 0.16 * i as f64).collect();
-        // every field of the star, from the pole to the equator (>= a B_pole, a >= 1/2)
-        let (lo, ratio, n) = table.axis_b;
-        let bs: Vec<f64> = b_grid().into_iter().filter(|b| *b < lo * ratio.powi(n as i32 - 1) && 0.5 * b > lo).collect();
+        let bs = polar_fields(table.axis_b);
         for (i, g) in KernelGrid::family(&zs, &bs, &j.nu, &table, 12, 16).into_iter().enumerate() {
             g.save(&cache_file(&format!("re-{base}@{i}"), cache));
         }
@@ -316,6 +323,19 @@ impl Problem<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn polar_fields_stay_inside_the_layer_table() {
+        for (lo, n) in [(8.372e12, 4), (8.372e12, 5), (1.45e12, 13)] {
+            let b = polar_fields((lo, 1.42, n));
+            let top = lo * 1.42f64.powi(n as i32 - 1);
+            let step = b.windows(2).map(|w| (w[1] / w[0]).ln()).fold(0.0, f64::max);
+            println!("table {lo:.2e} to {top:.2e} G: {} polar fields {:.3e} to {:.3e} G, step {step:.3} (<= 0.2)", b.len(), b[0], b[b.len() - 1]);
+            assert!(b.len() >= 4 && step <= 0.2 + 1e-9);
+            assert!(0.5 * b[0] >= lo && b[b.len() - 1] <= top);
+            assert!((0.5 * b[0] / lo - 1.0).abs() < 1e-6 && (b[b.len() - 1] / top - 1.0).abs() < 1e-6);
+        }
+    }
 
     #[test]
     fn spin_down_field_in_the_textbook_limit() {

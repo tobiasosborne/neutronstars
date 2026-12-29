@@ -123,13 +123,15 @@ pub enum Conversion {
 #[derive(Clone, Copy, Debug)]
 pub struct MeshOptions {
     pub conversion: Conversion,
-    /// split elements so that h nu / kT changes by less than this per element (0 = never)
+    /// split elements so that h nu / kT changes by less than this per element (0 = never), where the emission
+    /// of the element is not smaller than e^-wien_range times what leaves the visible layers
     pub wien_step: f64,
+    pub wien_range: f64,
     pub derivatives: bool,
 }
 impl Default for MeshOptions {
     fn default() -> Self {
-        MeshOptions { conversion: Conversion::Partial, wien_step: 0.0, derivatives: true }
+        MeshOptions { conversion: Conversion::Partial, wien_step: 0.0, wien_range: 25.0, derivatives: true }
     }
 }
 
@@ -236,15 +238,20 @@ impl Resonance {
     /// (truth/analysis/vacuum_resonance.md sect. 4.1-4.2; rt.pjump-val).
     #[inline(always)]
     fn pjump(&self, c: f64, mu: f64, conv: Conversion) -> f64 {
+        (-0.5 * PI * self.gamma_mu(c, conv) / mu).exp()
+    }
+    /// mu gamma_res of a ray at |cos theta_kB| = c
+    #[inline(always)]
+    pub(crate) fn gamma_mu(&self, c: f64, conv: Conversion) -> f64 {
         match conv {
-            Conversion::None => 1.0,
-            Conversion::Complete => 0.0,
+            Conversion::None => 0.0,
+            Conversion::Complete => f64::INFINITY,
             Conversion::Partial => {
                 let s2 = 1.0 - c * c;
                 let r = 1.0 + self.r1 * s2;
-                let gamma = self.k * c / r.sqrt() / (mu * (self.dbeta_dx * s2 / c).abs());
-                debug_assert!(gamma >= 0.0, "gamma_res = {gamma} from {self:?} at c = {c}, mu = {mu}");
-                (-0.5 * PI * gamma).exp()
+                let gamma = self.k * c / r.sqrt() / (self.dbeta_dx * s2 / c).abs();
+                debug_assert!(gamma >= 0.0, "mu gamma_res = {gamma} from {self:?} at c = {c}");
+                gamma
             }
         }
     }
@@ -344,7 +351,7 @@ const DT: f64 = 1e-6;
 /// Responses at the nodes; at ln T + dt (fixed depth); and at (x + DT w, ln T + DT w / d) with w the node
 /// motion, i.e. along the line of constant detuning. The nodes around the resonance move with it, so
 /// opacity variations are smooth although the resonance may be 1e-7 wide in ln m.
-struct Responses {
+pub(crate) struct Responses {
     r0: Vec<Response>,
     r1: Vec<Response>,
     r2: Vec<Response>,
@@ -352,7 +359,7 @@ struct Responses {
 }
 /// Intensities at the two faces of the resonance: upward below, downward above, and h on either side.
 #[derive(Clone, Copy, Default)]
-struct Face {
+pub(crate) struct Face {
     i: [V; 2],
     j: [V; 2],
     hr: [V; 2],
@@ -396,6 +403,51 @@ impl Nodes {
     pub fn resonance(&self) -> Option<Resonance> {
         self.res
     }
+    /// Responses at the nodes without derivatives.
+    pub(crate) fn responses(&self, col: &Column) -> Responses {
+        let r0 = self.x.iter().map(|&x| col.resp(self.nu, x, col.mesh.interp(col.theta, x))).collect();
+        Responses { r0, r1: vec![], r2: vec![], dt: DT }
+    }
+    /// Add breaks at distances 0.4/4^k >= dmin on both sides of xv (itself a break), except where a break that
+    /// must stay (flag) is closer than a third of that distance. The distances do not vary with temperature:
+    /// the discrete system stays differentiable.
+    fn graded(mut breaks: Vec<(f64, bool)>, xv: f64, dmin: f64) -> Vec<(f64, bool)> {
+        let mut d = 0.4;
+        while d >= dmin {
+            breaks.push((xv - d, false));
+            breaks.push((xv + d, false));
+            d *= 0.25;
+        }
+        breaks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (x0, x1) = breaks.iter().filter(|b| b.1).fold((f64::INFINITY, f64::NEG_INFINITY), |s, b| (s.0.min(b.0), s.1.max(b.0)));
+        let near = |b: f64| move |o: &&(f64, bool)| o.1 && (o.0 - xv).abs() > 0.0 && (o.0 - b).abs() < 0.35 * (b - xv).abs();
+        let ok = |i: usize, b: &(f64, bool)| b.1 || (b.0 > x0 && b.0 < x1 && !breaks[..i].iter().rev().take(3).any(|o| near(b.0)(&o)) && !breaks[i + 1..].iter().take(3).any(|o| near(b.0)(&o)));
+        breaks.iter().enumerate().filter(|(i, b)| ok(*i, b)).map(|(_, b)| *b).collect()
+    }
+    /// h nu / kT of the layer that dominates the emergent radiation, from the optical depth of the most
+    /// transparent ray: smallest value of h nu / kT + tau - ln(min(tau, 1)) over the column.
+    fn visible_wien(col: &Column, nu: f64) -> f64 {
+        let v = &col.mesh.v;
+        let mut tau = 0.0;
+        let mut best = f64::INFINITY;
+        let mut last = 0.0;
+        for (i, &x) in v.iter().enumerate() {
+            let t = col.mesh.interp(col.theta, x).exp();
+            let r = col.resp(nu, x, t.ln());
+            let ms = ModeState::new(&r, &col.vac, col.magnetised);
+            let mut k = f64::INFINITY;
+            for c in [0.02, 0.5, 0.9999] {
+                for e2 in ms.squares(c, 0.0) {
+                    k = k.min((0..3).map(|a| e2[a] * (r.abs[a] + r.scat[a])).sum());
+                }
+            }
+            let g = k * x.exp();
+            tau += if i == 0 { g } else { 0.5 * (g + last) * (x - v[i - 1]) };
+            last = g;
+            best = best.min(H * nu / (KB * t) + tau - tau.clamp(1e-300, 1.0).ln());
+        }
+        best
+    }
     /// Build the frequency-dependent mesh: global elements, a double node at the vacuum resonance
     /// with geometric refinement of the opacity spike, optional Wien refinement.
     fn build(col: &Column, nu: f64, opts: MeshOptions) -> (Nodes, Responses) {
@@ -432,38 +484,36 @@ impl Nodes {
                     let r = col.resp(nu, xv, lnt(xv));
                     let (tau, dbeta_dx) = ((r.abs[2] + r.scat[2]) * xv.exp(), res.unwrap().dbeta_dx);
                     let dmin = (0.02 / dbeta_dx.abs()).max((1e-6 / tau).min(1e-3));
-                    // distances 0.4/4^k do not vary with temperature: the discrete system stays differentiable
-                    let mut d = 0.4;
-                    while d >= dmin {
-                        breaks.push((xv - d, false));
-                        breaks.push((xv + d, false));
-                        d *= 0.25;
-                    }
+                    breaks = Self::graded(breaks, xv, dmin);
                 }
             }
         }
-        if breaks.len() > mesh.v.len() {
-            breaks.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let xv = res.unwrap().x;
-            let old = breaks.clone();
-            let mut keep: Vec<(f64, bool)> = vec![];
-            for (i, b) in old.iter().enumerate() {
-                let near = |o: &(f64, bool)| o.1 && (o.0 - xv).abs() > 0.0 && (o.0 - b.0).abs() < 0.35 * (b.0 - xv).abs();
-                let ok = b.1
-                    || (b.0 > x0 && b.0 < x1 && !old[..i].iter().rev().take(3).any(near) && !old[i + 1..].iter().take(3).any(near));
-                if ok {
-                    keep.push(*b);
+        if opts.wien_step > 0.0 && col.magnetised {
+            // Near B the O mode turns longitudinal where Re eta' = 0 (photon energy = plasma energy), in a layer
+            // as wide as Im eta' (a few per cent). Emergent rays only: the beam carries hardly any energy.
+            let zz = |x: f64| col.mode_state(nu, x).e2;
+            let v = &mesh.v;
+            if let Some(k) = (0..v.len() - 1).find(|&k| zz(v[k]) > 0.0 && zz(v[k + 1]) <= 0.0) {
+                let (mut a, mut b) = (v[k], v[k + 1]);
+                while b - a > 1e-9 {
+                    let c = 0.5 * (a + b);
+                    if zz(c) > 0.0 { a = c } else { b = c }
+                }
+                if a - x0 > 1e-6 && x1 - a > 1e-6 && breaks.iter().all(|b| (b.0 - a).abs() > 1e-6) {
+                    breaks.iter_mut().for_each(|b| b.1 = true);
+                    breaks.push((a, true));
+                    breaks = Self::graded(breaks, a, 1e-2);
                 }
             }
-            breaks = keep;
         }
         if opts.wien_step > 0.0 {
             let xi = H * nu / KB;
+            let limit = Self::visible_wien(col, nu) + opts.wien_range;
             let mut out = vec![breaks[0]];
             for w in breaks.windows(2) {
                 let (a, b) = (w[0].0, w[1].0);
-                let d = xi * ((-mesh.interp(col.theta, a)).exp() - (-mesh.interp(col.theta, b)).exp()).abs();
-                let n = ((d / opts.wien_step).ceil() as usize).clamp(1, 64);
+                let (ya, yb) = (xi * (-mesh.interp(col.theta, a)).exp(), xi * (-mesh.interp(col.theta, b)).exp());
+                let n = if ya.min(yb) > limit { 1 } else { (((ya - yb).abs() / opts.wien_step).ceil() as usize).clamp(1, 64) };
                 for k in 1..n {
                     out.push((a + (b - a) * k as f64 / n as f64, false));
                 }
@@ -614,15 +664,21 @@ impl Nodes {
         let nq = self.nq;
         let nc = lines.cols.len();
         let mut e = vec![[S::set(0.0); 3]; 2 * nc * nq];
+        let mut kap = vec![S::set(0.0); 2 * nc * nq];
         for q in 0..nq {
             let mut ms = ModeState::new(&r[q], &col.vac, col.magnetised);
             let side = self.side[q];
             // The detuning vanishes at the interface by construction; its rounding would be amplified by up to 1e9.
             ms.a0 -= self.a0[q];
             for (ic, &c) in lines.cols.iter().enumerate() {
-                let [x, o] = ms.vectors(c, side);
-                e[2 * ic * nq + q] = x;
-                e[(2 * ic + 1) * nq + q] = o;
+                let (v, d) = ms.damped_vectors(c, side);
+                for j in 0..2 {
+                    let (i, v, d) = ((2 * ic + j) * nq + q, v[j], d[j]);
+                    e[i] = v;
+                    // the out-of-phase parts matter at the plasma resonance, where scattering is negligible: they
+                    // absorb only, so that scattering still conserves energy exactly
+                    kap[i] = (v[0] * v[0] + d[0]) * S::set(r[q].abs[0]) + (v[1] * v[1] + d[0]) * S::set(r[q].abs[1]) + (v[2] * v[2] + d[1]) * S::set(r[q].abs[2]);
+                }
             }
         }
         // discrete completeness integrals: scattering conserves energy on this quadrature
@@ -653,19 +709,13 @@ impl Nodes {
                 &own
             }
         };
-        let mut chi = vec![S::set(0.0); 2 * nc * nq];
-        let mut kap = chi.clone();
+        let mut chi = kap.clone();
         for i in 0..2 * nc {
             for q in 0..nq {
                 let ev = &e[i * nq + q];
-                let (mut k, mut s) = (S::set(0.0), S::set(0.0));
                 for al in 0..3 {
-                    let e2 = ev[al] * ev[al];
-                    k += e2 * S::set(r[q].abs[al]);
-                    s += e2 * S::set(r[q].scat[al] * x1[q][al]);
+                    chi[i * nq + q] += ev[al] * ev[al] * S::set(r[q].scat[al] * x1[q][al]);
                 }
-                kap[i * nq + q] = k;
-                chi[i * nq + q] = k + s;
             }
         }
         (chi, kap, e, x1.to_vec())
@@ -674,7 +724,7 @@ impl Nodes {
 
 impl<S: Num> LineSys<S> {
     /// `x1`: completeness integrals of the main quadrature for each response set (None: this is the main set).
-    fn new(nodes: &Nodes, r: &Responses, col: &Column, lines: LineSet<S>, x1: Option<&[Vec<[f64; 3]>; 3]>) -> (Self, [Vec<[f64; 3]>; 3]) {
+    pub(crate) fn new(nodes: &Nodes, r: &Responses, col: &Column, lines: LineSet<S>, x1: Option<&[Vec<[f64; 3]>; 3]>) -> (Self, [Vec<[f64; 3]>; 3]) {
         let (chi, kap, e, a) = nodes.opacities(&r.r0, col, &lines, x1.map(|x| &x[0][..]));
         let mut own = [a, vec![], vec![]];
         let mut diff = |i: usize, r: &[Response], h: f64| {
@@ -760,7 +810,7 @@ impl<S: Num> LineSys<S> {
     /// I_up(above) = M i + s_up, I_down(below) = M j + s_dn. Returns the interface values.
     #[inline]
     #[target_feature(enable = "avx2,fma")]
-    fn solve(&self, n: &Nodes, ic: usize, rhs: &mut [V], ib: [V; 2], jump: Option<&[V; 4]>) -> Face {
+    pub(crate) fn solve(&self, n: &Nodes, ic: usize, rhs: &mut [V], ib: [V; 2], jump: Option<&[V; 4]>) -> Face {
         let ne = n.elems.len();
         let nq = n.nq;
         let mu = self.lines.chunks[ic].mu;
@@ -896,7 +946,7 @@ impl<S: Num> LineSys<S> {
     /// rhs = mass (thermal kappa B/2 + scattering source from the coupled moments cx)
     #[inline]
     #[target_feature(enable = "avx2,fma")]
-    fn load(&self, n: &Nodes, ic: usize, cx: &[[f64; 6]], thermal: bool, rhs: &mut [V]) {
+    pub(crate) fn load(&self, n: &Nodes, ic: usize, cx: &[[f64; 6]], thermal: bool, rhs: &mut [V]) {
         let nq = n.nq;
         let ch = &self.lines.chunks[ic];
         let six = self.lines.ncomp == 6;
@@ -1086,7 +1136,7 @@ pub struct NuSystem<S> {
     pub n: Nodes,
     pub main: LineSys<S>,
     refl: Option<Reflection>,
-    diffusive: bool,
+    pub(crate) diffusive: bool,
     /// h nu / kT at the base
     y_base: f64,
     /// dlnT/dx at the base
@@ -1094,7 +1144,7 @@ pub struct NuSystem<S> {
     base_elem_d: [f64; NP],
     /// solution: scattering moments [q*ncomp + c], then downward base intensities of the partners
     pub x: Vec<f64>,
-    x1: Vec<[f64; 3]>,
+    pub(crate) x1: Vec<[f64; 3]>,
     pub iterations: usize,
     /// LU of 1 - Lambda (scaled) for frequencies where the iteration is slow
     dense: OnceLock<Lu>,
@@ -1268,7 +1318,7 @@ impl<S: Num> NuSystem<S> {
         }
     }
 
-    fn coupled(&self, x: &[f64]) -> Vec<[f64; 6]> {
+    pub(crate) fn coupled(&self, x: &[f64]) -> Vec<[f64; 6]> {
         let nc = self.main.lines.ncomp;
         let mut c = vec![[0.0; 6]; self.n.nq];
         for q in 0..self.n.nq {
@@ -1279,6 +1329,13 @@ impl<S: Num> NuSystem<S> {
         c
     }
 
+    /// Upward intensity at the base of a semi-infinite column, I+ = B/2 + (mu/chi) d(B/2)/dm.
+    #[inline(always)]
+    pub(crate) fn diffusion(&self, chi: V, mu: V) -> V {
+        let q = self.n.nq - 1;
+        V::set(self.n.bh[q]) + mu / chi * V::set(self.n.db[q] * self.grad_base / self.n.m[q])
+    }
+
     /// Upward intensity at the base for chunk ic of the main set.
     #[inline(always)]
     fn base_up(&self, ic: usize, x: &[f64], thermal: bool) -> [V; 2] {
@@ -1286,11 +1343,7 @@ impl<S: Num> NuSystem<S> {
         let th = if thermal { 1.0 } else { 0.0 };
         if self.diffusive {
             let ch = &self.main.lines.chunks[ic];
-            return [0, 1].map(|j| {
-                let chi = self.main.chi[(2 * ch.col + j) * self.n.nq + q].v();
-                // I+ = B/2 + (mu/chi) d(B/2)/dm
-                (V::set(self.n.bh[q]) + ch.mu / chi * V::set(self.n.db[q] * self.grad_base / self.n.m[q])) * V::set(th)
-            });
+            return [0, 1].map(|j| self.diffusion(self.main.chi[(2 * ch.col + j) * self.n.nq + q].v(), ch.mu) * V::set(th));
         }
         match &self.refl {
             None => [V::set(th * self.n.bh[q]); 2],
@@ -1464,6 +1517,10 @@ impl<S: Num> NuSystem<S> {
     }
     pub fn dense(&self) -> bool {
         self.dense.get().is_some()
+    }
+    /// Even-parity intensities u = (I(k) + I(-k))/2 of the solution, [(2 chunk + mode) nq + node], lanes = lines.
+    pub fn even_parity(&self) -> &[V] {
+        &self.f.u
     }
     /// Largest |Lambda x + b - x| of the stored solution relative to the moments at the same depth.
     pub fn residual(&self) -> f64 {
@@ -1959,31 +2016,53 @@ impl<S: Num> NuSystem<S> {
     }
 
     /// Emergent [X, O] intensities along arbitrary rays (mu, phi) from the converged source.
-    pub fn emergent(&self, col: &Column, dirs: &[(f64, f64)], theta_bn: f64) -> Vec<[f64; 2]> {
+    pub fn emergent(&self, col: &Column, dirs: &[(f64, f64)], theta_bn: f64, base: Option<&dyn LowerBoundary>) -> Vec<[f64; 2]> {
         assert!(dirs.iter().all(|d| d.0 > 0.0 && d.0 <= 1.0 && d.1.is_finite()), "emergent: directions must have 0 < mu <= 1: {dirs:?}");
-        unsafe { self.emergent_impl(col, dirs, theta_bn) }
+        assert!(base.is_none() == self.diffusive, "emergent: the lower boundary is not the one the system was solved with");
+        unsafe { self.emergent_impl(col, dirs, theta_bn, base) }
     }
     #[target_feature(enable = "avx2,fma")]
-    fn emergent_impl(&self, col: &Column, dirs: &[(f64, f64)], theta_bn: f64) -> Vec<[f64; 2]> {
+    fn emergent_impl(&self, col: &Column, dirs: &[(f64, f64)], theta_bn: f64, base: Option<&dyn LowerBoundary>) -> Vec<[f64; 2]> {
         let n = &self.n;
         let nq = n.nq;
-        let r0: Vec<Response> = (0..nq).map(|i| col.resp(n.nu, n.x[i], col.mesh.interp(col.theta, n.x[i]))).collect();
-        let lines = LineSet::<V>::rays(dirs, theta_bn, self.main.lines.ncomp);
-        let sys = LineSys::new(n, &Responses { r0, r1: vec![], r2: vec![], dt: DT }, col, lines, Some(&[self.x1.clone(), vec![], vec![]])).0;
+        let resp = n.responses(col);
+        let x1 = [self.x1.clone(), vec![], vec![]];
+        let system = |dirs: &[(f64, f64)]| LineSys::new(n, &resp, col, LineSet::<V>::rays(dirs, theta_bn, self.main.lines.ncomp), Some(&x1)).0;
+        let sys = system(dirs);
         let cx = self.coupled(&self.x);
         let mut out = vec![];
         let mut b = vec![V::default(); 2 * nq];
-        // base intensity of these rays: reflection needs their own specular partners, which the caller gets
-        // through `emergent_reflecting`; here diffusive or black bases only
-        assert!(self.refl.is_none(), "emergent over a reflecting base goes through emergent_reflecting");
+        let q = nq - 1;
+        // downward base intensity along the specular partners
+        let base = base.filter(|b| !b.black());
+        let mut down: Vec<[f64; 2]> = vec![];
+        if base.is_some() {
+            let partners: Vec<(f64, f64)> = dirs.iter().map(|&(mu, phi)| (mu, phi + PI)).collect();
+            let ps = system(&partners);
+            let ib = V::set(n.bh[q]);
+            for ic in 0..ps.lines.chunks.len() {
+                ps.load(n, ic, &cx, true, &mut b);
+                ps.solve(n, ic, &mut b, [ib; 2], None);
+                let d = [0, 1].map(|j| V::set(2.0) * b[j * nq + q] - ib);
+                down.extend((0..L).map(|i| [d[0].0[i], d[1].0[i]]));
+            }
+        }
+        let t = col.theta[col.mesh.n_nodes() - 1].exp();
         for ic in 0..sys.lines.chunks.len() {
             let ch = &sys.lines.chunks[ic];
-            let q = nq - 1;
-            let ib = [0, 1].map(|j| {
+            let mut ib = [0, 1].map(|j| {
                 let chi = sys.chi[(2 * ch.col + j) * nq + q];
-                let d = if self.diffusive { n.db[q] * self.grad_base / n.m[q] } else { 0.0 };
-                V::set(n.bh[q]) + ch.mu / chi * V::set(d)
+                if self.diffusive { self.diffusion(chi, ch.mu) } else { V::set(n.bh[q]) }
             });
+            if let Some(s) = base {
+                for i in 0..L {
+                    let k = (ic * L + i).min(dirs.len() - 1);
+                    let r = s.optics(n.nu, t, dirs[k].0, dirs[k].1, theta_bn).r;
+                    for j in 0..2 {
+                        ib[j].0[i] = r[j][0] * down[k][0] + r[j][1] * down[k][1] + (1.0 - r[j][0] - r[j][1]) * n.bh[q];
+                    }
+                }
+            }
             sys.load(n, ic, &cx, true, &mut b);
             sys.solve(n, ic, &mut b, ib, None);
             for i in 0..L {
