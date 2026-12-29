@@ -179,3 +179,30 @@ fn bad_arguments_are_errors_with_the_value() {
     assert!(Extinction::ccm89(1.0).is_err());
     let _ = kelvin(1.0);
 }
+
+#[test]
+fn tables_are_linear_between_rows_and_zero_outside() {
+    let t = Linear::new(vec![4000.0, 5000.0, 6500.0], vec![0.2, 1.0, 0.4], "table").unwrap();
+    for (x, want) in [(3999.9, 0.0), (4000.0, 0.2), (4250.0, 0.4), (4500.0, 0.6), (5000.0, 1.0), (5500.0, 0.8), (6250.0, 0.5), (6500.0, 0.4), (6500.1, 0.0)] {
+        check(&format!("table at {x} A"), want, t.at(x), 1e-15);
+    }
+}
+
+/// The support of a band leaves out the zeros around a table, except the row next to the light.
+#[test]
+fn support_ends_at_the_last_zero() {
+    let x: Vec<f64> = (0..8).map(|i| 4000.0 + 100.0 * i as f64).collect();
+    let band = |y: Vec<f64>, other: Vec<f64>| {
+        let parts = vec![Linear::new(x.clone(), y, "a").unwrap(), Linear::new(x.clone(), other, "b").unwrap()];
+        Passband::from_parts(BandId::Wfpc2F606w, parts)
+    };
+    let full = vec![1.0; 8];
+    let inner = vec![0.0, 0.0, 0.0, 0.5, 0.7, 0.0, 0.0, 0.0];
+    assert_eq!(band(inner.clone(), full.clone()).unwrap().support(), (4200.0, 4500.0));
+    assert_eq!(band(full.clone(), inner).unwrap().support(), (4200.0, 4500.0));
+    assert_eq!(band(full.clone(), full.clone()).unwrap().support(), (4000.0, 4700.0));
+    // Two tables without common light.
+    let e = band(vec![1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0]).unwrap_err().to_string();
+    println!("{e}");
+    assert!(e.contains("do not overlap"));
+}

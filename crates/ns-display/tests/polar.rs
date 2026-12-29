@@ -126,18 +126,20 @@ fn more_polarised_light_than_light_is_refused() {
 fn full_polarisation_is_the_limit() {
     let n = 4;
     let p = projector();
-    let build = |q: f64, u: f64, v: f64| {
+    let build = |light: f64, q: f64, u: f64, v: f64| {
         let new = |a: f64| {
             let mut f = SpectralFrame::new(n, n, p.nodes_hz()).unwrap();
-            (0..4).for_each(|k| f.plane_mut(k).fill((a * 1e-3) as f32));
+            (0..4).for_each(|k| f.plane_mut(k).fill((a * light) as f32));
             f
         };
         StokesImage::luminous(&p, &new(1.0), &StokesFrame { q: new(q), u: new(u), v: new(v) })
     };
     let third = 1.0 / 3f64.sqrt();
     for dir in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [third, -third, third]] {
-        let at = |s: f64| build(s * dir[0], s * dir[1], s * dir[2]);
-        assert!(at(1.0).is_ok() && at(1.0001).is_err(), "{dir:?}");
+        for light in [1e-3, 1e-30] {
+            let at = |s: f64| build(light, s * dir[0], s * dir[1], s * dir[2]);
+            assert!(at(1.0).is_ok() && at(1.0001).is_err(), "{dir:?} at {light:e}");
+        }
     }
 }
 
@@ -163,6 +165,7 @@ fn mismatched_input_is_refused() {
         assert!(linear_panel(&img, bad, 0.0).is_err() && circular_panel(&img, bad, 0.0).is_err());
     }
     let mut pic = linear_panel(&img, 1.0, 0.0).unwrap().into_image();
+    ticks(&mut pic, &img, 4, 1.0, 0.0).unwrap();
     assert!(ticks(&mut pic, &img, 3, 1.0, 0.0).is_err() && ticks(&mut pic, &img, 4, 0.0, 0.0).is_err());
     let mut wide = linear_panel(&StokesImage::luminous(&p, &disc(24).0, &disc(24).1).unwrap(), 1.0, 0.0).unwrap().into_image();
     assert!(ticks(&mut wide, &img, 4, 1.0, 0.0).is_err());
