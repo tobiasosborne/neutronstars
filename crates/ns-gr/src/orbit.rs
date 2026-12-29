@@ -45,6 +45,10 @@ pub struct CameraEvent {
     pub normal: V3,
 }
 
+/// Largest radius over that of the periastron. The logarithm of this ratio in the
+/// proper time runs out of double-double digits near `1e17`.
+const FARTHEST: f64 = 1e15;
+
 struct Raw {
     v: Dd,
     dv: Dd,
@@ -110,6 +114,7 @@ impl Orbit {
         let rp = Dd::new(self.r_peri);
         let r = rp + s * s;
         let v = Dd::new(self.rg) / r;
+        assert!(r.hi <= FARTHEST * self.r_peri, "the camera is {:e} cm away, more than {FARTHEST:e} periastron distances", r.hi);
         let dv = self.vp * s * s / r;
         let one = Dd::new(1.0);
         let (a, c) = (self.cubic.a, self.cubic.c);
@@ -196,9 +201,10 @@ impl Orbit {
         let target = Dd::new(tau.abs()) * Dd::new(C_CGS) / Dd::new(self.rg);
         // tau(s), r = r_p + s^2, is increasing and convex, and
         // |dr/dtau|^2 <= c^2 (e2 + v_p) gives a start to the right of the root:
-        // Newton then descends monotonically.
+        // Newton then descends monotonically. A root beyond `FARTHEST` is refused by `outbound`.
         let bound = target * Dd::new(self.rg) * (self.e2 + self.vp).sqrt();
-        let mut s = bound.sqrt();
+        let far = 0.9 * FARTHEST * self.r_peri;
+        let mut s = if bound.hi < far { bound } else { Dd::new(far) }.sqrt();
         if tau == 0.0 {
             return self.event(&self.outbound(s), 1.0);
         }

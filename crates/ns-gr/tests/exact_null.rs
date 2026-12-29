@@ -124,6 +124,23 @@ fn inverse_and_jacobian() {
             assert!((back - al).abs() <= tol * al, "R {r} rc {rc} alpha {al} back {back} tol {tol:e}");
         }
     }
+    // the slope against a fourth-order difference
+    let mut worst = 0f64;
+    for (r, rc) in [(1.51, 1.6), (1.6, f64::INFINITY), (3.0, 40.0), (20.0, 1e9)] {
+        for al in [0.1, 0.5, 1.0, 1.4] {
+            let (h, p) = (1e-3, |a: f64| deflection(1.0, r, a, rc));
+            let d = (8.0 * (p(al + h) - p(al - h)) - p(al + 2.0 * h) + p(al - 2.0 * h)) / (12.0 * h);
+            worst = worst.max((deflection_jacobian(1.0, r, al, rc) / d - 1.0).abs());
+        }
+    }
+    println!("dpsi/dalpha against differences: {worst:.1e}, tol 1e-8");
+    assert!(worst < 1e-8);
+    // the grazing value rounds up as often as down; the angle never passes pi/2
+    for i in 0..200 {
+        let r = 1.51 + 0.05 * i as f64;
+        let back = emission_angle(1.0, r, deflection(1.0, r, std::f64::consts::FRAC_PI_2, f64::INFINITY), f64::INFINITY);
+        assert!(back <= std::f64::consts::FRAC_PI_2 && back > std::f64::consts::FRAC_PI_2 - 1e-15, "R {r}: {back}");
+    }
 }
 
 #[test]

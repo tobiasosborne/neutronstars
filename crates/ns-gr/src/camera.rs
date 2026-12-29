@@ -135,7 +135,7 @@ impl Camera {
                 let rp = dx.hypot(dy);
                 let t = rp / f_px;
                 assert!(t <= std::f64::consts::PI, "field angle {t} exceeds pi at pixel ({x}, {y})");
-                let k = if rp > 0.0 { t.sin() / rp } else { 1.0 / f_px };
+                let k = if rp > 0.0 { t.sin() / rp } else { 0.0 };
                 [dx * k, dy * k, t.cos()]
             }
         }
