@@ -133,3 +133,18 @@ fn border_points_stay_next_to_their_pixel() {
     println!("border points: centre at most {worst:.3} pixel sizes away, tolerance 1.3");
     assert!(worst < 1.3, "{worst}");
 }
+
+/// A longitude of minus a rounding error becomes 360 deg exactly when it is wrapped.
+#[test]
+fn longitude_just_below_zero_wraps() {
+    for level in [0, 7, 10] {
+        for z in [0.95f64, 0.8, 0.3, 0.0, -0.3, -0.8, -0.95] {
+            let s = (1.0 - z * z).sqrt();
+            let below = pix2vec(level, vec2pix(level, [s, -1e-300, z]));
+            let above = pix2vec(level, vec2pix(level, [s, 1e-300, z]));
+            let d = below.iter().zip(above).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt();
+            let size = pixel_area(level).sqrt();
+            assert!(d < 1.6 * size, "level {level} z {z}: neighbours across longitude 0 are {d} apart, pixel {size}");
+        }
+    }
+}

@@ -104,12 +104,18 @@ impl Posterior {
 pub fn prior_quantile(q: f64, l: f64) -> f64 {
     assert!((0.0..1.0).contains(&q) && l > 0.0, "q {q} L {l}");
     let cdf = |x: f64| 1.0 - (-x).exp() * (1.0 + x + 0.5 * x * x);
-    let (mut a, mut b) = (0.0, 60.0);
-    for _ in 0..60 {
-        let m = 0.5 * (a + b);
-        if cdf(m) < q { a = m } else { b = m }
+    // Newton's method, kept inside a shrinking bracket
+    let (mut a, mut b, mut x) = (0.0, 60.0, 2.5f64);
+    for _ in 0..100 {
+        let f = cdf(x) - q;
+        if f < 0.0 { a = x } else { b = x }
+        let n = x - f / (0.5 * x * x * (-x).exp());
+        let next = if n > a && n < b { n } else { 0.5 * (a + b) };
+        let done = (next - x).abs() <= 1e-14 * x;
+        x = next;
+        if done || a == b { break }
     }
-    0.5 * (a + b) * l
+    x * l
 }
 
 /// Maximum-likelihood L (kpc) for a sample of (parallax, sigma) in mas, by EM

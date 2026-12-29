@@ -298,23 +298,25 @@ impl Sky {
         let e2 = cross(c, e1);
         let k = self.extent / 2_147_483_648.0;
         let mut b = Batch::default();
+        let (mut x, mut y) = ([0.0f64; BATCH], [0.0f64; BATCH]);
         for ch in recs.chunks(BATCH) {
             b.n = ch.len();
             b.recs[..ch.len()].copy_from_slice(ch);
-            // Whole groups of 8 lanes (stale lanes are harmless) so that it vectorises.
-            let m = ch.len().next_multiple_of(8).min(BATCH);
-            let (dx, dy, dz, rs) = (&mut b.dx[..m], &mut b.dy[..m], &mut b.dz[..m], &b.recs[..m]);
-            for i in 0..m {
-                let r = &rs[i];
+            // Two passes over whole fixed-size arrays (stale lanes are harmless), because
+            // the compiler vectorises neither a mixed loop nor one of variable length.
+            for ((x, y), r) in x.iter_mut().zip(&mut y).zip(&b.recs) {
                 // flipping the top bit subtracts 2^31 and leaves a signed integer
-                let x = (r.x ^ 0x8000_0000) as i32 as f64 * k;
-                let y = (r.y ^ 0x8000_0000) as i32 as f64 * k;
+                *x = (r.x ^ 0x8000_0000) as i32 as f64 * k;
+                *y = (r.y ^ 0x8000_0000) as i32 as f64 * k;
+            }
+            for i in 0..BATCH {
+                let (x, y) = (x[i], y[i]);
                 // (1 + t)^(-1/2); t < 2 extent^2 = 1.4e-4, so the next term is < 1e-20
                 let t = x * x + y * y;
                 let n = 1.0 - t * (0.5 - t * (0.375 - t * (0.3125 - t * 0.2734375)));
-                dx[i] = (c[0] + x * e1[0] + y * e2[0]) * n;
-                dy[i] = (c[1] + x * e1[1] + y * e2[1]) * n;
-                dz[i] = (c[2] + y * e2[2]) * n;
+                b.dx[i] = (c[0] + x * e1[0] + y * e2[0]) * n;
+                b.dy[i] = (c[1] + x * e1[1] + y * e2[1]) * n;
+                b.dz[i] = (c[2] + y * e2[2]) * n;
             }
             f(&b);
         }

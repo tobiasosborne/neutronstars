@@ -175,19 +175,41 @@ impl Prior {
         Ok(out)
     }
 
-    /// Distance quantile `q` of a source, kpc.
+    /// What is known about the distance of a source; ask it for quantiles.
     #[inline]
-    pub fn distance(&self, r: &RawSource, g: f64, q: f64) -> f64 {
+    pub fn knowledge(&self, r: &RawSource, g: f64) -> Knowledge {
         if is_extragalactic(r) {
-            return FAR_KPC;
+            return Knowledge::Extragalactic;
         }
         let b = g_bin(g);
         let l = self.scale[cell_of(r.source_id) * N_BIN + b] as f64;
         if r.parallax.is_nan() {
-            return distance::prior_quantile(q, l);
+            return Knowledge::PriorOnly(l);
         }
         let six = (r.flags & flag::SIX_PARAM != 0) as usize;
-        distance::posterior(r.parallax as f64 - self.zero[six][b], r.parallax_error as f64, l).quantile(q)
+        Knowledge::Parallax(distance::posterior(r.parallax as f64 - self.zero[six][b], r.parallax_error as f64, l))
+    }
+    /// Distance quantile `q` of a source, kpc.
+    #[inline]
+    pub fn distance(&self, r: &RawSource, g: f64, q: f64) -> f64 {
+        self.knowledge(r, g).quantile(q)
+    }
+}
+
+pub enum Knowledge {
+    Extragalactic,
+    /// no parallax: the prior with this scale length, kpc
+    PriorOnly(f64),
+    Parallax(distance::Posterior),
+}
+impl Knowledge {
+    #[inline]
+    pub fn quantile(&self, q: f64) -> f64 {
+        match self {
+            Self::Extragalactic => FAR_KPC,
+            Self::PriorOnly(l) => distance::prior_quantile(q, *l),
+            Self::Parallax(p) => p.quantile(q),
+        }
     }
 }
 
