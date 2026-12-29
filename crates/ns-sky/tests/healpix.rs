@@ -97,3 +97,39 @@ fn bilinear_interpolation_is_continuous_and_second_order() {
     // only within half a pixel of the eight corners where three faces meet
     assert!(jumps < 98304 / 100, "{jumps}");
 }
+
+/// Equal areas that tile the sphere. By hand, a level-10 pixel is
+/// 41253 deg^2 / 12 582 912 = 11.80 arcmin^2 (3.4' across).
+#[test]
+fn pixel_areas_tile_the_sphere() {
+    for level in 0..13 {
+        assert!((pixel_area(level) * npix(level) as f64 / (4.0 * std::f64::consts::PI) - 1.0).abs() < 1e-14);
+    }
+    let arcmin2 = pixel_area(10) * (60.0 * 180.0 / std::f64::consts::PI).powi(2);
+    assert!((arcmin2 - 11.803).abs() < 1e-3, "{arcmin2}");
+}
+
+/// Points exactly on pixel and face borders must land in a pixel that touches them,
+/// never in a neighbouring face through an overflowing coordinate.
+#[test]
+fn border_points_stay_next_to_their_pixel() {
+    let mut worst = 0f64;
+    for level in 0..=12 {
+        let size = pixel_area(level).sqrt();
+        for k in 0..64 {
+            for z in [0.0, 1.0 / 3.0, -1.0 / 3.0, 2.0 / 3.0, -2.0 / 3.0, 0.5, -0.5, 0.9, -0.9, 1.0, -1.0] {
+                let (s, c) = (k as f64 * std::f64::consts::PI / 32.0).sin_cos();
+                let r = (1.0f64 - z * z).max(0.0).sqrt();
+                let u = [r * c, r * s, z];
+                let p = vec2pix(level, u);
+                assert!((p as usize) < npix(level), "level {level} {u:?}: pixel {p}");
+                worst = worst.max(angle(pix2vec(level, p), u) / size);
+            }
+            // phi a hair below 2 pi
+            let u = unit([1.0, -1e-17, 0.1]);
+            worst = worst.max(angle(pix2vec(level, vec2pix(level, u)), u) / size);
+        }
+    }
+    println!("border points: centre at most {worst:.3} pixel sizes away, tolerance 1.3");
+    assert!(worst < 1.3, "{worst}");
+}
