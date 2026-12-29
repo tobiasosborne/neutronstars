@@ -15,7 +15,9 @@ anchor_tex = "\\Ece = \\hbar eB/\\mel c =115.77~B_{13}\\textrm{ keV}"
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/condensed.rs"
 depends_on = ["rt.notation-cond-energies-geometry"]
 notes = "van Adelsberg+2005 eq. 4a gives the same quantity as E_Be = 1158 B14 keV."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Anchor and eq. 1 match, including the Hartree comparison and field scaling." }]
@@ -34,7 +36,9 @@ anchor_tex = "=0.0635\\,({Z}/{A})\\, B_{13}"
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/condensed.rs"
 depends_on = ["rt.notation-cond-energies-geometry"]
 notes = "van Adelsberg+2005 eq. 4b: E_Bi = hbar Z e B/(m_i c) = 0.635 B14 (Z/A) keV (same number). For Fe the fiducial thin-atmosphere model of Sect. 3.2 quotes E_ci = 0.118 keV at B = 4e13 G."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Eq. 8 gives the stated denominator, coefficient and units; the low-energy distinction is supported." }]
@@ -54,7 +58,9 @@ ocr = "poor"
 image_verified = true
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/condensed.rs"
 depends_on = ["rt.notation-cond-energies-geometry"]
 notes = "van Adelsberg+2005 eq. 4c: E_pe = 0.0288 (Z/A)^(1/2) rho_1^(1/2) keV = 10.8 eta^(1/2) Z^(1/5) B14^(3/5) keV at the surface density of their eq. 1 (rho_1 = rho_s/1 g cm^-3). Ion plasma energy (vA 2005 sect. 2.2): E_pi = 6.75e-4 (Z/A) rho_1^(1/2) keV, with Debye frequency omega_D ~ 0.4 E_pi/hbar."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Equation matches the page image. Replace the propagation claim with “The condition \\(E>E_{\\rm pe}\\) is usually satisfied for atmospheric X-rays, but not in condensed matter.” Add `image_verified = true`." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Eq. 3, coefficient, density units and atmospheric/condensed-matter qualification match the image. [2012:191–204](/home/tobias/Projects/neutronstars/refs/potekhin_2012_condensed_surface.txt:191)." }]
@@ -73,7 +79,9 @@ ocr = "poor"
 image_verified = true
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/fits.rs"
+verified_by = "crates/ns-surf/tests/potekhin_2012.rs"
 depends_on = ["rt.cond-ion-cyclotron-energy", "rt.cond-electron-plasma-energy", "rt.cond-electron-cyclotron-energy"]
 notes = "van Adelsberg+2005 eq. 19: E_C ~ E_Bi + E_pe^2/E_Be, derived from n_1^2 -> 0 (with n_1^2 = eps + g) at normal incidence."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Eq. 9 matches the image. Delete the unrestricted “J -> 0.5 near E_C”: that limit belongs to the special normal-incidence analysis. Add `image_verified = true`.;" }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Eq. 9 and the free-ion energy ranges match; the suppressed-emissivity interpretation is supported. [2012:254–261,308–310](/home/tobias/Projects/neutronstars/refs/potekhin_2012_condensed_surface.txt:254)." }]
@@ -167,7 +175,9 @@ ocr = "poor"
 image_verified = true
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/condensed.rs"
 depends_on = ["rt.notation-cond-emissivity-fit"]
 notes = "Reflected intensities (eq. 6): I_nu1^(r) = (|r11|^2+|r21|^2) B_nu/2 = R_1 B_nu/2 and I_nu2^(r) = (|r12|^2+|r22|^2) B_nu/2 = R_2 B_nu/2, with incident field E_j^(i) = A e_j^(i), A = sqrt(B_nu/2). The angle-averaged emission used for the flux: F_nu = int dphi int dtheta cos theta sin theta J B_nu, <1-R> = F_nu/(pi B_nu) (sect. 4, Fig. 10)."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Factors, reflected-polarization indexing and equilibrium argument match the images. Add `image_verified = true`." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Both polarization factors, reflected-component interpretation and extension outside cavity equilibrium match. [2005:289–333](/home/tobias/Projects/neutronstars/refs/van_adelsberg_2005_condensed_surface.txt:289)." }]
@@ -222,7 +232,9 @@ ocr = "poor"
 image_verified = true
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/condensed.rs"
 depends_on = ["rt.notation-cond-matter-dielectric"]
 notes = "Equations 2-3 read from the page image (extracted text garbled). Footnote 7: eq. 13 of Lai & Ho 2003a is wrong, gamma_ei^(+/-) should be gamma_ei(1 + Z m_e/(A m_p)); the factor is neglected (negligible vs the damping uncertainty). Derived classically, identical to the quantum result. Rotated into the surface frame (eq. 13) for the reflectivity calculation; Potekhin 2012 cites this as eq. 13 of Paper I."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Tensor signs and denominators match the image. In `statement`, change the two scalar equalities to approximations, `eps +/- g ≃ …` and `eta ≃ …`, matching the latex and source. Add `image_verified = true`." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Tensor signs, paired cyclotron factors and damping denominators match; scalar relations retain approximation signs. [2005:194–234](/home/tobias/Projects/neutronstars/refs/van_adelsberg_2005_condensed_surface.txt:194)." }]
@@ -255,7 +267,9 @@ anchor = "The calculations of νei and νei adopted in our paper"
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/surfaces.rs"
+verified_by = "crates/ns-surf/src/surfaces.rs"
 depends_on = ["rt.cond-damping-rates"]
 validity = "Damping from zero-frequency conductivity used for E <~ E_pe; strictly valid for u_i -> 0 or E >> E_Bi; emissivity at E <~ E_Bi is almost independent of it (their Fig. 2, no-damping curve), and T dependence of J enters only through the damping (weak)."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Independent-collision failure, conductivity substitution, ion-motion limitation and low-energy insensitivity are explicitly supported." }]
@@ -272,7 +286,9 @@ anchor = "neglecting the Coulomb interactions between"
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/condensed.rs"
 depends_on = ["rt.cond-dielectric-tensor-condensed"]
 validity = "Differs strongly from the fixed-ion limit only for E <~ E_ci; the two models give almost the same results at higher energies. Used for the fiducial thin-atmosphere model of Potekhin 2012 Sect. 3.2. Potekhin 2012 fits (eq. 11 with 17) are for this limit."
 notes = "Magnetic forces on the ions are not negligible compared with the Coulomb lattice forces: hbar omega_D/E_Bi ~ 1.6 eta^(1/2) A^(1/2) Z^(-0.3) B14^(-0.4) (van Adelsberg+2005 sect. 2.2)."
@@ -289,7 +305,9 @@ anchor = "by setting mi = ∞). It is reasonable to expect"
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/condensed.rs"
 depends_on = ["rt.cond-dielectric-tensor-condensed"]
 validity = "Similar to the free-ion limit at E > E_ci but differs at E <~ E_ci; the true surface is expected to lie between the two. Not exact even in a crystal because optical-lattice modes make the ion response non-zero."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Fixed-ion prescription matches. Delete the unqualified parenthesis “hbar omega_D ~ E_Bi”: the source gives a ratio dependent on field and composition." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Infinite-ion-mass prescription and its limitations match; stronger low-energy depression is supported. [2005:194–234,466–505](/home/tobias/Projects/neutronstars/refs/van_adelsberg_2005_condensed_surface.txt:194)." }]
@@ -305,7 +323,9 @@ anchor = "this small patch as plane, neglecting its curvature and roughness."
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/condensed.rs"
 validity = "Local patch with uniform B and theta_B; smooth surface. Roughness of the solid condensate (Fe) tends to decrease the reflectivity and bring the spectrum closer to blackbody (van Adelsberg+2005 abstract)."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Anchor directly states the uniform-field, planar, smooth-patch assumptions. Roughness qualification is also supported.;" }]
 
@@ -337,7 +357,9 @@ anchor = "Finally, the lowering of J(E) at E > ẼC is fit by"
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/potekhin_2012.rs"
 depends_on = ["rt.cond-ec-characteristic-energy"]
 notes = "In the fit the three ranges are replaced by Region I (E < E_ci and J_A > J_B) and Region II. Fig. 2: J = 1 - R for Fe, B = 1e13 G, T = 1e6 K."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "The cited paragraph says suppression of **reflectivity**, conflicting with this entry’s emissivity wording. Eq. 21 supports lowering \\(J\\). Add “Sect. 2.3.1, eq. 21, p. 5” and use anchor `\"Finally, the lowering of J(E) at E > ẼC is fit by\"`." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Energy ranges and fixed-ion behavior match; the added eq. 21 locator supports suppression of emissivity near the plasma feature. [2012:254–270,332–354](/home/tobias/Projects/neutronstars/refs/potekhin_2012_condensed_surface.txt:254)." }]
@@ -356,7 +378,9 @@ ocr = "poor"
 image_verified = true
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/potekhin_2012.rs"
 depends_on = ["rt.cond-ec-characteristic-energy"]
 validity = "theta_B = theta_k = 0; E <~ E_ci for accuracy"
 notes = "Equation read from the page image (extraction garbled). van Adelsberg+2005 eq. 16 gives the same normal-incidence R = (1/2)|(n_1-1)/(n_1+1)|^2 + (1/2)|(n_2-1)/(n_2+1)|^2 with n_1,2^2 = eps +/- g."
@@ -568,7 +592,9 @@ ocr = "poor"
 image_verified = true
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/layer.rs"
+verified_by = "crates/ns-surf/src/layer.rs"
 depends_on = ["rt.cond-emissivity-definition", "rt.notation-cond-emissivity-fit"]
 notes = "Ho+2007 retained only the emission terms. Paper II (Suleimanov+2010) included reflection but neglected R_OO, R_OX, R_XO and took R_XX = R independent of phi (X-mode total reflection assumed); this difference changes the emergent thin-atmosphere spectra (Sect. 3.2, Figs. 8-10: fiducial B = 4e13 G, Teff = 1.2e6 K, column density Sigma = 10 g cm^-2). Mode transformation by reflection moves part of the O-mode energy into the X-mode, which then escapes. Temperature correction at this boundary uses the Unsoeld-Lucy method with the flux fixed there (eqs. 31-34, not recorded here)."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Factors \\(1/2\\), reflected directions, cross-mode indices and row-sum emissivities match the image. Add `image_verified = true`." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Half-Planck emission terms, reflected directions, cross-mode indices and row-sum emissivities match. [2012:475–490](/home/tobias/Projects/neutronstars/refs/potekhin_2012_condensed_surface.txt:475)." }]
@@ -587,7 +613,9 @@ ocr = "poor"
 image_verified = true
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/condensed.rs"
 depends_on = ["rt.cond-inner-bc", "rt.cond-reflectivity-from-amplitudes"]
 notes = "Linear system (B.6) and scalar products (B.9)-(B.12) are matrix/trigonometric expressions garbled in extraction; implementer must read them from the page image 13-14. Footnote 2: error in the first arXiv version of eq. B.12 was corrected."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "B.4–B.8 match the image. Add “For a sufficiently rarefied atmosphere, with nearly transverse waves” to `statement`, and `image_verified = true`." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "B.4–B.8 match; rarefied-atmosphere, transverse-wave and incoherent-incidence conditions are explicit. [2012:824–837,865–935](/home/tobias/Projects/neutronstars/refs/potekhin_2012_condensed_surface.txt:824)." }]
@@ -658,7 +686,9 @@ anchor = "approximately replace these coefficients by those in vac-"
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/layer.rs"
+verified_by = "crates/ns-surf/src/layer.rs"
 depends_on = ["rt.cond-bc-mode-reflection"]
 validity = "Atmosphere sufficiently rarefied at the bottom (low density, nearly transverse waves, K_z,M small); not verified for dense atmospheres."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Rarefied-atmosphere assumption, vacuum substitution and \\(K_{z,M}\\to0\\) approximation are explicit." }]
@@ -786,3 +816,78 @@ ocr = "good"
 status = "blessed"
 notes = "Aliases (round-1 review): A_{mass} = A_ion, Z_{nuc} = Z_ion, epsilon = eps_perp, g_{gyr} = g_gyro, eta_{zz} = eta_par, n_e = n_e of the existing notation entries; the condensed-phase/model qualification is retained here."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Source definitions match. Declare aliases to existing `A_ion`, `Z_ion`, `eps_perp`, `g_gyro`, `eta_par` and `n_e`, retaining the condensed-phase/model qualification." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Definitions and units match; aliases retain the condensed-phase/model qualification. [2005:140–175,194–234](/home/tobias/Projects/neutronstars/refs/van_adelsberg_2005_condensed_surface.txt:140)." }]
+
+[[entry]]
+id = "rt.cond-surface-density-ion-sphere"
+kind = "equation"
+domain = "rt"
+name = "Zero-pressure density of a condensed Coulomb solid (derived here)"
+statement = '''Minimise, over the density, the kinetic energy of a one-dimensional degenerate electron gas in the lowest Landau level plus the Coulomb energy -0.9 Z^2 e^2/a_i of uniformly charged ion spheres. The result scales as A Z^(-3/5) B^(6/5) and gives both printed coefficients. The dimensionless factor eta_rho multiplies it and is an ensemble parameter.'''
+latex = '''\rho_s=\eta_\rho\,8.9\times10^3\,A\,Z^{-3/5}B_{13}^{6/5}\ {\rm g\,cm^{-3}}'''
+source = "potekhin_2012_condensed_surface"
+locator = "eq. 2; derivation in the code"
+anchor = '''ρs = 8.9 × 103 η AZ −0.6 B1.2'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-surf/src/condensed.rs"
+verified_by = "crates/ns-surf/tests/condensed.rs"
+depends_on = ["rt.cond-electron-plasma-energy"]
+notes = '''Replaces the quoted coefficient of rt.cond-surface-density. Electron exchange, gradient corrections and finite temperature are absorbed in eta_rho.'''
+
+[[entry]]
+id = "rt.cond-damping-rates-golden-rule"
+kind = "equation"
+domain = "rt"
+name = "Collisional damping of a magnetised Coulomb crystal by thermal phonons (derived here)"
+statement = '''Degenerate electrons of the lowest Landau level scatter elastically off a Thomas-Fermi screened ion lattice with S(q) = 1 - exp(-q^2 <u^2>). Backscattering by 2 k_F gives nu_par; guiding-centre diffusion with the Einstein relation gives nu_perp.'''
+latex = '''\nu_\parallel=2W(2k_F),\qquad \nu_\perp=\frac{\hbar}{4 m k_F v_F}\int q_\perp^2\,dW'''
+source = "potekhin_1999_magnetic_conductivity"
+locator = "value of u_-2 for a bcc lattice; derivation in the code"
+anchor = '''$u_{-2}=13$, where $u_j$ is $(\omega/\omega_{\rm p})^j$'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-surf/src/surfaces.rs"
+verified_by = "crates/ns-surf/src/surfaces.rs"
+depends_on = ["rt.cond-dielectric-tensor-condensed"]
+notes = '''hbar nu_par 214/272/255 eV and hbar nu_perp 391/1320/3937 eV at 1e12/1e13/1e14 G and 1e6 K, against 240/310/280 and 450/1500/4000 eV read off Fig. 1 of van Adelsberg 2005. u_-2 = 13 is quoted, not recomputed. A factor 3 in the rates moves J by at most 10 %.'''
+
+[[entry]]
+id = "rt.cond-isothermal-layer"
+kind = "equation"
+domain = "rt"
+name = "Emission of an isothermal absorbing layer on a reflecting base (derived here)"
+statement = '''Layer and base in LTE at one temperature emit as one body. By Kirchhoff's law J = 1 minus the reflectivity of the whole, with each mode weakened on the way in and on the way out. The surface of an atmosphere in radiative equilibrium is cooler than its base, so at given base temperature this is an upper bound on the optical flux. It is not a bound on the optical excess at a given X-ray spectrum.'''
+latex = '''J=1-\tfrac12\sum_{jj'}e^{-\tau_j(\mathbf k)/\mu}R_{jj'}\,e^{-\tau_{j'}(\mathbf k')/\mu}'''
+source = "van_adelsberg_2005_condensed_surface"
+locator = "eqs. 7a, 7b, 8 (p. 4-5)"
+anchor = '''Iν(e) = (1 − R)Bν (T ) ≡ JBν (T )'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-surf/src/layer.rs"
+verified_by = "crates/ns-surf/src/layer.rs"
+depends_on = ["rt.cond-kirchhoff-law", "rt.cond-bc-mode-reflection", "pipeline.mode-opacities"]
+notes = '''tau_j from the ionised opacities of ns-micro with vacuum polarisation. Scattering, bound species and conversion at the vacuum resonance are left out.'''
+
+[[entry]]
+id = "rt.cond-equilibrium-layer"
+kind = "result"
+domain = "rt"
+name = "Hydrogen layers in radiative equilibrium over condensed iron (computed here)"
+statement = '''Two-mode transfer with an exact Newton solution of radiative equilibrium (lane atm) over the reflecting surface of rt.cond-bc-mode-reflection, tabulated in field, inclination, effective temperature and column. The tabulated quantity is I_j/B_nu(eta T_eff); its flux is the transfer solution's at every energy, its direction dependence a formal solution with specular reflection. Absorption depth of a thin layer scales as g y^2, so the column is quoted at gravity 1.6e14 cm/s^2.'''
+source = "potekhin_2012_condensed_surface"
+locator = "eqs. 29-30 (p. 7)"
+anchor = '''IEX (θk , ϕ) = 12 JX (θk , ϕ)BE (T ) + RXX (θk , ϕ) IEX (π − θk , ϕ)'''
+ocr = "poor"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-surf/src/atmos.rs"
+verified_by = "crates/ns-surf/src/atmos.rs"
+depends_on = ["rt.cond-inner-bc", "rt.cond-bc-mode-reflection", "pipeline.mode-opacities"]
+notes = '''Partially ionised hydrogen with bound-bound and bound-free absorption of moving atoms (pipeline.mode-opacities, lane micro), directions tabulated along the field in ln tan(theta_kB/2). Above the edge of lane micro's equilibrium (3.85e5 K at 2e12 G, proportional to B, at most 3.3e6 K) the ionisation follows Saha's law from the edge: 17 % in the bound fraction and 25 % in opacity at twice the edge. The published layer of ho_2007_rxj1856_thin_atm Fig. 3 (4e12 G, 1.2 g/cm^2, black base, T_eff 5.3e5 K), read off its vector graphics, is reproduced from 2.5 eV to 0.85 keV within 25 %, in the optical within 5 %. Isothermal column against the closed form of rt.cond-isothermal-layer: 0.0045 of pi B. Formal solution against the transfer: fluxes 0.5 %, directional intensities 1.1 %. The inner 1.2 % of the proton-cyclotron line is bridged.'''

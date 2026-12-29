@@ -1,0 +1,1405 @@
+                                              Astronomy & Astrophysics manuscript no. aanda                                                                                         c ESO 2020
+                                              January 6, 2020
+
+
+
+
+                                                         A compendium of distances to molecular clouds in the Star
+                                                                         Formation Handbook ?
+                                                   Catherine Zucker1 , Joshua S. Speagle1 , Edward F. Schlafly2 , Gregory M. Green3 , Douglas P. Finkbeiner1 , Alyssa
+                                                                                              Goodman1, 5 , João Alves4, 5
+
+                                                     1
+                                                       Center for Astrophysics | Harvard & Smithsonian, 60 Garden St., Cambridge, MA 02138, USA
+                                                       e-mail: catherine.zucker@cfa.harvard.edu, jspeagle@cfa.harvard.edu
+                                                     2
+                                                       Lawrence Berkeley National Laboratory, One Cyclotron Road, Berkeley, CA 94720, USA
+                                                     3
+                                                       Kavli Institute for Particle Astrophysics and Cosmology, Physics and Astrophysics Building, 452 Lomita Mall, Stanford, CA 94305,
+                                                       USA
+                                                     4
+arXiv:2001.00591v1 [astro-ph.GA] 2 Jan 2020
+
+
+
+
+                                                       University of Vienna, Department of Astrophysics, Türkenschanzstraße 17, 1180 Vienna, Austria
+                                                     5
+                                                       Radcliffe Institute for Advanced Study, Harvard University, 10 Garden St, Cambridge, MA 02138
+
+                                                     January 6, 2020
+
+                                                                                                                  ABSTRACT
+
+                                                     Accurate distances to local molecular clouds are critical for understanding the star and planet formation process, yet distance measure-
+                                                     ments are often obtained inhomogeneously on a cloud-by-cloud basis. We have recently developed a method which combines stellar
+                                                     photometric data with Gaia DR2 parallax measurements in a Bayesian framework to infer the distances of nearby dust clouds to a
+                                                     typical accuracy of ∼ 5%. After refining the technique to target lower latitudes and incorporating deep optical data from DECam in
+                                                     the southern Galactic plane, we have derived a catalog of distances to molecular clouds in Reipurth (2008, Star Formation Handbook,
+                                                     vols I and II) which contains a large fraction of the molecular material in the solar neighborhood. Comparison with distances derived
+                                                     from maser parallax measurements towards the same clouds shows our method produces consistent distances with . 10% scatter for
+                                                     clouds across our entire distance spectrum (150 pc − 2.5 kpc). We hope this catalog of homogeneous distances will serve as a baseline
+                                                     for future work.
+                                                     Key words. ISM: dust, extinction – ISM: clouds – Galaxy: structure – Methods: statistical – Catalogs
+
+
+
+                                              1. Introduction                                                             to molecular clouds in the Star Formation Handbook (Reipurth
+                                                                                                                          2008a,b) with a typical distance uncertainty of ≈ 5%. Our
+                                              The Star Formation Handbook, divided into two volumes for                   method relies on the colors of stars, taking advantage of the
+                                              the Northern (Reipurth 2008a) and Southern (Reipurth 2008b)                 fact that stars behind a dust screen appear redder. An alternative
+                                              sky, contains around sixty of the most important star forming               method of determining the presence of dust is to track stellar
+                                              regions within 2 kpc. Written by a team of 105 authors, the                 number counts, rather than colors, as dust clouds obscure some
+                                              Handbook spans 1900 pages, and includes the most comprehen-                 fraction of background stars. This latter method was pioneered
+                                              sive discussion of individual low- and high-mass star forming               by Max Wolf in the early twentieth century, when he established
+                                              regions published to date. Since the proximity of these clouds fa-          a technique for estimating the distances to dark nebulae using
+                                              cilitates high-resolution observations across the electromagnetic           the apparent magnitudes of stars (Wolf 1923). In what is now
+                                              spectrum, together these regions inform much of our knowledge               known as a “Wolf diagram", Wolf plotted the number of stars per
+                                              of how molecular gas is transformed into stars.                             unit solid angle versus their apparent magnitudes in both extin-
+                                                   Characterizing the specifics of this process relies on robust          guished and unextinguished regions towards the nebulae. Under
+                                              distance estimates to star-forming regions, and while many of               the assumption that all stars have the same absolute magnitude,
+                                              the Handbook’s clouds are well studied, their distances are not             Wolf determined the distance to dark nebulae by characterizing
+                                              well constrained. Several clouds in the Handbook have distance              the apparent magnitude at which one observes a drop in stellar
+                                              estimates in the literature that vary by at least a factor of two           density towards the obscured sightlines (see e.g. discussion in
+                                              (e.g. Circinus Molecular Cloud, North America Nebula, Coal-                 Chapter 6 of Shore 2002).
+                                              sack Nebula, NGC 2362, IC 5146), while many others (e.g. La-                     A more precise study of cloud distances based on stellar pho-
+                                              goon Nebula, Pipe Nebula, IC2944, NGC2264) may show better                  tometry requires modeling the colors of stars and their types, and
+                                              agreement, but with large distance uncertainties (& 30%).                   in a more modern sense, our methodology is similar to that pre-
+                                                   In this work, we leverage the technique presented in Zucker            sented by Neckel & Klare (1980), which has a rich history in the
+                                              et al. (2019) to produce a supplementary catalog of distances               literature (see e.g. Schlafly et al. 2014; Sale & Magorrian 2018;
+                                               ?
+                                                  Table A.1 is available in electronic form at the CDS via anony-         Lallement et al. 2019; Green et al. 2019; Marshall et al. 2006;
+                                              mous ftp to cdsarc.u-strasbg.fr(130.79.128.5) or via http:                  Rezaei Kh. et al. 2018; Yan et al. 2019). By combining Gaia
+                                              //cdsarc.u-strasbg.fr/viz-bin/qcat?J/A+A/. It is also avail-                DR2 parallax measurements with stellar photometry, we infer
+                                              able on the Harvard Dataverse at https://doi.org/10.7910/DVN/               the distance, extinction, type, and RV of stellar sources in sight-
+                                              07L7YZ                                                                      lines towards local molecular clouds. Unlike Wolf (1923), we
+                                                                                                                                                                     Article number, page 1 of 16
+                                                   A&A proofs: manuscript no. aanda
+
+require stars to be detected both in front of and behind the cloud,   2.1. Per-star inference
+and we fit a simple line-of-sight dust model to the set of Gaia-
+constrained stellar distance and extinction estimates to infer the    We model the observed magnitudes m̂ of the stars2 (in the optical
+distance at which we observe a “break" in stellar reddening.          and near-infrared bands) as a function of distance, extinction,
+    While Zucker et al. (2019) provided a uniform catalog of          stellar type, and RV using a technique similar to that outlined in
+distances to over twenty-five named clouds, it did not incorpo-       Green et al. (2014, 2015, 2018):
+rate deep optical data in the southern Galactic plane (e.g. to-       m̂ = mint (Mr , [Fe/H]) + AV × (R + RV × R0 ) + µ                 (1)
+wards the Southern Coalsack, Circinus, IC 2944), nor was the
+technique intended to target clouds near b = 0◦ , particularly        Here, mint is the set of intrinsic (un-reddened) magnitudes for
+towards the inner galaxy (e.g. M16, M17, M20, NGC6604).               the star as a function of stellar type, AV is the extinction, RV is
+Here, we refine the technique to target approximately thirty ad-      the “differential extinction”, R and R0 characterize the overall
+ditional named regions selected from the Star Formation Hand-         reddening as a function of magnitude, and µ is the distance mod-
+book. When combined with the results of Zucker et al. (2019),         ulus. The intrinsic colors of stars are based on a set of empirical
+this includes distance estimates to almost every major cloud in       templates derived from fitting a stellar locus in a low reddening
+Reipurth (2008a,b). In Sect. 2, we briefly summarize the method-      region of the sky; these templates parameterize the star’s colors
+ology presented in Zucker et al. (2019) to infer distances to each    as a function of its metallicity ([Fe/H]) and absolute magnitude
+cloud along with updates to data and methods implemented in           in the PanSTARRS1 r-band (Mr ). The baseline and differential
+this work. In Sect. 3, we present our new catalog of distances        reddening “vectors” R and R0 are derived using the results from
+to clouds in the Star Formation Handbook, as well as an inter-        Schlafly et al. (2016) and are identical to those used in Zucker
+active 3-D figure of the entire distance catalog. A machine read-     et al. (2019).
+able version of the catalog is available on the Harvard Dataverse1        For northern clouds (δ > −30◦ ), the stellar templates and
+and will be made available via the CDS. In Sect. 4, we compare        reddening curve we use are identical to those employed in Green
+our dust-based distances from stars to gas-based distances from       et al. (2019). For the southern clouds, we transform these tem-
+masers, finding good agreement between the two independent            plates into the DECaPS grizy bands using color transformations
+methods. Finally, we conclude in Sect. 5.                             derived on low-reddening calibration fields. For the NSC data,
+                                                                      we additionally apply zero-point corrections derived on similar
+                                                                      calibration fields to bring their measurements in line with the
+2. Data and methods                                                   AB photometric system. The reddening vectors are converted to
+                                                                      the DECam system by integrating the interpolated curve from
+Our technique is identical to Zucker et al. (2019) save for three     Schlafly et al. (2016) through the relevant DECam filter set. See
+improvements summarized in Sect. 2.4. Here, we recapitulate the       Appendix A for more details.
+core data products and methodology we employ from Zucker                  The posterior probability, P(θ|m̂, $̂), that our observed mag-
+et al. (2019) to infer the per-star distance extinction measure-      nitudes m̂ are consistent with the predicted model magnitudes
+ments and the line-of-sight dust distribution. For a detailed de-     m(θ) ≡ m(Mr , [Fe/H], AV , RV , µ) and the measured Gaia paral-
+scription of the data and methods, see Sect. 2 and Sect. 3 in         lax measurement $̂ is based on Bayes’ Theorem:
+Zucker et al. (2019).
+     In brief, we derive the distance, extinction, type, and RV to-   P(θ|m̂, $̂) ∝ P(m̂|θ) P($̂|µ) P(θ)                                (2)
+wards stars along sightlines through local molecular clouds us-
+                                                                      The probability of observing our given magnitudes P(m̂|θ) and
+ing optical and near-infrared photometry. For sightlines above
+                                                                      corresponding parallax P($̂|µ) is based on Gaussian measure-
+a declination δ = −30◦ , we use optical point spread function
+                                                                      ment noise. The prior probability π(θ) of our underlying parame-
+(PSF) photometry from the PanSTARRS1 survey (Magnier et al.
+                                                                      ters θ incorporates previous work on the luminosity, number den-
+2016; Chambers et al. 2016) and PSF near-infrared photometry
+                                                                      sity, and metallicity of stars in the Galaxy (Bressan et al. 2012;
+from the 2MASS survey (Skrutskie et al. 2006). For stars be-
+                                                                      Ivezić et al. 2008; Jurić et al. 2008) as well as the variation of
+low a δ = −30◦ and outside the southern Galactic plane (Galac-
+                                                                      the optical-infrared extinction curve across the Milky Way disk
+tic latitude |b| > 5◦ ), we use optical aperture photometry from
+                                                                      (Schlafly et al. 2016).
+the NOAO Source Catalog (NSC; Nidever et al. 2018) and near-
+                                                                          Like Zucker et al. (2019), we fit for our model parameters
+infrared data from the 2MASS survey. Finally, for stars in the
+                                                                      (Mr , [Fe/H], AV , RV , µ) using the public code brutus3 (Speagle
+Southern galactic plane (δ < −30◦ and |b| < 5◦ ) we employ op-
+                                                                      et al., in prep). We marginalize over stellar type (Mr , [Fe/H]) and
+tical PSF photometry from the DECam Galactic Plane Survey
+                                                                      RV to obtain the 2-D distance-extinction posterior P(µ, AV |m̂, $̂)
+(DECaPS; Schlafly et al. 2018) and near-infrared data from the
+                                                                      for each star, which is subsequently used in our line-of-sight fit.
+2MASS survey. When available, we cross-match sources with
+Gaia (Gaia Collaboration et al. 2018) to obtain parallax mea-
+surements for each star. A Gaia parallax measurements is not          2.2. Line-of-sight inference
+required for inclusion, but is incorporated as an additional Gaus-
+sian likelihood term. The incorporation of Gaia has the largest       We fit a simple line-of-sight dust model to the set of stellar
+effect for stars with high signal-to-noise parallax measurements      distance-extinction posteriors to determine the distance to each
+in the solar neighborhood, but is also able to resolve distance de-   cloud. We model each cloud as a thin dust screen at a particu-
+generacies for stars with low signal-to-noise parallax measure-       lar distance modulus µC . The total extinction through the screen
+ments beyond a few kiloparsecs (for more details, see Sect. 3.1       2
+                                                                         The stellar templates we employ are derived using photometry in the
+and interactive Figure 1 of Zucker et al. 2019). Stars are selected   native magnitude system of each survey. The PS1, DECaPS, and NSC
+in either 0.7◦ beams (for nearby clouds) or 0.2◦ beams (for more      surveys use AB magnitudes, while 2MASS uses Vega magnitudes. As a
+distant clouds) centered on sightlines of interest through each       result, the magnitude system of the observed photometry m̂ depends on
+cloud, as discussed further in Sect. 2.3.                             the available bands.
+                                                                       3
+                                                                         The brutus source code is available on GitHub as well as Zenodo:
+1
+    https://doi.org/10.7910/DVN/07L7YZ                                https://doi.org/10.5281/zenodo.3348370
+
+Article number, page 2 of 16
+                           Zucker et al.: A Compendium of Distances to Molecular Clouds in the Star Formation Handbook
+
+                                                                                  P(α) follows the same functional forms as those used in Zucker
+                                                                                  et al. (2019) except for two small changes. First, we have in-
+                                                                                  creased our allowed range for the normalization factor N (rela-
+                                                                                  tive to Planck) to be from 0.01 to 2.0 to better account for larger
+                                                                                  amounts of background dust. Second, we have increased the up-
+                                                                                  per bound of f to be 50% of the mean stellar-based extinction
+                                                                                  to the cloud to account for greater amounts of foreground mate-
+                                                                                  rial. We find these two changes allows us to substantially better
+                                                                                  model behavior in the Galactic plane at b ∼ 0◦ . We caution that
+                                                                                  for sightlines with low normalization factors, the spatial infor-
+                                                                                  mation from Planck is not providing any additional constraint
+                                                                                  on the distance. Planck clearly provides a poor description of
+                                                                                  the data in these cases, and a flat dust template would work
+                                                                                  equally well in these scenarios. Nevertheless, the jump in ex-
+                                                                                  tinction is large enough that the templates have little effect on
+                                                                                  the distance determination, and are simply employed to remain
+                                                                                  consistent with other, less extinguished sightlines where the spa-
+Fig. 1. Our line-of-sight extinction model as a function of distance to-
+                                                                                  tial information is expected to play a larger role.
+wards the Vela C cloud (l, b = 264.7◦ , 1.4◦ ). The background grayscale
+shows the probabilistic distance and extinction estimates for all the stars            We sample for our line-of-sight model parameters α using
+used in the fit, with the most probable distance and extinction to ev-            the public nested sampling code dynesty (Speagle 2019) with
+ery star marked via a red cross. The blue step function shows the typi-           the same setup as described in Zucker et al. (2019) 4 .
+cal extinction profile inferred for the sightline. The median foreground
+extinction prior to the cloud distance DC (at distance modulus µC ) is
+shown as a blue horizontal line. The range of estimated distances to the          2.3. Sample selection
+cloud is shown as an inverted blue histogram, with the median cloud
+                                                                                  About 25 of the 60 clouds highlighted in the Star Formation
+distance and the corresponding 16th/84th percentiles marked with solid
+and dashed blue vertical lines, respectively. Beyond the cloud distance,          Handbook are targeted in Zucker et al. (2019). This consti-
+the bottom and top blue lines show the 16th and 84th percentile of the            tutes ≈ 125 sightlines towards some of the most famous nearby
+Planck-based extinction towards the stars. The distance uncertainties do          clouds (e.g. Perseus, Taurus, Orion, CMa OB1, California, etc.).
+not include systematic uncertainties, which we estimate to be roughly             Here we target ≈ 30 new clouds using 200 new sightlines. Fol-
+5%.                                                                               lowing Zucker et al. (2019) and guided by discussion of each
+                                                                                  region in the Star Formation Handbook, we choose represen-
+                                                                                  tative sightlines in and around the clouds of interest that are
+                                                                                  well suited to the technique described above. Our technique re-
+towards each star i is based on two components. The first is the
+                                                                                  quires actually seeing stars both in front of and behind each
+extinction due to the dust cloud parameterized by N × Ci , where
+                                                                                  cloud, so we consequently avoid targeting particularly dense re-
+Ci is the reddening towards the star at 353 GHz based on mea-
+                                                                                  gions (E(B − V) & 5 mag) in favor of lower density envelopes
+surements from Planck (Planck Collaboration et al. 2014) times
+                                                                                  (0.15 mag < E(B − V) < 5 mag). Consequently, while these
+the star’s typical RV (see Sect. 2.1) and N is a normalization con-
+                                                                                  sightlines are generally near the traditional star-forming cores
+stant. The second is due to a small amount of foreground extinc-
+                                                                                  and clumps associated with each star-forming region, they are
+tion f caused by nearby dust unassociated with the cloud. The
+                                                                                  not centered on them.
+line-of-sight extinction as a function of distance towards a star
+in each sightline of interest is then:                                                 We apply three general cuts to improve the quality of our
+                                                                                  stellar sample. First, we restrict our sample to stars lying in pix-
+          (
+             f             µ < µC                                                 els with E(B − V) > 0.15 mag (based on Planck estimates at 353
+AV (µ) =                                                        (3)               GHz). Second, we remove stars whose photometry is inconsis-
+             f + N × C i µ ≥ µC
+                                                                                  tent with our stellar modeling at the 2 − 3σ level (equivalent to a
+    In addition to the simplistic model above, we also allow for                  p-value < 0.01). Finally, novel to this work, we apply a cut to re-
+additional scatter in the extinction from star to star in the fore-               move stars whose inferred distance is inconsistent with its Gaia
+ground (sfore ) and background (sback ) of each sightline. Finally,               parallax measurement (when available) at the 2σ level. This oc-
+we reject outlying stars unassociated with the cloud based on an                  curs primarily when our modeling mis-identifies faraway giant
+adaptive threshold (Pb ) as part of a Gaussian mixture model.                     stars towards the Galactic plane (which have measured paral-
+    The probability of our cloud having a particular set of pa-                   laxes $̂ ∼ 0) as nearby dwarfs.
+rameters α = {µC , N, f, sfore , sback , Pb } is based on a prior P(α) as              As in Zucker et al. (2019), we adopt two different samples
+well as the distance and extinction of each of the n stars in the                 of stars to determine distances in different regimes. For faraway
+cloud. To account for measurement uncertainties from each star,                   clouds (d & 300 pc), we select all stars within a 0.2◦ beam. For
+we marginalize over all possible distances and extinctions to get:                nearby clouds (d ≈ 100 − 300 pc), we instead select only M-
+                                                                                  dwarf stars using a set of color and magnitude cuts (the same
+                                                                                  employed in Zucker et al. 2019) within a larger 0.7◦ beam. For
+                          n Z
+                          Y                                                       these very nearby clouds, this M-dwarf cut prevents the large
+P(α|{m̂i }ni=1 ) ∝ P(α)         P(µi , AiV |α) P(µi , AiV |m̂i ) dµi dAiv   (4)   number of background stars from overwhelming the sparse num-
+                          i=1                                                     ber of foreground stars.5
+where P(µi , AiV |m̂i ) is the posterior for each star based on                   4
+                                                                                     See their Appendix C
+Sect.2.1 and P(µi , AiV |α) is the probability of observing a given               5
+                                                                                     The exceptions are the southern clouds Circinus and Norma, which
+distance and extinction given our line-of-sight model. Our prior                  lie at ≈ 700 pc; the “near" technique was used for these clouds because
+
+                                                                                                                            Article number, page 3 of 16
+                                                       A&A proofs: manuscript no. aanda
+
+2.4. Summary of updates to Zucker et al. (2019)                           recommend the statistical and systematic uncertainties be added
+                                                                          in quadrature.
+To summarize, our methodology is largely similar to Zucker                    Our results cover most chapters in the Star Formation Hand-
+et al. (2019), save three improvements:                                   book. The primary exceptions are open clusters or OB associa-
+                                                                          tions which are not associated with significant and extended dust
+ – We extend our technique to the southern Galactic plane by
+                                                                          emission, thereby rendering them unsuitable for this technique.
+   incorporating deep optical data from the DECam Galactic
+                                                                          These include:
+   Plane Survey (DECaPS; Schlafly et al. 2018). The first DE-
+   CaPS data release targeted the sky at δ < −30◦ and |b| < 5◦ .           – the young open clusters NGC 6383 (Southern Volume, p.
+   Reaching typical single-exposure depths of 23.7, 22.8, 22.3,              497), NGC 6231 (Southern Volume, p. 401), and σ-Orionis
+   21.9, and 21.0 mag in the g, r, i, z, and Y bands, respectively,          (Northern Volume, p. 732),
+   the survey obtained PSF photometry for around 2 billion                 – the extended OB association Sco OB2 (Southern Volume, p.
+   stars, allowing us to expand our distance catalog to south-               235),
+   ern clouds including the Southern Coalsack, Carina, IC2944,             – the chapter on Young Nearby Loose Associations (Southern
+   Vela C, RCW38, Ara, Circinus, and Norma.                                  Volume, p. 757), and
+ – We modify the priors on our line-of-sight fit to accommodate            – the chapter on Dispersed Young Population in Orion (North-
+   greater amounts of unassociated foreground dust and back-                 ern Volume, p. 838)
+   ground dust along the line-of-sight to improve our modeling
+   in the Galactic plane.                                                 Certain clusters, like the LkHα 101 cluster (part of NGC 1579),
+ – We identify and remove giant stars misclassified as dwarfs             are not specifically targeted, but are known from the literature to
+   by our stellar modeling using a parallax-based cut.                    be associated with the larger California Molecular Cloud (Lada
+                                                                          et al. 2009), to which we are able to obtain a reliable distance.
+The full catalog of distances is presented in Sect. 3.                    We likewise exclude the chapter Star Formation in Bok Globules
+                                                                          and Small Clouds (Southern Volume, p. 847) as the size of many
+                                                                          globules is equivalent to the pixel scale of our dust templates
+3. Catalog                                                                from Planck; a tailored approach employing higher angular res-
+In Table A.1, we summarize our distance results for the 326               olution templates (e.g. from Herschel) would be better suited for
+sightlines targeted towards clouds in the Star Formation Hand-            these objects, provided enough background stars could be seen
+book. We include the central coordinates of the sightline, the            through the globules. While we targeted NGC 6334 (Southern
+named region the sightline is associated with, and the volume             Volume, p. 456), RCW 120 (Southern Volume, p. 437), and GM
+(Northern or Southern) and page number for the Star Formation             24 (Southern Volume, p. 449), these regions were simply too ex-
+Handbook chapter in which it is discussed. A machine-readable             tinguished (near b = 0◦ ) and too confused (towards the Galactic
+version of this table is available for download on the Dataverse          center and beyond 1 kpc) that we were unable to obtain a reliable
+and at the CDS 6 , and also includes values for the ancillary model       distance to them.
+parameters determined for each sightline. On the Dataverse, we                Finally, we note that a few clouds in Table A.1 are not
+also include a set of complementary figures for each sightline, in-       explicitly mentioned in the Handbook (e.g. Pegasus, Hercules,
+cluding 1-D and 2-D marginalized posterior distributions of our           Aquila South, Spider, Draco, Maddalena). These were targeted
+model parameters and how the line-of-sight extinction varies as           in Zucker et al. (2019) and are included here for completeness.
+a function of distance towards each cloud 7 . An example figure,
+showing how extinction varies as a function of distance for the
+Vela C cloud (towards l, b = 264.7◦ , 1.4◦ ) is shown in Figure 1.        4. Discussion
+     The distances we report in Table A.1 represent the median            In Figure 2 we show a bird’s-eye view of our distance catalog,
+cloud distance for each sightline determined using the set of dis-        overlaid on the 3-D “Bayestar19” dust map from Green et al.
+tance samples returned by dynesty (Speagle 2019). The first               (2019) integrated over z = ±300 pc from the plane. As ex-
+set of error bars represent our 1σ statistical errors, computed us-       pected, our dust distances are broadly consistent with the Green
+ing the 16th and 84th percentiles of our distance samples. The            et al. (2019) 3D dust map, with any small discrepancies arising
+statistical uncertainties are usually low (on the order of 1-2%),         from the fact that our technique is optimized for molecular cloud
+with the exception of sightlines with very few foreground stars,          distance determination, while the Green et al. (2019) technique
+where the fit is poorly constrained, resulting in higher statisti-        characterizes all the dust along the line of sight. As is apparent in
+cal uncertainties. The second set of errorbars is our systematic          Figure 2, our distance catalog includes a majority of the molec-
+uncertainty, estimated to be 5% in distance (see discussion in            ular emission (and associated dust) out to 2.5 kpc. Much of the
+Zucker et al. (2019)), though we caution here, as in Zucker et al.        catalog is not randomly distributed, but instead forms coherent
+(2019), that this systematic uncertainty is likely higher for clouds      quasi-linear complexes such as those seen in the nearby Sco-
+at farther distances (beyond ≈ 1.5 kpc) or with more complicated          Cen clouds consisting of Serpens, Aquila, Lupus, Chamaeleon,
+line-of-sight dust structures, due to the simplicity of our line-of-      and Corona Australis. However, we do see some evidence of the
+sight dust model. We also anticipate higher systematic uncer-             “fingers of God" effect, owing to our angular resolution being
+tainties for clouds in the NSC footprint, as discussed in Sect.           much finer in comparison to our distance resolution. This ef-
+A. These systematic uncertainties are reflected in Table A.1. We          fect is clearly seen towards the W3, W4, and W5 star-forming
+they lie in the Galactic plane, and the higher stellar density combined   regions, where we obtain similar average distances to recent re-
+with the greater depth of the DECaPS survey meant the number of back-     sults obtained using Gaia DR2 data for OB stars in the complex
+ground stars quickly overwhelmed the number of foreground stars with      (Navarete et al. 2019) but with significantly more scatter along
+the “faraway" technique, which led to an unreliable fit.                  the line-of-sight. In the caption of Figure 2 we also link to an in-
+ 6
+   https://doi.org/10.7910/DVN/07L7YZ                                     teractive 3-D version of this figure, where users can pan, zoom,
+ 7
+   https://doi.org/10.7910/DVN/SBFNG7                                     and hover over any sightline to view the name of the cloud.
+Article number, page 4 of 16
+                             Zucker et al.: A Compendium of Distances to Molecular Clouds in the Star Formation Handbook
+
+
+
+
+                                                                                                                                                                             Cygnus X
+                                                                                                                                                                             Complex
+
+
+                                                                                                                                  Cepheus - far
+                                                                                                                                                  IC1396
+
+
+                                                                                                                                                                 North America
+
+                        W3-W4-W5                                              Cygnus X                                                       IC5146
+                             W3-W4-W5                                         Complex
+                                                                            Cyg-X                                                                          L988-L977
+                                              Cepheus-far                                                                                N. Coalsack
+
+                                           L1355
+                                             Cepheus-far                North
+                                                                       America
+                                                                        North                                         L379
+                                            L1355                     America                                     M16L379
+                                                                     L988-L977                              M16
+                                                                    L988-L977                  NGC6604
+                                                                                             NGC6604
+                   Sh2-232
+                                               Cepheus-near
+                                                Cepheus-near                        Serpens                 M17 M17                                                              L379
+                       Sh2-232                                                   Serpens                     L291                                                   M16
+                                           California                                          M20       L291
+                                            California                                       M20          Lagoon
+                                                                                                       Lagoon
+                                                    Perseus
+                                                   Perseus                   Aquila Rift
+                                                                            Aquila                                                     NGC6604
+                              GGD4
+                                GGD4                    Taurus
+                                                         Taurus
+                                                  Orion               Sco-Cen
+                                                                      Sco-Cen
+                         IC443
+                            IC443 CB34
+                                    CB34
+                                       MonOB1
+                                         MonOB1            Orion                          Norma
+                                                                                        Norma
+              GemGem
+                 OB1 OB1                             MonR2
+                                                     MonR2                                    AraAra
+                                                                                  Circinus
+                                                                                 Circinus                                                                    L291
+                                 Rosette
+                              Rosette
+                                              CMa
+                                             CMa                   Vela C                                                          M20              Lagoon
+                                                                   Vela C
+                    Maddalena                       NGC2362
+                 Maddalena                          NGC2362
+                                                                                                                                                           Cepheus - near
+
+                                                                   RCW38
+                                                                                                                                                            Pegasus
+                                                                    RCW38
+                                                                                                                                                                          Hercules
+                                                                                                                                                  Cam
+                                                                                              IC2944
+                                                                                                                                                             Aquila S.                                 t
+                                                                                                   IC2944                                                                                        Rif
+                                                                             Carina
+                                                                                                                                  Perseus                                                 uila
+                                                                                                                                                        Taurus                         Aq
+                                                                               Carina
+                                                                                                                                                                                 Ophiuchus
+
+                                                                                                                                                                         Lupus
+
+                                                                                                                                                                            Coalsack
+                                                                                                                                          Orion          Chamaeleon
+
+
+
+
+Fig. 2. A bird’s-eye view of the Star Formation Handbook cloud catalog (colored blue points), looking down on the Galactic disk with the sun
+(orange circle) at the center. The catalog is overlaid on the 3D “Bayestar19” dust map from Green et al. (2019) integrated from z = ±300 pc off the
+plane. The points have been arbitrarily scaled according to their dust extinction (between AV = 0 mag and AV = 9 mag), so larger scatter points
+indicate more extinguished sightlines. The statistical errors (corresponding to the 16th/84th percentile of the cloud distances) are indicated via
+the line segments; an additional systematic uncertainty is expected, as reported in Table A.1. The right-hand panels show zoom-ins of the clouds
+towards l = 90◦ (top), clouds near the Sagittarius arm (middle), and clouds within the nearest 375 pc of the sun (bottom). In case this 3D figure does
+not render, an interactive 3D version is also accessible online at https://faun.rc.fas.harvard.edu/czucker/Paper_Figures/handbook_distances.html.
+
+
+
+    To gauge the accuracy of our catalog, we compare our star-                                                 – Sh2-232 (“G173.48+2.44" Sakai et al. 2019),
+and dust-based distances with those obtained independently us-                                                 – L379 (“G016.86-2.15" Reid et al. 2016)9 ,
+ing trigonometric parallax observations of masers in low-mass                                                  – L977 and L988 (“G090.21+2.32"; Xu et al. 2013),
+and high-mass star-forming regions. Based on the BeSSeL (Reid                                                  – NGC2362 (“VYCMa" Zhang et al. 2012),
+et al. 2014, 2016; Brunthaler et al. 2011) and GOBELINS sur-                                                   – S106 (“G076.38-0.61" Xu et al. 2013),
+veys (Loinard 2013), we identify sightlines within a projected                                                 – Orion (Reid et al. 2014),
+distance of 50 pc from VLBI source positions in the following                                                  – Cepheus-Far (“IRAS22198", “G108.18+5.51" Reid et al.
+regions8 :                                                                                                       2014), and
+                                                                                                               – the W3 star-forming region (“W3OH"; Reid et al. 2014).
+    – Taurus (Galli et al. 2018),
+    – Ophiuchus (Ortiz-León et al. 2017b),                                                                   While we determine distances to the same regions, each ap-
+    – Perseus (Ortiz-León et al. 2018),                                                                      proach targets different parts of the clouds using different ob-
+    – Serpens/Aquila (Ortiz-León et al. 2017a),                                                              servations: the maser distances are obtained using radio data to-
+    – Gemini OB1 (“IRAS06061", “S252"; Reid et al. 2014),                                                    wards the most extinguished sightlines while our star- and dust-
+    – Monoceros R2 (“G213.70-12.6"; Reid et al. 2016),                                                       based distances are obtained using optical to near-infrared data
+8
+                                                                                                             towards the lower density envelopes.
+   Since maser emission is rare and highly variable in low-mass star
+                                                                                                              9
+forming regions, the GOBELINS survey is not preferentially targeting                                            This distance will appear in Rygl et al. (in prep.), and is publicly
+masers, and we include any published VLBI observation of compact                                             available on the BeSSeL website as an accompanying data product from
+radio emission from the GOBELINS survey associated with YSOs (e.g.                                           Reid et al. (2016), which forms the core of the maser catalog compari-
+Ortiz-León et al. 2018)                                                                                      son. See http://bessel.vlbi-astrometry.org/bayesian
+
+                                                                                                                                                                      Article number, page 5 of 16
+                                                                  A&A proofs: manuscript no. aanda
+
+                      3000                                                         5. Conclusion
+                                                                                   Using the technique presented in Zucker et al. (2019), we obtain
+                      2500
+
+
+
+
+                                                                    e
+                                                                                   accurate distances to ≈ 60 star-forming regions within 2.5 kpc
+
+
+
+
+                                                                 Lin
+                                                                                   described in the Star Formation Handbook (Reipurth 2008a,b).
+
+
+
+
+                                                                1:1
+   Maser Distances (pc)
+
+
+                                                                                   Averaged over a molecular cloud, we find that our dust distances
+                      2000                                                         agree with traditional maser-based distances to within ≈ 10%
+                                                                                   with no discernable systematic offsets. Our catalog contains fa-
+                                                                                   mous molecular cloud associations (e.g. the Sco-Cen clouds) as
+                      1500                                                         well as other possible structures that will be the study of future
+                                                                                   work. A machine-readable version of the full catalog is pub-
+                      1000
+                                                                                   licly available on the Dataverse and at the CDS 10 . Upcoming
+                                                                                   data releases from Gaia, in combination with future all-sky deep
+                                                                                   optical surveys (e.g. LSST; LSST Science Collaboration et al.
+                          500                                                      2009), should present exciting new opportunities to further im-
+                                                                                   prove these distances, in pursuit of better 3D maps of molecular
+                                                                                   clouds in the solar neighborhood.
+                            0
+                                0   500   1000   1500   2000     2500   3000       Acknowledgements. We would like to thank our referee, John Bally, and the Star
+                                          Dust Distances (pc)                      Formation Handbook editor, Bo Reipurth for their feedback, the implementation
+                                                                                   of which greatly improved the quality of this manuscript.
+Fig. 3. Comparison of our average dust distances derived from stars                This work took part under the program Milky-Way-Gaia of the PSI2 project
+                                                                                   funded by the IDEX Paris-Saclay, ANR-11-IDEX-0003-02.
+to VLBI distances (mainly masers) derived from trigonometric paral-                The computations in this paper utilize resources from the Odyssey cluster,
+lax observations towards low- and high-mass star forming regions. We               which is supported by the FAS Division of Science, Research Computing Group
+find good agreement between the two methods, with a typical scatter of             at Harvard University.
+. 10% in distance for clouds across the entire distance range explored             The visualization, exploration, and interpretation of data presented in this work
+(100 pc − 2.5 kpc). The errors we report for the dust distances account            was made possible using the glue visualization software, supported under NSF
+for both the statistical and systematic uncertainty, added in quadrature.          grant OAC-1739657.
+The shaded region bounding the 1:1 indicates the typical combined un-              The interactive component of Figure 2 was created using the visualization
+certainty we estimate for our dust distances                                       software plot.ly (plot.ly).
+                                                                                   D.P.F. and C.Z. acknowledge support by NSF grant AST-1614941, “Exploring
+                                                                                   the Galaxy: 3-Dimensional Structure and Stellar Streams.”
+                                                                                   C.Z. and J.S.S. are supported by the NSF Graduate Research Fellowship
+                                                                                   Program (Grant No. 1650114) and the Harvard Data Science Initiative.
+                                                                                   E.S. acknowledges support for this work by NASA through ADAP grant
+    One small complication is that our method can often obtain                     NNH17AE75I and Hubble Fellowship grant HST-HF2-51367.001-A awarded
+multiple distance estimates across a single cloud, while maser                     by the Space Telescope Science Institute, which is operated by the Association
+parallax measurements are usually limited to one or two per star                   of Universities for Research in Astronomy, Inc., for NASA, under contract NAS
+                                                                                   5-26555.
+forming region. To facilitate a fair comparison, we calculate the                  DECaPS is based on observations at Cerro Tololo Inter-American Observatory,
+average dust distance for every maser above using only sightlines                  National Optical Astronomy Observatory (NOAO Prop. ID: 2014A-0429,
+within a projected distance of 50 pc from the maser sources on                     2016A0327, 2016B-0279, 2018A-0251, 2018B-0271, and 2019A-0265; PI:
+the plane-of-the-sky, based on each cloud’s maser distance.                        Finkbeiner), which is operated by the Association of Universities for Research
+                                                                                   in Astronomy (AURA) under a cooperative agreement with the National Science
+    The relationship between our average dust distances and the                    Foundation.
+maser distances is shown in Figure 3. Overall, we find good                        The Pan-STARRS1 Surveys (PS1) and the PS1 public science archive have
+agreement between the two methods. Across the range of dis-                        been made possible through contributions by the Institute for Astronomy,
+                                                                                   the University of Hawaii, the Pan-STARRS Project Office, the Max-Planck
+tances explored, the typical scatter between our average dust                      Society and its participating institutes, the Max Planck Institute for Astron-
+distance compared to the respective maser distance is just under                   omy, Heidelberg and the Max Planck Institute for Extraterrestrial Physics,
+10%. While this is consistent with our estimated uncertainties                     Garching, The Johns Hopkins University, Durham University, the University
+for faraway clouds, this is a few percent higher than our esti-                    of Edinburgh, the Queen’s University Belfast, the Harvard-Smithsonian Center
+                                                                                   for Astrophysics, the Las Cumbres Observatory Global Telescope Network
+mated uncertainties for nearby clouds. This could indicate that                    Incorporated, the National Central University of Taiwan, the Space Telescope
+we slightly underestimate our uncertainties (by a few percent)                     Science Institute, the National Aeronautics and Space Administration under
+or that the masers are not capturing cloud substructure that is                    Grant No. NNX08AR22G issued through the Planetary Science Division of the
+present in our averaged dust distances, leading to discrepancies                   NASA Science Mission Directorate, the National Science Foundation Grant
+                                                                                   No. AST-1238877, the University of Maryland, Eotvos Lorand University
+in the cloud distances caused by, for example, distance gradients                  (ELTE), the Los Alamos National Laboratory, and the Gordon and Betty Moore
+in the clouds themselves.                                                          Foundation.
+                                                                                   This publication makes use of data products from the Two Micron All Sky
+    Nevertheless, we find no systematic difference in the dis-                     Survey, which is a joint project of the University of Massachusetts and the
+tances derived from each method. This lack of systematic dis-                      Infrared Processing and Analysis Center/California Institute of Technology,
+tance offset is evident in Figure 3, with the data providing a very                funded by the National Aeronautics and Space Administration and the National
+good fit to the 1:1 line. The good agreement underlines the ac-                    Science Foundation.
+curacy of this method with respect to the traditional standard                     NOAO is operated by the Association of Universities for Research in Astronomy
+                                                                                   (AURA) under a cooperative agreement with the National Science Foundation.
+of cloud distance determination. While we are not able to tar-                     Database access and other data services are provided by the NOAO Data Lab.
+get the most extinguished sightlines, our technique is relatively                  This project used data obtained with the Dark Energy Camera (DECam), which
+inexpensive, does not require a radio source, and can be applied                   was constructed by the Dark Energy Survey (DES) collaboration. Funding for
+over a much larger fraction of each star-forming region. This her-                 the DES Projects has been provided by the U.S. Department of Energy, the U.S.
+                                                                                   National Science Foundation, the Ministry of Science and Education of Spain,
+alds future opportunities to study the precise 3D dust structure of                the Science and Technology Facilities Council of the United Kingdom, the
+these clouds in finer detail, which is currently not possible with
+                                                                                   10
+maser parallax observations.                                                            https://doi.org/10.7910/DVN/07L7YZ
+
+Article number, page 6 of 16
+                           Zucker et al.: A Compendium of Distances to Molecular Clouds in the Star Formation Handbook
+
+Higher Education Funding Council for England, the National Center for Super-           The constant terms above depend on the absolute photo-
+computing Applications at the University of Illinois at Urbana-Champaign, the      metric calibration, and were obtained by comparing the derived
+Kavli Institute of Cosmological Physics at the University of Chicago, Center for
+Cosmology and Astro-Particle Physics at the Ohio State University, the Mitchell
+                                                                                   color transformations to expectations from the filter systems of
+Institute for Fundamental Physics and Astronomy at Texas A&M University,           PS1 and DECam following the same procedure as outlined in
+Financiadora de Estudos e Projetos, Fundação Carlos Chagas Filho de Amparo,        Sect. 5.2 of Schlafly et al. (2018). This procedure revealed that
+Financiadora de Estudos e Projetos, Fundação Carlos Chagas Filho de Amparo à       the NSC photometry was significantly offset from the PS1 AB
+Pesquisa do Estado do Rio de Janeiro, Conselho Nacional de Desenvolvimento         system, requiring offsets of
+Científico e Tecnológico and the Ministério da Ciência, Tecnologia e Inovação,
+the Deutsche Forschungsgemeinschaft and the Collaborating Institutions in
+the Dark Energy Survey. The Collaborating Institutions are Argonne National        gNSC − gDECam = −0.006
+Laboratory, the University of California at Santa Cruz, the University of          rNSC − rDECam = 0.102
+Cambridge, Centro de Investigaciones Enérgeticas, Medioambientales y
+Tecnológicas–Madrid, the University of Chicago, University College London,          iNSC − iDECam = 0.088
+the DES-Brazil Consortium, the University of Edinburgh, the Eidgenössische         zNSC − zDECam = 0.090
+Technische Hochschule (ETH) Zürich, Fermi National Accelerator Laboratory,
+the University of Illinois at Urbana-Champaign, the Institut de Ciències           YNSC − yDECam = 0.047
+de l’Espai (IEEC/CSIC), the Institut de Física d’Altes Energies, Lawrence
+Berkeley National Laboratory, the Ludwig-Maximilians Universität München           These were applied to the NSC magnitudes before performing
+and the associated Excellence Cluster Universe, the University of Michigan,        the stellar inference. In addition to these overall zero-points, we
+the National Optical Astronomy Observatory, the University of Nottingham,
+the Ohio State University, the University of Pennsylvania, the University of       also found strong evidence for a magnitude-dependent trend in
+Portsmouth, SLAC National Accelerator Laboratory, Stanford University, the         these offsets, with shifts of ∼ 0.03 mag between 15-20th mag.
+University of Sussex, and Texas A&M University.                                    We opt not to include an additional correction for this trend for
+This work has made use of data from the European Space Agency                      simplicity.
+(ESA) mission Gaia (https://www.cosmos.esa.int/gaia), pro-
+cessed by the Gaia Data Processing and Analysis Consortium (DPAC,                      As the DECaPS survey has already been calibrated to the
+https://www.cosmos.esa.int/web/gaia/dpac/consortium). Funding                      PS1 system following the same procedure, no further photomet-
+for the DPAC has been provided by national institutions, in particular the         ric corrections were needed for clouds in the DECaPS footprint.
+institutions participating in the Gaia Multilateral Agreement.                         Although we have attempted to bring DECaPS and NSC onto
+This work has made use of the following software: astropy (Astropy Collabo-
+ration et al. 2018), dustmaps (Green 2018), bokeh (Bokeh Development Team          the PS1 photometric system, there might still be systematics in
+2018), plotly (Inc. 2015), healpy (Górski et al. 2005), dynesty (Speagle           the derived distance estimates between the different datasets.
+2019), and glue (Robitaille et al. 2017).                                          While there is overlap between DECaPS/NSC DECam obser-
+JSS is grateful for Rebecca Bleich’s patience and support.                         vations and PS1 towards the Galactic center, it is difficult to
+                                                                                   compare results between the three surveys due to the extreme
+                                                                                   amount of reddening, cloud confusion, and other systematics
+                                                                                   present in those sightlines. Unfortunately, there is very limited
+Appendix A: Photometric Calibration and Stellar                                    overlap in molecular clouds in uncrowded regions where NSC
+  Modeling                                                                         aperture photometry performs well, so we are not able to con-
+                                                                                   firm agreement between NSC and DECaPS in this regime.
+To obtain stellar templates for the southern clouds (δ < −30◦ )                        Comparisons of DECaPS and NSC-derived distances over a
+for both the NSC (Nidever et al. 2018) and DECaPS (Schlafly                        low-reddening footprint give consistent distances at the 5% level.
+et al. 2018) surveys, we start by selecting a low-reddening field                  This is on par with the overall 5% systematic uncertainty of our
+(a beam of radius 5◦ centered on α, δ = 7◦ , 0◦ ) in the NSC foot-                 technique and has been added in quadrature to the systematic
+print that also overlaps with the Pan-STARRS1 survey.                              distance uncertainties for the NSC-derived distances to Lupus,
+    Using this field to link NSC to PS1, we derive a color trans-                  Corona Australis, and Chamaeleon in Table A.1.
+form to convert our model intrinsic PS1-2MASS colors and ab-
+solute PS1 r-band magnitudes from our northern stellar tem-
+plates (from Green et al. 2019) to the DECam system. Specifi-                      References
+cally, we follow a similar procedure to that employed in Schlafly                  Astropy Collaboration, Price-Whelan, A. M., Sipócz, B. M., et al. 2018, AJ, 156,
+et al. (2018) (see their Sect. 6.2) and model the color transforma-                   123
+tions between DECam and PS1 using a quadratic polynominal as                       Bokeh Development Team. 2018, Bokeh: Python library for interactive visual-
+                                                                                      ization
+a function of c ≡ gPS1 − iPS1 color:
+                                                                                   Bressan, A., Marigo, P., Girardi, L., et al. 2012, MNRAS, 427, 127
+                                                                                   Brunthaler, A., Reid, M. J., Menten, K. M., et al. 2011, Astronomische
+                                                                                      Nachrichten, 332, 461
+gDECam − gPS1 = −0.00339 + 0.04430c + 0.01389c2                                    Chambers, K. C., Magnier, E. A., Metcalfe, N., et al. 2016, ArXiv e-prints
+                                                                                      [arXiv:1612.05560]
+                  − 0.01274c3 + 0.00199c4                                          Dzib, S. A., Ortiz-León, G. N., Loinard, L., et al. 2016, ApJ, 826, 201
+rDECam − rPS1 = −0.00155 − 0.08364c + 0.07627c2                                    Gaia Collaboration, Brown, A. G. A., Vallenari, A., et al. 2018, A&A, 616, A1
+                                                                                   Galli, P. A. B., Loinard, L., Ortiz-Léon, G. N., et al. 2018, ApJ, 859, 33
+                  − 0.04278c3 + 0.00607c4                                          Górski, K. M., Hivon, E., Banday, A. J., et al. 2005, ApJ, 622, 759
+                                                                                   Green, G. 2018, The Journal of Open Source Software, 3, 695
+ iDECam − iPS1 = +0.00948 − 0.06805c + 0.08693c2                                   Green, G. M., Schlafly, E. F., Finkbeiner, D., et al. 2018, MNRAS, 478, 651
+                                                                                   Green, G. M., Schlafly, E. F., Finkbeiner, D. P., et al. 2014, ApJ, 783, 114
+                  − 0.05854c3 + 0.009364                                           Green, G. M., Schlafly, E. F., Finkbeiner, D. P., et al. 2015, ApJ, 810, 25
+zDECam − zPS1 = +0.01007 − 0.02935c − 0.00509c2                                    Green, G. M., Schlafly, E. F., Zucker, C., Speagle, J. S., & Finkbeiner, D. P.
+                                                                                      2019, arXiv e-prints, arXiv:1905.02734
+                  − 0.00012c3 − 0.00076c4                                          Inc., P. T. 2015, plotly: Collaborative data science
+                                                                                   Ivezić, Ž., Sesar, B., Jurić, M., et al. 2008, ApJ, 684, 287
+YDECam − yPS1 = 0.01369 − 0.03150c + 0.01449c2                                     Jurić, M., Ivezić, Ž., Brooks, A., et al. 2008, ApJ, 673, 864
+                                                                                   Lada, C. J., Lombardi, M., & Alves, J. F. 2009, ApJ, 703, 52
+                  − 0.00241c3 − 0.00035c4                                          Lallement, R., Babusiaux, C., Vergely, J. L., et al. 2019, A&A, 625, A135
+
+                                                                                                                                  Article number, page 7 of 16
+                                                                A&A proofs: manuscript no. aanda
+
+Loinard, L. 2013, in IAU Symposium, Vol. 289, Advancing the Physics of Cos-
+   mic Distances, ed. R. de Grijs, 36–43
+LSST Science Collaboration, Abell, P. A., Allison, J., et al. 2009, arXiv e-prints,
+   arXiv:0912.0201
+Magnier, E. A., Schlafly, E. F., Finkbeiner, D. P., et al. 2016, ArXiv e-prints
+   [arXiv:1612.05242]
+Marshall, D. J., Robin, A. C., Reylé, C., Schultheis, M., & Picaud, S. 2006, A&A,
+   453, 635
+Navarete, F., Galli, P. A. B., & Damineli, A. 2019, MNRAS, 487, 2771
+Neckel, T. & Klare, G. 1980, A&AS, 42, 251
+Nidever, D. L., Dey, A., Olsen, K., et al. 2018, AJ, 156, 131
+Ortiz-León, G. N., Dzib, S. A., Kounkel, M. A., et al. 2017a, ApJ, 834, 143
+Ortiz-León, G. N., Loinard, L., Dzib, S. A., et al. 2018, ApJ, 865, 73
+Ortiz-León, G. N., Loinard, L., Kounkel, M. A., et al. 2017b, ApJ, 834, 141
+Planck Collaboration, Abergel, A., Ade, P. A. R., et al. 2014, A&A, 571, A11
+Reid, M. J., Dame, T. M., Menten, K. M., & Brunthaler, A. 2016, ApJ, 823, 77
+Reid, M. J., Menten, K. M., Brunthaler, A., et al. 2014, ApJ, 783, 130
+Reipurth, B. 2008a, Handbook of Star Forming Regions, Volume I: The Northern
+   Sky, Vol. 4 (San Francisco: Astronomical Society of the Pacific Monographs)
+Reipurth, B. 2008b, Handbook of Star Forming Regions, Volume II: The South-
+   ern Sky, Vol. 5 (San Francisco: Astronomical Society of the Pacific Mono-
+   graphs)
+Rezaei Kh., S., Bailer-Jones, C. A. L., Hogg, D. W., & Schultheis, M. 2018,
+   A&A, 618, A168
+Robitaille, T., Beaumont, C., Qian, P., Borkin, M., & Goodman, A. 2017, Glueviz
+   V0.13.1: Multidimensional Data Exploration, Zenodo
+Sakai, N., Reid, M. J., Menten, K. M., Brunthaler, A., & Dame, T. M. 2019, ApJ,
+   876, 30
+Sale, S. E. & Magorrian, J. 2018, MNRAS, 481, 494
+Schlafly, E. F., Green, G., Finkbeiner, D. P., et al. 2014, ApJ, 786, 29
+Schlafly, E. F., Green, G. M., Lang, D., et al. 2018, ApJS, 234, 39
+Schlafly, E. F., Meisner, A. M., Stutz, A. M., et al. 2016, ApJ, 821, 78
+Shore, S. N. 2002, The Tapestry of Modern Astrophysics (Wiley)
+Skrutskie, M. F., Cutri, R. M., Stiening, R., et al. 2006, AJ, 131, 1163
+Speagle, J. S. 2019, arXiv e-prints, arXiv:1904.02180, MNRAS, submitted
+Wolf, M. 1923, Astronomische Nachrichten, 219, 109
+Xu, Y., Li, J. J., Reid, M. J., et al. 2013, ApJ, 769, 15
+Yan, Q.-Z., Zhang, B., Xu, Y., et al. 2019, A&A, 624, A6
+Zhang, B., Reid, M. J., Menten, K. M., & Zheng, X. W. 2012, ApJ, 744, 23
+Zucker, C., Speagle, J. S., Schlafly, E. F., et al. 2019, ApJ, 879, 125
+
+
+
+
+Article number, page 8 of 16
+              Zucker et al.: A Compendium of Distances to Molecular Clouds in the Star Formation Handbook
+
+                     Table A.1. Molecular cloud distances
+
+  Cloud                 l       b        Distance       Targeted in Zucker+2019?       Volume               Page
+                        ◦       ◦
+                                            pc                      pc
+Aquila Rift            21.8  9.2   278+11
+                                      −12 ± 13                       N                Northern               18
+Aquila Rift            16.7 11.1   208+7
+                                      −4 ± 10                        N                Northern               18
+Aquila Rift            18.3 12.7   254+4
+                                      −5 ± 12                        N                Northern               18
+Aquila Rift            21.5 11.9   280+3
+                                      −3 ± 14                        N                Northern               18
+Aquila Rift            16.0 16.6    163+3
+                                       −5 ± 8                        N                Northern               18
+ Aquila S              38.9 -19.1   123+3
+                                       −3 ± 6                        Y                   –                    –
+ Aquila S              39.3 -16.8   128+3
+                                       −3 ± 6                        Y                   –                    –
+ Aquila S              37.8 -17.5   135+2
+                                       −1 ± 6                        Y                   –                    –
+ Aquila S              36.8 -15.1   143+3
+                                       −3 ± 7                        Y                   –                    –
+                                       +12
+   Ara                336.7 -2.0  1064−15 ± 53                       N                Southern              388
+   Ara                336.4 -1.7  1046+15
+                                       −14 ± 52                      N                Southern              388
+                                      +32
+  CB28                204.0 -25.3  398−29 ± 19                       N                Northern              801
+  CB29                205.8 -21.6  374+10
+                                      −10 ± 18                       N                Northern              801
+  CB34                187.0 -3.9  1322+13
+                                       −19 ± 66                      N                Northern              869
+CMa OB1               225.4 0.3   1268+1
+                                       −4 ± 63                       Y                Southern                1
+CMa OB1               225.0 -0.2  1266+3
+                                       −2 ± 63                       Y                Southern                1
+                                       +22
+CMa OB1               222.9 -1.9  1169−6 ± 58                        Y                Southern               1
+CMa OB1               224.5 -0.2  1262+7
+                                       −13 ± 63                      Y                Southern               1
+                                      +11
+California            162.5 -9.5   436−6 ± 21                        Y                Northern              390
+California            161.2 -9.0   454+17
+                                      −18 ± 22                       Y                Northern              390
+California            163.8 -7.9   466+18
+                                      −9 ± 23                        Y                Northern              390
+   Cam                148.8 17.8   368+10
+                                      −13 ± 18                       Y                Northern              294
+   Cam                144.8 17.8   220+12
+                                      −5 ± 11                        Y                Northern              294
+   Cam                146.1 17.7   235+9
+                                      −8 ± 11                        Y                Northern              294
+                                      +18
+   Cam                148.4 17.7   365−10 ± 18                       Y                Northern              294
+   Cam                146.6 17.2   215+11
+                                      −10 ± 10                       Y                Northern              294
+  Carina              286.2 -0.2 2558+45
+                                      −47 ± 255                      N                Southern              138
+  Carina              288.1 -1.1 2439+95
+                                      −35 ± 243                      N                Southern              138
+  Carina              286.3 0.2 2501+50
+                                      −41 ± 250                      N                Southern              138
+  Carina              287.4 -0.6 2492+40
+                                      −69 ± 249                      N                Southern              138
+ Cepheus              110.1 17.4   337+9
+                                      −9 ± 16                        Y                Northern              136
+ Cepheus              104.0 9.4   1045+24
+                                       −9 ± 52                       Y                Northern              136
+                                      +11
+ Cepheus              111.5 12.2   958−17 ± 47                       Y                Northern              136
+ Cepheus              108.3 17.6   346+11
+                                      −7 ± 17                        Y                Northern              136
+ Cepheus              107.0 6.0    901+7
+                                      −6 ± 45                        Y                Northern              136
+ Cepheus              103.7 11.4   867+4
+                                      −9 ± 43                        Y                Northern              136
+ Cepheus              104.0 14.5   341+18
+                                      −14 ± 17                       Y                Northern              136
+ Cepheus              107.7 5.9    850+16
+                                      −26 ± 42                       Y                Northern              136
+ Cepheus              111.5 20.8   331+11
+                                      −20 ± 16                       Y                Northern              136
+ Cepheus              114.6 16.5   346+4
+                                      −5 ± 17                        Y                Northern              136
+ Cepheus              109.6 16.9   344+6
+                                      −6 ± 17                        Y                Northern              136
+ Cepheus              113.5 15.9   336+3
+                                      −4 ± 16                        Y                Northern              136
+                                      +10
+ Cepheus              108.2 5.5    891−8 ± 44                        Y                Northern              136
+
+
+                                                                                                    Article number, page 9 of 16
+                                                        A&A proofs: manuscript no. aanda
+
+                                Table A.1. continued.
+
+             Cloud                l       b         Distance        Targeted in Zucker+2019?   Volume     Page
+                                  ◦        ◦
+                                                       pc                       pc
+          Cepheus               107.7    12.4     961+7
+                                                      −4 ± 48                    Y             Northern   136
+          Cepheus               115.3    17.6     358+6
+                                                      −6 ± 17                    Y             Northern   136
+                                                     +11
+          Cepheus               112.8    20.8     375−13 ± 18                    Y             Northern   136
+          Cepheus               111.8    20.3     364+6
+                                                      −5 ± 18                    Y             Northern   136
+          Cepheus               106.4    17.7     377+5
+                                                      −5 ± 18                    Y             Northern   136
+                                                     +24
+          Cepheus               109.0     7.7     816−15 ± 40                    Y             Northern   136
+          Cepheus               112.8    16.5     344+7
+                                                      −9 ± 17                    Y             Northern   136
+          Cepheus               103.5    13.5     359+5
+                                                      −4 ± 17                    Y             Northern   136
+          Cepheus               107.0     9.4     986+9
+                                                      −9 ± 49                    Y             Northern   136
+                                                     +4
+          Cepheus               110.7    12.6     989−23 ± 49                    Y             Northern   136
+          Cepheus               108.4    18.6     332+31
+                                                     −17 ± 16                    Y             Northern   136
+          Cepheus               109.6     6.8     881+14
+                                                     −16 ± 44                    Y             Northern   136
+          Cepheus               108.3    12.4     915+3
+                                                      −3 ± 45                    Y             Northern   136
+          Cepheus               105.9    13.8     951+6
+                                                     −12 ± 47                    Y             Northern   136
+          Cepheus               116.1    20.2     349+8
+                                                      −8 ± 17                    Y             Northern   136
+        Chamaeleon              303.3   -14.2     190+4
+                                                      −4 ± 13                    N             Southern   169
+                                                     +15
+        Chamaeleon              297.5   -15.3    210−11 ± 14                     N             Southern   169
+        Chamaeleon              303.0   -16.7     161+6
+                                                      −8 ± 11                    N             Southern   169
+                                                      +1
+          Circinus              318.4    -3.2     683−3 ± 34                     N             Southern   285
+          Circinus              316.9    -3.9     675+1
+                                                      −3 ± 33                    N             Southern   285
+          Coalsack              302.9    -2.6      188+8
+                                                       −6 ± 9                    N             Southern   222
+          Coalsack              301.4    -2.6      182+5
+                                                       −6 ± 9                    N             Southern   222
+          Coalsack              301.4    3.1       192+2
+                                                       −2 ± 9                    N             Southern   222
+          Coalsack              302.8    1.8       187+12
+                                                      −9 ± 9                     N             Southern   222
+          Coalsack              302.9    3.1       191+4
+                                                       −5 ± 9                    N             Southern   222
+          Coalsack              300.0    3.1       193+2
+                                                       −8 ± 9                    N             Southern   222
+                                                      +5
+       Corona Australis          0.8    -20.1     155−6 ± 10                     N             Southern   735
+       Corona Australis         359.5   -17.8     147+5
+                                                      −5 ± 10                    N             Southern   735
+       Corona Australis         359.5   -21.0     165+3
+                                                      −4 ± 11                    N             Southern   735
+          CygnusX                82.9    0.7    1272+13
+                                                      −12 ± 63                   N             Northern    36
+          CygnusX                76.8    2.2    1622+15
+                                                     −25 ± 162                   N             Northern    36
+          CygnusX                77.2    2.1     1309+24
+                                                      −10 ± 65                   N             Northern    36
+          CygnusX                80.3    -2.4    1441+7−9 ± 72                   N             Northern    36
+          CygnusX                80.5    1.1     1214+21
+                                                      −9 ± 60                    N             Northern    36
+                                                     +23
+          CygnusX                79.0    3.7    1507−22 ± 150                    N             Northern    36
+          CygnusX                77.7    1.3      898+12
+                                                     −6 ± 44                     N             Northern    36
+          CygnusX                80.0    -0.7     991+17
+                                                     −16 ± 49                    N             Northern    36
+          CygnusX                79.1    3.0     1003+8
+                                                      −12 ± 50                   N             Northern    36
+                                                      +4
+          CygnusX                80.3    2.9      973−8 ± 48                     N             Northern   36
+          CygnusX                80.2    0.1     1226+20
+                                                      −10 ± 61                   N             Northern    36
+          CygnusX                82.3    1.0      761+14
+                                                     −10 ± 38                    N             Northern    36
+          CygnusX                78.7    0.6      919+14
+                                                     −36 ± 45                    N             Northern    36
+                                                     +51
+           Draco                89.5     38.4    481−45 ± 24                     Y             Southern   813
+           GGD4                 184.3    -4.2   1349+34
+                                                      −22 ± 67                   N             Northern   869
+
+Article number, page 10 of 16
+           Zucker et al.: A Compendium of Distances to Molecular Clouds in the Star Formation Handbook
+
+                  Table A.1. continued.
+
+ Cloud               l       b        Distance       Targeted in Zucker+2019?       Volume               Page
+                     ◦       ◦
+                                         pc                      pc
+  GGD4             185.1    -4.3    1396+23
+                                         −22 ± 69                 N                Northern              869
+                                        +11
+Gem OB1            189.9    -0.3   1815−32 ± 181                  N                Northern              869
+Gem OB1            189.5     0.7   1864+12
+                                        −16 ± 186                 N                Northern              869
+Gem OB1            190.9     0.0   1865+12
+                                        −8 ± 186                  N                Northern              869
+Gem OB1            188.7     1.0   1971+7
+                                        −10 ± 197                 N                Northern              869
+Gem OB1            193.0     0.6   1726+25
+                                        −9 ± 172                  N                Northern              869
+Hercules            45.1     8.9     223+3
+                                         −2 ± 11                  Y                   –                   –
+Hercules            44.1    8.6      223+3
+                                         −2 ± 11                  Y                   –                   –
+Hercules            42.8    7.9      230+4
+                                         −2 ± 11                  Y                   –                   –
+                                        +21
+ IC1396             98.9     4.0     916−13 ± 45                  N                Northern              136
+ IC1396            100.1     4.2     905+21
+                                        −17 ± 45                  N                Northern              136
+ IC1396            100.4     3.4     941+29
+                                        −29 ± 47                  N                Northern              136
+ IC1396             99.1     4.7     909+18
+                                        −25 ± 45                  N                Northern              136
+ IC2118            206.4   -26.0     328+15
+                                        −20 ± 16                  N                Northern              459
+ IC2118            207.3   -27.2     273+8
+                                        −11 ± 13                  N                Northern              459
+ IC2118            206.9   -26.6     283+16
+                                        −30 ± 14                  N                Northern              459
+ IC2944            294.1    -1.6   2363+39
+                                        −17 ± 236                 N                Southern              213
+ IC2944            294.9    -1.5   2452+14
+                                        −22 ± 245                 N                Southern              213
+ IC2944            294.6    -2.0   2342+20
+                                        −41 ± 234                 N                Southern              213
+  IC443            189.2     3.2   1629+26
+                                        −19 ± 162                 N                Northern              869
+  IC443            189.2     4.7   1593+26
+                                        −15 ± 159                 N                Northern              869
+  IC443            189.6     4.0   1558+6−8 ± 155                 N                Northern              869
+                                        +50
+  IC443            189.1     4.1   1588−30 ± 158                  N                Northern              869
+ IC5146             93.7    -4.6     774+13
+                                        −16 ± 38                  N                Northern              108
+ IC5146             93.4    -4.2     792+13
+                                        −15 ± 39                  N                Northern              108
+ IC5146             94.0    -4.9     730+19
+                                        −25 ± 36                  N                Northern              108
+ IC5146             94.4    -5.5     751+10
+                                        −8 ± 37                   N                Northern              108
+  L1228            111.8    20.2     366+6
+                                         −5 ± 18                  N                Northern              136
+                                        +20
+ L1228D            112.3    13.8    491−160 ± 24                  N                Northern              136
+  L1251            114.6    14.5     351+10
+                                        −6 ± 17                   N                Northern              136
+  L1265            115.9    -2.0     344+34
+                                        −31 ± 17                  N                Northern              240
+  L1293            121.7     0.1    1083+12
+                                         −12 ± 54                 N                Northern              240
+                                        +13
+  L1302            122.0    -1.4     906−7 ± 45                   N                Northern              240
+  L1306            125.6    -0.6     903+15
+                                        −13 ± 45                  N                Northern              240
+  L1306            126.8    -0.8     941+17
+                                        −20 ± 47                  N                Northern              240
+  L1307            124.3     3.3     834+6
+                                         −5 ± 41                  N                Northern              240
+  L1307            124.6     2.6     902+20
+                                        −10 ± 45                  N                Northern              240
+  L1333            128.9    13.7     283+3
+                                         −3 ± 14                  N                Northern              240
+                                        +26
+  L1335            128.9     4.3     647−18 ± 32                  N                Northern              240
+  L1340            130.0    11.5     858+10
+                                        −12 ± 42                  N                Northern              240
+  L1355            132.8     8.9     948+34
+                                        −16 ± 47                  N                Northern              240
+  L1355            133.6     9.3     924+13
+                                        −14 ± 46                  N                Northern              240
+  L1616            203.5   -24.8     392+8
+                                         −7 ± 19                  N                Northern              801
+  L1617            203.5   -12.0     414+5
+                                         −9 ± 20                  N                Northern              782
+
+                                                                                                Article number, page 11 of 16
+                                                        A&A proofs: manuscript no. aanda
+
+                                Table A.1. continued.
+
+             Cloud                l       b         Distance        Targeted in Zucker+2019?   Volume     Page
+                                  ◦        ◦
+                                                       pc                       pc
+          L1622                 204.7   -11.8     418+17
+                                                     −17 ± 20                    N             Northern   782
+          L1634                 207.6   -23.2     389+24
+                                                     −12 ± 19                    N             Northern   801
+          L1634                 207.6   -22.8     364+19
+                                                     −13 ± 18                    N             Northern   801
+          L291                   10.7    -2.8    1439+17
+                                                      −19 ± 71                   N             Southern   578
+          L291                   11.3    -2.1    1336+12
+                                                      −22 ± 66                   N             Southern   578
+          L291                   11.4    -2.7    1348+22
+                                                      −24 ± 67                   N             Southern   578
+                                                     +35
+          L379                   16.9    -2.2   2406−52 ± 240                    N                –         –
+          L379                   17.1    -2.9   1890+99
+                                                     −29 ± 189                   N                –         –
+          L379                   16.8    -2.7   2061+13
+                                                     −20 ± 206                   N                –         –
+          L977                   89.5    2.0      660+15
+                                                     −12 ± 33                    N             Northern    36
+          L977                   89.8    2.2      642+16
+                                                     −16 ± 32                    N             Northern    36
+          L988                   90.7    2.4      627+6
+                                                     −6 ± 31                     N             Northern    36
+          L988                   90.2    2.3      612+7
+                                                     −6 ± 30                     N             Northern    36
+         LBN906                 202.2   -31.4     287+5
+                                                     −4 ± 14                     N             Northern   801
+         LBN917                 203.7   -30.3     232+7
+                                                     −6 ± 11                     N             Northern   801
+         LBN942                 205.6   -22.0     257+6
+                                                     −6 ± 12                     N             Northern   801
+                                                     +14
+         LBN968                 208.4   -28.4     319−10 ± 15                    N             Northern   801
+         LBN969                 208.4   -22.2     274+7
+                                                     −5 ± 13                     N             Northern   801
+                                                     +20
+         LBN991                 213.6   -28.9     408−16 ± 20                    N             Northern   801
+         Lacerta                 96.1   -10.2     504+7
+                                                     −5 ± 25                     Y             Northern   124
+         Lacerta                 95.8   -11.5     473+5
+                                                     −4 ± 23                     Y             Northern   124
+         Lagoon                   6.9    -2.2    1325+8
+                                                      −7 ± 66                    N             Southern   533
+                                                      +11
+         Lagoon                   7.3    -2.4    1220−9 ± 61                     N             Southern   533
+          Lupus                 347.3     6.6     239+48
+                                                     −51 ± 16                    N             Southern   295
+          Lupus                 338.7    17.4     160+5
+                                                     −6 ± 11                     N             Southern   295
+                                                     +13
+          Lupus                 339.0    16.3    151−11 ± 10                     N             Southern   295
+          Lupus                 341.1     9.8     197+5
+                                                     −5 ± 13                     N             Southern   295
+          Lupus                 341.1     6.4     108+52
+                                                      −33 ± 7                    N             Southern   295
+                                                     +4
+          Lupus                 339.0    14.9     156−6 ± 10                     N             Southern   295
+           M16                   17.9     1.0   1640+22
+                                                     −29 ± 164                   N             Southern   599
+           M16                   17.5     1.2   1739+23
+                                                     −19 ± 173                   N             Southern   599
+           M17                   15.5    -0.8    1488+24
+                                                      −14 ± 74                   N             Southern   624
+                                                     +22
+           M17                   15.2    -0.3   1509−24 ± 150                    N             Southern   624
+           M17                   15.3    -1.1   1574+17
+                                                     −34 ± 157                   N             Southern   624
+           M20                    7.4    -0.5    1253+10
+                                                      −11 ± 62                   N             Southern   509
+           M20                    6.7    -0.5    1234+19
+                                                      −23 ± 61                   N             Southern   509
+           M20                    6.6    -0.1    1184+12
+                                                      −8 ± 59                    N             Southern   509
+           M20                    7.0     0.1    1186+10
+                                                      −6 ± 59                    N             Southern   509
+                                                     +10
+        Maddalena               216.5    -2.5   2110−5 ± 211                     Y                –        –
+        Maddalena               217.1     0.4   1888+22
+                                                     −13 ± 188                   Y                –        –
+        Maddalena               216.4     0.1   2099+16
+                                                     −10 ± 209                   Y                –        –
+                                                     +17
+        Maddalena               216.8    -2.2   2113−9 ± 211                     Y                –        –
+    Mon OB1 (NGC2264)           202.1     2.7    771+14
+                                                     −6 ± 38                     N             Northern   966
+    Mon OB1 (NGC2264)           202.8     2.3    759+10
+                                                     −26 ± 37                    N             Northern   966
+
+Article number, page 12 of 16
+              Zucker et al.: A Compendium of Distances to Molecular Clouds in the Star Formation Handbook
+
+                     Table A.1. continued.
+
+      Cloud             l       b        Distance       Targeted in Zucker+2019?       Volume               Page
+                        ◦       ◦
+                                            pc                      pc
+Mon OB1 (NGC2264)     203.1 1.8   780+16
+                                      −12 ± 39                       N                Northern              966
+Mon OB1 (NGC2264)     201.2 1.0   715+46
+                                      −7 ± 35                        Y                Northern              966
+Mon OB1 (NGC2264)     200.4 0.8   719+11
+                                      −5 ± 35                        Y                Northern              966
+Mon OB1 (NGC2264)     201.4 1.1   748+10
+                                      −11 ± 37                       Y                Northern              966
+      Mon R2          213.0 -12.5  799+5
+                                       −3 ± 39                       N                Northern              899
+                                      +10
+      Mon R2          219.3 -9.5   923−14 ± 46                       Y                Northern              899
+      Mon R2          215.3 -12.9  767+13
+                                      −17 ± 38                       Y                Northern              899
+      Mon R2          219.2 -7.7   943+36
+                                      −5 ± 47                        Y                Northern              899
+      Mon R2          220.9 -8.3   915+5
+                                       −4 ± 45                       Y                Northern              899
+                                      +12
+      Mon R2          213.9 -11.9  788−15 ± 39                       Y                Northern              899
+     NGC2362          239.5 -4.9  1317+7−6 ± 65                      N                Southern               26
+                                       +17
+     NGC2362          237.2 -4.9  1173−19 ± 58                       N                Southern               26
+     NGC2362          238.7 -4.2  1358+10
+                                       −8 ± 67                       N                Southern               26
+     NGC6604           17.8  2.2  1352+7
+                                       −21 ± 67                      N                Southern              590
+                                      +19
+     NGC6604           18.1  1.9 1524−35 ± 152                       N                Southern              590
+     NGC6604           18.2  2.5  1334+8−7 ± 66                      N                Southern              590
+                                      +56
+      Norma           338.8 1.8   721−46 ± 36                        N                Southern              381
+   North America      85.8   -2.2  834+18
+                                      −25 ± 41                       N                Northern               36
+   North America      84.8   -1.2  878+29
+                                      −23 ± 43                       N                Northern               36
+                                      +118
+   North America      85.3   -0.8 784−31 ± 39                        N                Northern               36
+   North America      86.6   -2.1  731+40
+                                      −21 ± 36                       N                Northern               36
+   North America      84.6   0.1   792+8
+                                       −8 ± 39                       N                Northern               36
+                                      +12
+   North America      82.8   -2.1  809−13 ± 40                       N                Northern               36
+   North America      83.7   -2.1  781+11
+                                      −13 ± 39                       N                Northern               36
+   North America       81.7  -1.7  852+17
+                                      −18 ± 42                       N                Northern               36
+   North America       84.2  -1.3  811+7
+                                      −14 ± 40                       N                Northern               36
+   North America       84.8  -1.7  821+13
+                                      −11 ± 41                       N                Northern               36
+ Northern Coalsack     91.3  4.2   577+8
+                                       −7 ± 28                       N                Northern               36
+                                      +13
+ Northern Coalsack     92.6  3.5   561−13 ± 28                       N                Northern               36
+ Northern Coalsack     92.2  4.3   547+6
+                                       −8 ± 27                       N                Northern               36
+    Ophiuchus         352.7 15.4    139+3
+                                        −2 ± 6                       Y                Southern              351
+    Ophiuchus         355.2 16.0    128+3
+                                        −2 ± 6                       Y                Southern              351
+    Ophiuchus         357.1 15.7    118+5
+                                        −4 ± 5                       Y                Southern              351
+  Ophiuchus (Arc)     349.9 16.6    167+5
+                                        −5 ± 8                       N                Southern              351
+  Ophiuchus (Arc)     349.3 14.9    155+2
+                                        −3 ± 7                       N                Southern              351
+  Ophiuchus (Arc)     352.4 18.3    130+2
+                                        −3 ± 6                       N                Southern              351
+  Ophiuchus (B44)     359.2 12.0    149+5
+                                        −4 ± 7                       N                Southern              351
+  Ophiuchus (B44)     357.1 13.1    145+5
+                                        −5 ± 7                       N                Southern              351
+  Ophiuchus (B44)     354.5 15.0    154+4
+                                        −4 ± 7                       N                Southern              351
+  Ophiuchus (B45)     358.6 15.3    139+4
+                                        −9 ± 6                       N                Southern              351
+  Ophiuchus (B45)     357.1 15.6    142+6
+                                        −5 ± 7                       N                Southern              351
+  Ophiuchus (B45)     355.6 16.1    132+3
+                                        −2 ± 6                       N                Southern              351
+ Ophiuchus (L1688)    353.2 16.6    139+3
+                                        −4 ± 6                       N                Southern              351
+ Ophiuchus (North)      8.4 22.0    109+8
+                                        −5 ± 5                       N                Southern              351
+
+                                                                                                   Article number, page 13 of 16
+                                                        A&A proofs: manuscript no. aanda
+
+                                Table A.1. continued.
+
+             Cloud                l       b         Distance        Targeted in Zucker+2019?   Volume              Page
+                                  ◦        ◦
+                                                       pc                       pc
+      Ophiuchus (North)           4.2    18.2      151+3
+                                                       −5 ± 7                    N             Southern             351
+                                                      +10
+      Ophiuchus (North)           6.5    20.4      134−11 ± 6                    N             Southern             351
+            Orion               206.4   -15.4     433+27
+                                                     −22 ± 21                    N             Northern   459, 483, 544, 662, 693
+            Orion               209.0   -20.1     394+10
+                                                     −10 ± 19                    Y             Northern   459, 483, 544, 662, 693
+            Orion               209.1   -19.9     445+25
+                                                     −20 ± 22                    Y             Northern   459, 483, 544, 662, 693
+            Orion               212.2   -18.6     473+7
+                                                      −6 ± 23                    Y             Northern   459, 483, 544, 662, 693
+                                                     +10
+            Orion               202.0   -13.3     481−14 ± 24                    Y             Northern   459, 483, 544, 662, 693
+            Orion               205.7   -14.8     436+24
+                                                     −23 ± 21                    N             Northern   459, 483, 544, 662, 693
+            Orion               212.4   -19.9     415+10
+                                                     −16 ± 20                    Y             Northern   459, 483, 544, 662, 693
+            Orion               208.4   -19.6     399+14
+                                                     −7 ± 19                     Y             Northern   459, 483, 544, 662, 693
+            Orion               207.9   -16.8     411+9
+                                                     −14 ± 20                    Y             Northern   459, 483, 544, 662, 693
+            Orion               214.7   -19.0     416+4
+                                                      −6 ± 20                    Y             Northern   459, 483, 544, 662, 693
+                                                     +15
+            Orion               209.8   -19.5     438−27 ± 21                    Y             Northern   459, 483, 544, 662, 693
+            Orion               202.0   -14.0     399+4
+                                                      −2 ± 19                    Y             Northern   459, 483, 544, 662, 693
+                                                     +15
+            Orion               204.7   -19.2     418−18 ± 20                    Y             Northern   459, 483, 544, 662, 693
+            Orion               207.4   -16.0     451+8
+                                                      −3 ± 22                    N             Northern   459, 483, 544, 662, 693
+            Orion               204.8   -13.3     415+4
+                                                      −5 ± 20                    N             Northern   459, 483, 544, 662, 693
+            Orion               212.4   -17.3     522+20
+                                                     −54 ± 26                    Y             Northern   459, 483, 544, 662, 693
+            Orion               201.3   -13.8     420+6
+                                                     −10 ± 21                    Y             Northern   459, 483, 544, 662, 693
+         Orion Lam              192.3    -8.9     406+16
+                                                     −17 ± 20                    Y             Northern             757
+         Orion Lam              196.7   -16.1     426+10
+                                                     −7 ± 21                     Y             Northern             757
+         Orion Lam              195.5   -13.7     399+14
+                                                     −12 ± 19                    Y             Northern             757
+         Orion Lam              199.6   -11.9     393+8
+                                                      −4 ± 19                    Y             Northern             757
+         Orion Lam              194.8   -12.1     423+12
+                                                     −7 ± 21                     Y             Northern             757
+         Orion Lam              194.7   -10.1     425+25
+                                                     −5 ± 21                     Y             Northern             757
+         Orion Lam              196.9    -8.2     394+13
+                                                     −8 ± 19                     Y             Northern             757
+          Pegasus               104.2   -31.7     292+15
+                                                     −18 ± 14                    Y                –                  –
+          Pegasus                88.8   -41.3     238+10
+                                                     −9 ± 11                     Y                –                  –
+          Pegasus                92.2   -34.7     258+31
+                                                     −99 ± 12                    Y                –                  –
+          Pegasus                95.3   -35.7     257+19
+                                                     −15 ± 12                    Y                –                  –
+          Pegasus               105.6   -30.6     256+15
+                                                     −15 ± 12                    Y                –                  –
+           Perseus              159.9   -18.1     305+14
+                                                     −20 ± 15                    Y             Northern        308, 346, 372
+           Perseus              158.6   -19.9     291+15
+                                                     −6 ± 14                     Y             Northern        308, 346, 372
+           Perseus              158.5   -22.1     243+12
+                                                     −13 ± 12                    Y             Northern        308, 346, 372
+           Perseus              159.3   -20.6     276+12
+                                                     −8 ± 13                     Y             Northern        308, 346, 372
+           Perseus              159.7   -19.7     347+22
+                                                     −25 ± 17                    Y             Northern        308, 346, 372
+           Perseus              159.9   -18.9     279+18
+                                                     −13 ± 13                    Y             Northern        308, 346, 372
+           Perseus              159.4   -21.3     234+39
+                                                     −70 ± 11                    Y             Northern        308, 346, 372
+           Perseus              157.8   -22.8     264+11
+                                                     −7 ± 13                     Y             Northern        308, 346, 372
+           Perseus              160.8   -17.0     276+7
+                                                      −4 ± 13                    Y             Northern        308, 346, 372
+           Perseus              160.8   -18.7     285+18
+                                                     −15 ± 14                    Y             Northern        308, 346, 372
+           Perseus              159.1   -21.1     291+15
+                                                     −14 ± 14                    Y             Northern        308, 346, 372
+           Perseus              157.7   -21.4     240+11
+                                                     −12 ± 12                    Y             Northern        308, 346, 372
+           Perseus              158.2   -20.9     287+8
+                                                      −8 ± 14                    Y             Northern        308, 346, 372
+
+Article number, page 14 of 16
+            Zucker et al.: A Compendium of Distances to Molecular Clouds in the Star Formation Handbook
+
+                   Table A.1. continued.
+
+    Cloud             l       b        Distance       Targeted in Zucker+2019?       Volume               Page
+                      ◦       ◦
+                                          pc                      pc
+   Perseus          157.5   -17.9     287+8
+                                          −8 ± 14                  Y                Northern         308, 346, 372
+                                         +14
+   Perseus          160.4   -17.2    284−16 ± 14                   Y                Northern         308, 346, 372
+   Perseus          160.0   -17.6    331+15
+                                         −10 ± 16                  Y                Northern         308, 346, 372
+   Perseus          160.4   -16.7    256+21
+                                         −44 ± 12                  Y                Northern         308, 346, 372
+   Perseus          160.7   -16.3    296+10
+                                         −7 ± 14                   Y                Northern         308, 346, 372
+  Pipe (B59)        356.9    7.3       180+5
+                                           −7 ± 9                  N                Southern              415
+                                         +35
+    Polaris         123.5    37.9     472−38 ± 23                  Y                Southern              813
+    Polaris         129.5    17.3     341+20
+                                         −19 ± 17                  Y                Southern              813
+    Polaris         126.3    21.2     343+6
+                                         −10 ± 17                  Y                Southern              813
+                                         +45
+   RCW38            268.0    -1.2   1595−17 ± 159                  N                Southern              124
+   RCW38            267.7    -1.2   1650+17
+                                         −25 ± 165                 N                Southern              124
+    Rosette         205.2    -2.6    1413+6−6 ± 70                 Y                Northern              928
+                                          +7
+    Rosette         206.8    -1.2    1356−15 ± 67                  Y                Northern              928
+    Rosette         207.8    -2.1    1261+20
+                                          −13 ± 63                 Y                Northern              928
+     S106            76.0    -0.7    1091+22
+                                          −19 ± 54                 N                Northern               90
+                                         +11
+   Serpens           29.6    3.9      501−9 ± 25                   N                Southern           683,693
+   Serpens           29.2    4.1      556+18
+                                         −23 ± 27                  N                Southern           683,693
+   Serpens           28.5    3.0      489+19
+                                         −13 ± 24                  N                Southern           683,693
+   Serpens           28.1    3.6      439+13
+                                         −23 ± 21                  N                Southern           683,693
+Serpens (Low)        31.8    2.6      494+17
+                                         −15 ± 24                  N                Southern           683,693
+Serpens (Low)        30.1    2.7      466+10
+                                         −18 ± 23                  N                Southern           683,693
+Serpens (Low)        31.9    3.0      487+18
+                                         −12 ± 24                  N                Southern           683,693
+Serpens (Low)       32.9     2.7      526+14
+                                         −14 ± 26                  N                Southern           683,693
+Serpens (Main)       30.3     5.2    490+14
+                                         −11 ± 24                  N                Southern           683,693
+Serpens (Main)       31.2     5.2    425+12
+                                         −16 ± 21                  N                Southern           683,693
+Serpens (W40)        28.8    3.5     487+27
+                                         −23 ± 24                  N                Southern           683,693
+                                         +88
+ Serpens OB2         18.8     1.2   1569−28 ± 156                  N                Southern              590
+ Serpens OB2         18.0     1.6   1577+18
+                                         −21 ± 157                 N                Southern              590
+ Serpens OB2         18.4     1.3   1611+23
+                                         −15 ± 161                 N                Southern              590
+   Sh2-231          173.0     2.4   1616+11
+                                         −28 ± 161                 N                Northern              869
+   Sh2-232          173.5     2.9   1713+18
+                                         −18 ± 171                 N                Northern              869
+    Spider          134.8    40.5    369+19
+                                         −22 ± 18                  Y                   –                   –
+    Taurus          173.5   -14.2     147+10
+                                          −15 ± 7                  Y                Northern              405
+    Taurus          171.6   -15.8      130+9
+                                           −8 ± 6                  Y                Northern              405
+    Taurus          175.8   -12.9      156+3
+                                           −2 ± 7                  Y                Northern              405
+    Taurus          172.2   -14.6      137+4
+                                           −2 ± 6                  Y                Northern              405
+    Taurus          170.2   -12.3     170+10
+                                          −5 ± 8                   Y                Northern              405
+    Taurus          174.5   -15.6      159+3
+                                           −3 ± 7                  N                Northern              405
+    Taurus          171.7   -17.2      149+1
+                                           −2 ± 7                  N                Northern              405
+    Taurus          166.2   -16.6      138+1
+                                           −2 ± 6                  Y                Northern              405
+    Taurus          171.4   -13.5      154+4
+                                           −3 ± 7                  Y                Northern              405
+    Taurus          169.9   -19.2      129+3
+                                           −1 ± 6                  N                Northern              405
+                                         +11
+  Ursa Major        158.5   35.2     352−14 ± 17                   Y                Southern              813
+  Ursa Major        143.4   38.5      408+8
+                                          −4 ± 20                  Y                Southern              813
+
+                                                                                                 Article number, page 15 of 16
+                                                        A&A proofs: manuscript no. aanda
+
+                                Table A.1. continued.
+
+             Cloud                l       b         Distance        Targeted in Zucker+2019?   Volume            Page
+                                  ◦        ◦
+                                                       pc                       pc
+          Ursa Major            146.9    40.7     330+18
+                                                     −20 ± 16                    Y             Southern          813
+          Ursa Major            153.5    36.7     352+19
+                                                     −17 ± 17                    Y             Southern          813
+            Vela C              266.1     1.4    866+21
+                                                     −8 ± 43                     N             Southern           43
+            Vela C              265.3     1.2     947+8
+                                                     −7 ± 47                     N             Southern           43
+            Vela C              265.3     1.8     878+6
+                                                     −7 ± 43                     N             Southern           43
+                                                     +9
+            Vela C              264.7    1.4     931−10 ± 46                     N             Southern           43
+            Vela C              264.3    2.5     965+15
+                                                     −5 ± 48                     N             Southern           43
+             W3                 133.3    1.1    1873+11
+                                                     −20 ± 187                   N             Northern          264
+             W3                 133.7    1.3    2184+19
+                                                     −28 ± 218                   N             Northern          264
+             W3                 133.3    0.5    1659+24
+                                                     −31 ± 165                   N             Northern          264
+             W4                 135.6    1.3    1825+31
+                                                     −85 ± 182                   N             Northern          264
+             W4                 135.3    1.0    1647+20
+                                                     −9 ± 164                    N             Northern          264
+             W4                 135.6    0.2     1451+13
+                                                      −61 ± 72                   N             Northern          264
+             W4                 135.6    1.2    1755+39
+                                                     −27 ± 175                   N             Northern          264
+                                                     +24
+             W5                 136.5    1.2    2026−36 ± 202                    N             Northern          264
+             W5                 137.0    1.4    2077+16
+                                                     −18 ± 207                   N             Northern          264
+             W5                 137.8    1.5    1962+33
+                                                     −28 ± 196                   N             Northern          264
+             W5                 138.0    0.9    1739+9
+                                                     −15 ± 173                   N             Northern          264
+             W5                 136.9    1.0    2103+13
+                                                     −15 ± 210                   N             Northern          264
+     1
+       Name of the cloud associated with each sightline. We generally favor the lower density envelopes (where we can see more
+       stars through the clouds) over the most extinguished regions
+     2
+       Longitude of the sightline
+     3
+       Latitude of the sightline
+     4
+       Distance to the cloud. The first error term is the statistical uncertainty, while the second is the systematic uncertainty
+       (estimated to be ≈ 5% in distance for nearby clouds, ≈ 10% in distance for faraway clouds & 1.5 kpc, and ≈ 7% in
+       distance for the NSC clouds Chamaeleon, Lupus, and Corona Australis; see Sect. A in this work and Sect. 3.6 in Zucker
+       et al. (2019) for more discussion on the systematic uncertainties). We recommend the uncertainties be added in quadrature.
+     5
+       Whether the sightline was taken from Zucker et al. (2019) (Y) or is novel to this work (N)
+     6
+       Whether the cloud appeared in the Northern or Southern volume of the Star Formation Handbook
+     7
+       The page in the Northern or Southern volume of the Star Formation Handbook in which the cloud appeared
+
+
+
+
+Article number, page 16 of 16
+

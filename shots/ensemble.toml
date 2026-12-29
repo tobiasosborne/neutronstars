@@ -1,0 +1,17 @@
+# Three labelled stars on one base shot. The posterior sample of `ns-surf` takes
+# their place with `members = "ns-surf"` once its table is filled.
+shot = "video.toml"
+
+[[member]]
+label = "iron, free ions"
+weight = 0.4
+
+[[member]]
+label = "iron, fixed ions"
+weight = 0.3
+star = { surface = { model = "magnetised", b_pole_g = 2.9e13, t_pole_k = 7.0e5, obliquity_deg = 35.0, map = { kind = "flux-tube", depth = 0.004, chi = 1.0e-3 }, matter = { kind = "condensed-iron", ions = "fixed", eta_rho = 1.0 } } }
+
+[[member]]
+label = "black body, two hot caps"
+weight = 0.3
+star = { surface = { model = "magnetised", b_pole_g = 2.9e13, t_pole_k = 7.0e5, obliquity_deg = 35.0, map = { kind = "caps", edge = 0.8, cold = 0.5 }, matter = { kind = "black-body" } } }

@@ -98,7 +98,9 @@ anchor = "HDR spectral radiance per pixel in absolute units, with"
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-render/src/frame.rs"
+verified_by = "crates/flyby/tests/oracle.rs"
 milestone = 1
 depends_on = [
   "gr.approx-opaque-surface",
@@ -121,7 +123,9 @@ anchor = "Every equation and constant carries a byte-identical quote from"
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-core/src/lib.rs"
+verified_by = "crates/ns-core/tests/truth_constants.rs"
 milestone = 1
 depends_on = [
   "const.speed-of-light", "const.newtonian-gravitation", "const.planck", "const.hbar", "const.elementary-charge",
@@ -199,7 +203,9 @@ ocr = "good"
 status = "blessed"
 reject_resolved = true
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-render/src/camera.rs"
+verified_by = "crates/ns-render/tests/geometry.rs"
 milestone = 1
 depends_on = [
   "gr.static-tetrad", "gr.camera-four-velocity-static-frame", "gr.tetrad-lorentz-transformation",
@@ -249,7 +255,9 @@ anchor = "shifts of the star and the sky follow from that one transformation."
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-render/src/camera.rs"
+verified_by = "crates/ns-render/tests/radiometry.rs"
 milestone = 1
 depends_on = [
   "gr.invariant-inu-over-nu3", "gr.frequency-redshift", "gr.static-observer-four-velocity",
@@ -303,7 +311,9 @@ anchor = "scale-adaptive star rendering (point with PSF to resolved disc);"
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-render/src/disc.rs"
+verified_by = "crates/ns-render/tests/radiometry.rs"
 milestone = 1
 depends_on = [
   "gr.disk-angular-radius", "gr.image-plane-solid-angle", "gr.impact-parameter-max", "gr.observer-sky-angle",
@@ -488,7 +498,9 @@ anchor = "1. Spacetime, camera, blackbody disc, real sky. First honest image."
 ocr = "good"
 status = "blessed"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-render/src/surface.rs"
+verified_by = "crates/flyby/tests/oracle.rs"
 milestone = 1
 depends_on = [
   "surface.gh83-approx-blackbody-emission", "gr.disk-uniform-brightness", "rt.planck-function-bnu",
@@ -756,3 +768,20 @@ depends_on = [
 notes = "No v1 audit item (Part C, M3 non-v1 debt: new fits). Stubs: rt.cond-fit-* (Potekhin 2012 emissivity fits), rt.cond-bc-r-moduli and rt.cond-bc-r-phases (fitted reflection amplitudes), rt.cond-surface-density and rt.cond-tcrit-fit-fe (fits); their recompute chain is the listed dielectric-tensor, Kirchhoff and reflectivity entries. rt.cond-fit-coefficient-data is rejected (ambiguous prefactor) but listed because the stub cannot be evaluated without it and no other entry gives the coefficients. rt.cond-emissivity-definition (rejected) is covered by rt.cond-kirchhoff-law. Gaps: general Fresnel reflectivity of the anisotropic medium at arbitrary theta_k, theta_B (vAL05 full derivation as an entry), condensed-matter EOS and surface density (Medin and Lai 2006/2007, missing), Potekhin 1999 conductivity for the damping rates. REJECTED r1. Surviving weaker statement: given specified reflectivities, bare-surface emission is I_nu,j = (1-R_j) B_nu / 2 (van_adelsberg_2005_condensed_surface L312-333). General Fresnel reflection, conductivity-derived damping, substrate composition/density and a reflection-capable atmosphere boundary are not implemented; chain reaches rejected damping, emissivity and coefficient entries; fully ionised transfer does not reproduce Ho's partially ionised model."
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "reject", note = "Rejected: Fresnel reflection, damping and reflecting boundary not implemented. Surviving: given reflectivities, I_nu,j=(1-R_j)B_nu/2." }]
 
+
+[[entry]]
+id = "pipeline.time-remapping"
+kind = "pipeline"
+provenance = "convention"
+ownership = "leaf"
+domain = "gr"
+name = "Map between camera proper time and video time"
+statement = "Frame n of N at f frames per second is centred on video time s = (n + 1/2)/f and holds the camera's view at proper time tau = tau_0 sinh(k (s - T/2)), T = N/f the length of the video, k = (2/T) asinh(tau_end/tau_0), so that tau(0) = -tau_end, tau(T/2) = 0 at periastron and tau(T) = tau_end. Near periastron video time is linear in proper time; far out it is logarithmic, so the size of the star changes by a constant factor per second. tau_0 (default r_peri/(gamma v_peri), the time the camera takes to cross its periastron distance) and tau_end (where the star's limb radius falls to a stated fraction of a pixel) are parameters of the shot. The map is strictly increasing and its inverse is s = T/2 + asinh(tau/tau_0)/k. Every frame states tau, the radius, the speed and the slow-motion factor ds/dtau = 1/(k (tau_0^2 + tau^2)^(1/2))."
+latex = "\\tau=\\tau_0\\sinh\\!\\left[k\\left(s-\\tfrac{T}{2}\\right)\\right],\\quad k=\\frac{2}{T}\\,\\mathrm{arsinh}\\frac{\\tau_{\\rm end}}{\\tau_0},\\quad \\frac{ds}{d\\tau}=\\frac{1}{k\\sqrt{\\tau_0^2+\\tau^2}}"
+source = "PRD"
+locator = "Physical regime, Time"
+anchor = "so a documented time remapping is applied for display and stated on screen."
+ocr = "good"
+status = "proposed"
+depends_on = ["pipeline.camera-worldline"]
+notes = "A choice of display, not physics. Implemented in crates/ns-render/src/clock.rs, verified by clock_is_monotone_and_invertible in crates/ns-render/tests/geometry.rs."

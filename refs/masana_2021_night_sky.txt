@@ -1,0 +1,1036 @@
+                                              MNRAS 000, 1–15 (2020)                                                Preprint 6 January 2021                Compiled using MNRAS LATEX style file v3.0
+
+
+
+
+                                              A multi-band map of the natural night sky brightness including Gaia
+                                              and Hipparcos integrated starlight
+
+                                               Eduard Masana,1★ Josep Manel Carrasco,1 Salvador Bará,2 and Salvador J. Ribas3,1
+                                              1 Departament Física Quàntica i Astrofìsica. Institut de Ciències del Cosmos (ICC-UB-IEEC), C Martí Franquès 1, Barcelona 08028, Spain
+                                              2 Departmento Física Aplicada, Universidade de Santiago de Compostela, 15782 Santiago de Compostela, Galicia, Spain
+                                              3 Parc Astronòmic Montsec - Ferrocarrils de la Generalitat de Catalunya. Camí del Coll d’Ares, s/n, Àger (Lleida) 25691, Spain
+arXiv:2101.01500v1 [astro-ph.IM] 5 Jan 2021
+
+
+
+
+                                              Accepted XXX. Received YYY; in original form ZZZ
+
+
+
+                                                                                      ABSTRACT
+
+                                                                                          The natural night sky brightness is a relevant input for monitoring the light pollution
+                                                                                     evolution at observatory sites, by subtracting it from the overall sky brightness determined
+                                                                                     by direct measurements. It is also instrumental for assessing the expected darkness of the
+                                                                                     pristine night skies. The natural brightness of the night sky is determined by the sum of
+                                                                                     the spectral radiances coming from astrophysical sources, including zodiacal light, and the
+                                                                                     atmospheric airglow. The resulting radiance is modified by absorption and scattering before it
+                                                                                     reaches the observer. Therefore, the natural night sky brightness is a function of the location,
+                                                                                     time and atmospheric conditions. We present in this work GAMBONS (GAia Map of the
+                                                                                     Brightness Of the Natural Sky), a model to map the natural night brightness of the sky in
+                                                                                     cloudless and moonless nights. Unlike previous maps, GAMBONS is based on the extra-
+                                                                                     atmospheric star radiance obtained from the Gaia catalogue. The Gaia-DR2 archive compiles
+                                                                                     astrometric and photometric information for more than 1.6 billion stars up to 𝐺 = 21 magnitude.
+                                                                                     For the brightest stars, not included in Gaia-DR2, we have used the Hipparcos catalogue
+                                                                                     instead. After adding up to the star radiance the contributions of the diffuse galactic and
+                                                                                     extragalactic light, zodiacal light and airglow, and taking into account the effects of atmospheric
+                                                                                     attenuation and scattering, the radiance detected by ground-based observers can be estimated.
+                                                                                     This methodology can be applied to any photometric band, if appropriate transformations
+                                                                                     from the Gaia bands are available. In particular, we present the expected sky brightness for
+                                                                                     𝑉 (Johnson), and visual photopic and scotopic passbands.
+                                                                                      Key words: light pollution - scattering - radiative transfer - atmospheric effects - instrumen-
+                                                                                      tation: photometers - site testing
+
+
+
+                                              1   INTRODUCTION                                                                Ellison (1998) for La Palma; or Patat (2008) for Cerro Paranal). The
+                                                                                                                              natural sources of the night sky brightness were already outlined
+                                              The natural brightness of the night sky in different photometric
+                                                                                                                              in Roach & Gordon (1973). The reference paper by Leinert et al.
+                                              passbands is a relevant parameter for site characterization and light
+                                                                                                                              (1998) studies and analyzes the different sources contributing to the
+                                              pollution research, since it allows establishing a baseline against
+                                                                                                                              sky brightness covering wavelengths from 𝜆 ≈ 100 nm (ultraviolet
+                                              which to evaluate the light pollution levels experienced in urban,
+                                                                                                                              domain) to 𝜆 ≈ 200 𝜇m (far infrared). It includes airglow, zodiacal
+                                              periurban, rural and pristine dark sites.
+                                                                                                                              light, integrated star light, diffuse galactic light and extragalactic
+                                                   Brightness, in this context, is a shortcut name for the spectral
+                                                                                                                              background light, and summarizes the best estimations at the time
+                                              radiance of the sky, weighted by the sensitivity function of the
+                                                                                                                              for all of them. A similar work can be found in Noll et al. (2012)
+                                              photometric band, spectrally integrated over all wavelengths, and
+                                                                                                                              for the wavelength range from 𝜆 ≈ 300 to 𝜆 ≈ 920 nm, with an
+                                              angularly integrated within the field-of-view of the detector.
+                                                                                                                              extended discussion on the airglow and atmospheric extinction at
+                                                   The measurement of the night sky brightness and the atmo-
+                                                                                                                              Cerro Paranal. Duriscoe (2013) evaluates the artificial contribution
+                                              spheric conditions, in particular at sites of astronomical interest, has
+                                                                                                                              to the sky brightness by subtracting the natural contributions from
+                                              a long history that continues to the present day (for example Turn-
+                                                                                                                              the overall sky radiance measured with all-sky imaging systems.
+                                              rose (1974) for Palomar and Mount Wilson Observatories; Benn &
+                                                                                                                              Duriscoe (2013) used a model of integrated starlight (including dif-
+                                                                                                                              fuse galactic light) constructed from images made with the same
+                                              ★ E-mail: emasana@fqa.ub.edu (EM)
+
+
+
+                                              © 2020 The Authors
+2      E. Masana et al.
+equipment used for sky brightness observations, and modeling zo-          the positions, motions and parallaxes of a large number of stars and
+diacal light and airglow from previously available data.                  many other kinds of objects as galaxies, asteroids and quasars.
+      In parallel, several models to compute the artificial light con-          Consequently, a detailed three-dimensional map of more than
+tribution to the overall night sky brightness have been developed,        1.6 billion stars of our Galaxy (approximately 1% of the stars popu-
+from the early works by Treanor (1973), Berry (1976) and Garstang         lating the Milky Way) is obtained. This map also includes, for almost
+(1986, 1989, 1991), to the more recent by Cinzano & Falchi (2012),        all the objects, information about their brightness and colour, as well
+Kocifaj (2007, 2018) and Aubé et al. (2005, 2018). The outcome            as radial velocity, and several astrophysical parameters for a large
+of these models are maps of the artificial brightness of the night        fraction of them.
+sky (for instance Cinzano et al. (2001) and Falchi et al. (2016)) to            Gaia-DR2 photometry in 𝐺 band is almost complete up to
+which the natural brightness shall be added in order to obtain the        𝐺 ≈ 20 mag, with a limiting magnitude slightly fainter than
+total one, which is the physical observable available from direct         𝐺 = 21 mag in some areas of the sky. Gaia extends to the faint
+measurements.                                                             the catalogue obtained by the Hipparcos ESA mission, launched
+      The publication of the Gaia-DR2 archive (Gaia Collaboration         in 1989. Hipparcos catalogue includes information about the po-
+et al. 2018), with high quality space-based global astrometric and        sition, motion, brightness and colour of the sources. Although the
+photometric information for more than 1.6 billion stars in all the sky    Gaia catalogue is several orders of magnitude more complete and
+up to 𝐺 = 21 mag (being 𝐺 the white light magnitude observed with         precise than Hipparcos catalogue, Gaia cannot observe very bright
+Gaia in the astrometric instrument), offers a unique opportunity to       objects (with 𝐺 < 5 mag). For those stars, the Hipparcos catalogue
+improve the computation of the integrated star light, by directly         addresses the lack of Gaia data. In particular, of the 118,218 stars
+integrating the contributions of all the stars in the Gaia catalogue.     in the Hipparcos catalogue (ESA 1997), 83,034 are present in the
+As a first result, we present in this work the first maps of the extra-   Gaia-DR2 - Hipparcos best neighbour catalogue available on the
+atmospheric brightness of the night sky in the 𝑉 (Johnson) and the        Gaia archive, and has therefore, Gaia data available. The details of
+human vision photopic and scotopic bands, directly obtained from          the Gaia-DR2 - Hipparcos cross match are given in Marrese et al.
+the Gaia and Hipparcos (ESA 1997; van Leeuwen 2007) catalogues.           (2019). For the 35,000 remaining stars not having Gaia information
+Hipparcos is used here to extend Gaia catalogue to the bright end,        we have used photometry from the Hipparcos catalogue. In terms of
+not included in Gaia-DR2. The inclusion of the remaining relevant         flux, the Hipparcos stars account for around 20 per cent of the total
+sources, including zodiacal light and airglow, and the corrections        integrated star light. After these considerations, our final catalogue
+due to attenuation and scattering into the field of view, allows to       contains 1,692,953,899 stars.
+compute the radiance at ground-level at any direction of the sky and
+any location and night time for the observer. This methodology can
+be applied to any photometric band, if appropriate transformations
+from the native Gaia bands are computed. In particular, we have           3     THE PHOTOMETRIC DATA
+determined the sky brightness for the Johnson 𝑉 and human-vision
+photopic and scotopic passbands. All together constitutes the first       3.1    The Gaia photometric system
+version of GAMBONS model of the natural night sky brightness.
+                                                                          The Gaia broad band photometric system is fully described in
+      The novelty of this work is the determination of the radiance       Jordi et al. (2010). It is composed by three different passbands
+outside the Earth’s atmosphere using Gaia and Hipparcos cata-             (𝐺, 𝐺 BP and 𝐺 RP ). The transmission curves represented in Fig. 1
+logues. However, a complete sky brightness model requires the             were derived by Maiz Apellaniz & Weiler (2018), as the most rep-
+modeling of the other components, as zodiacal light, airglow or           resentative of the Gaia-DR2 data according to the Gaia team1 . 𝐺 is
+atmospheric attenuation and scattering. We have implemented in            a panchromatic band covering the wavelength range from about 350
+GAMBONS the more updated and reliable models available in the             to 1000 nm. It is the result of the transmission of the mirrors and
+literature for those components, as described in the next sections,       the response of the instruments in Gaia. 𝐺 BP (blue photometer)
+but it is not the scope of this work to discuss in detail each one of     and 𝐺 RP (red photometer) are two broad passbands in the wave-
+them. On the other hand, the final map of the night sky brightness is     length ranges 330–680 nm and 640–1000 nm, respectively. The
+highly dependent on the atmospheric conditions, including airglow.        corresponding magnitudes are obtained from the integrated flux of
+Thus, the accuracy of the results depends on the reliability of the       the low-resolution spectra of the Gaia spectrophotometer. These
+atmospheric parameters used in the computation.                           photometric data allow the classification of the sources by deriving
+      The Gaia and Hipparcos catalogues are over-viewed in Sec-           the astrophysical parameters, such as effective temperature, grav-
+tion 2. Their photometric systems, as well as the other photometric       ity, chemical composition and interstellar absorption. An additional
+bands used in this work are described in Section 3. Section 3 also        description of the photometric contents of Gaia-DR2, including
+deals with the problem of deriving the needed transformations be-         uncertainty distribution, external comparisons and colour transfor-
+tween different photometric bands. Section 4 describes the general        mations, can be found in Evans et al. (2018).
+characteristics of our model. Sections 5 to 7 explain in detail the
+                                                                                A small systematic inconsistency in the BP photometric system
+computation of the different sources of the natural night sky bright-
+                                                                          was spotted by Maiz Apellaniz & Weiler (2018); Weiler (2018),
+ness and the models for atmospheric attenuation and scattering.
+                                                                          likely caused by insufficient convergence of the 𝐺 BP calibration
+Finally, we expose some applications of the model in Section 8.
+                                                                          in Gaia-DR2 for bright sources. Maiz Apellaniz & Weiler (2018)
+                                                                          propose to mitigate this effect by using two different 𝐺 BP response
+                                                                                    𝑏 and 𝐺 𝑓 ) for the magnitude ranges brighter and fainter
+                                                                          curves (𝐺 BP        BP
+2   THE GAIA AND HIPPARCOS CATALOGUES                                     than 𝐺 = 10.87 mag, respectively.
+Gaia (Gaia Collaboration et al. 2016) is an extremely ambitious
+astrometric space mission of the scientific programme of the Euro-
+pean Space Agency (ESA). Gaia measures, with very high accuracy,          1   https://www.cosmos.esa.int/web/gaia/dr2-known-issues
+
+                                                                                                                       MNRAS 000, 1–15 (2020)
+                                                                                              Map of the natural sky brightness                   3
+                                                                            CIE (1951, 1990). The luminance of a radiance field seen with
+                                                                            photopic adaptation, in cd m−2 , is obtained by multiplying the in-
+                                                                            tegrated radiance within the 𝑉 (𝜆) band (in W m−2 sr−1 ) by the
+                                                                            photopic luminous efficacy factor 𝐾m = 683 lm W−1 . Similarly,
+                                                                            the luminance of a radiance field seen under scotopic adaptation is
+                                                                            given by the radiance in the 𝑉 0 (𝜆) band multiplied by the scotopic
+                                                                            luminous efficacy factor 𝐾m 0 = 1700 lm W−1 . Mesopic sensitivity
+                                                                            bands can also be defined for intermediate adaptation states (0.005
+                                                                            to 5 cd m−2 ) (CIE 2010). The luminance is the basic physical quan-
+                                                                            tity at the root of the human perception of brightness. Note that the
+                                                                            ’visible’ 𝑉 Johnson band does not provide an accurate estimation of
+                                                                            the visual brightness of the sky: skies with the same brightness in
+                                                                            𝑉 Johnson may correspond to very different luminances, depending
+                                                                            on the spectral composition of the sky radiance (Bará et al. 2020),
+                                                                            and, of course, on the adaptation state of the observer.
+
+Figure 1. Gaia passbands transmission used in this work (Maiz Apellaniz
+& Weiler 2018).
+
+                                                                            3.4   Transformations between passbands
+                                                                            The purpose of this work is to obtain the maps of the natural night
+                                                                            sky radiance in any photometric band, assuming that its spectral re-
+                                                                            sponse is known. The input data available from Gaia and Hipparcos
+                                                                            catalogues are not sky radiances (W m−2 sr−1 ), but the 𝐺, 𝐺 BP , 𝐺 RP ,
+                                                                            𝑉 magnitudes and the (𝐵 − 𝑉) and (𝑉 − 𝐼) colours of the individual
+                                                                            stars. Therefore, we need to transform from these star magnitudes
+                                                                            and colours in their native bands to the corresponding sky radiance
+                                                                            in the desired target band. Let us recall that astronomical magni-
+                                                                            tudes are a logarithmic measure of the in-band irradiances (W m−2 )
+                                                                            at the entrance pupil of the observing instrument. The canonical
+                                                                            transformation procedure consists then of three main steps: (i) in
+                                                                            the first one, the catalogue magnitudes are used to compute the irra-
+                                                                            diances produced by each individual star in the original bands, (ii)
+                                                                            the star irradiances in the original bands are used to estimate the
+                                                                            star irradiances within the target observation band, and finally (iii)
+                                                                            the radiance 𝐿 of any patch of the sky in the target band is given by
+Figure 2. 𝑉 Johnson (Bessell & Murphy 2012), Hipparcos (𝐻p ) (Weiler
+et al. 2018), 𝑉 ’ scotopic (CIE 1951) and 𝑉 photopic (CIE 1990) passbands
+                                                                            the sum of the irradiances contributed by all stars contained within
+transmission used in this work.                                             that patch, divided by the solid angle (in steradian) it subtends (Bará
+                                                                            et al. 2020). This radiance is usually called surface brightness in
+                                                                            the astrophysical literature.
+3.2   Photometry from Hipparcos catalogue                                         In practice these steps can be performed in different ways, and
+                                                                            in some cases they can be grouped into a single transformation. The
+Hipparcos catalogue provides photometric magnitudes in several
+                                                                            details depend on the available data. Note, for instance, that 𝑉 John-
+passbands. Three of them, 𝐻p , 𝐵T and 𝑉T , are the three native
+                                                                            son is included in the Hipparcos catalogue but not in Gaia-DR2. So,
+Hipparcos–Tycho bands. Furthermore, the catalogue compiles ex-
+                                                                            we need to transform the Gaia data from 𝐺 to 𝑉. Furthermore, the
+ternal values of the 𝑉 Johnson magnitude and (𝐵 − 𝑉) and (𝑉 − 𝐼)
+                                                                            input provided by the Gaia-DR2 catalogue is given also in photons
+colours in the Johnson-Cousins system (Johnson 1963).
+                                                                            per second within the instrument entrance pupil, which is a scaled
+     In this work we use 𝑉 and 𝐻p magnitudes and (𝐵 − 𝑉) and
+                                                                            version of the actual in-band photon irradiance (photons s−1 m−2 )
+(𝑉 − 𝐼) colours to transform to other passbands, as described in
+                                                                            and hence of the irradiance (W m−2 ), being the details of this last
+Section 3.4. The passband transmissions used here for 𝑉 (Bessell
+                                                                            transformation contingent on the stars’ spectra.
+& Murphy 2012) and 𝐻p (Weiler et al. 2018) are shown in Fig. 2.
+                                                                                  In general, a transformation between two passbands (𝐴 and 𝐵)
+In the case of the V band, the photonic response function defined
+                                                                            is a function of, at least, one colour. For many cases, a polynomial
+in Bessell & Murphy (2012) was transformed back to its original
+                                                                            expression with only one colour 𝐶, derived by subtracting the mag-
+energy response form, since the classical 𝑉 magnitude system is
+                                                                            nitude in two different passbands, is enough to obtain a good fit
+defined in terms of in-band irradiances, not photon numbers.
+                                                                            between 𝐴 and 𝐵, in the form:
+
+3.3   Scotopic and photopic visual passbands                                         ∑︁
+                                                                            𝐴= 𝐵+          𝑎𝑖 𝐶 𝑖                                               (1)
+The scotopic 𝑉 0 (𝜆) and photopic 𝑉 (𝜆) spectral responses (Fig. 2)                    𝑖
+describe the response of the human eye fully adapted to low (<
+0.005 cd m−2 ) and high (> 5 cd m−2 ) environmental luminances,                 Taking into account the relation 𝐴 = 𝐴0 − 2.5 log(𝐸 A /𝐸 0 ),
+respectively. These photometric bands have been standardized by             between the magnitude 𝐴 and the corresponding irradiance 𝐸 A ,
+
+MNRAS 000, 1–15 (2020)
+4      E. Masana et al.
+with 𝐴0 the zero point magnitude for the 𝐸 0 irradiance, we can get
+a relation for the ratio 𝐸 A /𝐸 B from equation 1:
+
+𝐸A    Í       𝑖
+   = 𝑒 𝑖 𝑎𝑖 𝐶                                                     (2)
+𝐸B
+     The 𝐴0 and 𝐵0 constants, as well as the conversion from com-
+mon to natural logarithm are included in the 𝑒 𝑎0 term.
+     For instance, the transformation between 𝐺 and 𝑉 can be ex-
+pressed as function of the colour (𝐺 BP -𝐺 RP ):
+
+              Í
+𝐸 V = 𝐸 G 𝑒 𝑖 𝑎𝑖 (𝐺BP −𝐺RP )
+                               𝑖
+                                                                  (3)
+       The methodology to get the coefficients 𝑎 𝑖 of the transforma-
+tions is the same as in Jordi et al. (2010). First, the set of stellar
+spectra in BaSeL-3.1 models (Westera et al. 2002) is used to com-
+pute the synthetic photometry in all the bands. BaSeL-3.1 covers
+a wide range of effective temperature, surface gravity and stellar
+metallicity including all possible evolutionary stages in the stellar
+evolution. We also incorporate the effect of interstellar reddening
+by using a wide range of possible absorption rates (from 0 to 11
+magnitudes at 550 nm) of the Gaiaand Hipparcos stars. Following
+Jordi et al. (2010), a value equal to 0.03 mag has been assumed for
+each synthetic magnitude of a Vega-like star. The synthetic pho-
+tometry was simulated in both photons per second within the Gaia
+input pupil and in W m−2 , allowing the transformation of units to
+be included in the fit (for instance from the radiant flux 𝐹G in pho-
+tons per second within the Gaia input pupil to the corresponding
+irradiance 𝐸 V in W m−2 ; or from the irradiance 𝐸 V to the scotopic
+irradiance 𝐸 Sco , both in W m−2 ). Finally, a minimum least squares
+fit is applied to get the 𝑎 𝑖 coefficients in equation 2.
+       The conversion from the catalogue astronomical magnitude 𝑚
+of each star to the irradiance it produces, 𝐸 (W m−2 ), is made using
+the standard definition of magnitudes,
+𝐸 = 𝐸 r 10−0.4 𝑚                                                  (4)
+                                                                         Figure 3. Relationship between the irradiances at different bands used in
+where 𝐸 r is the reference irradiance associated with the ’zero-point’   this work obtained using BaSeL-3.1 spectral library (Westera et al. 2002).
+of the band (𝑉 or 𝐻p for Hipparcos stars), that is, the irradiance       The colour code represents the interstellar absorption (vertical scale). The
+corresponding to 𝑚 = 0.0 mag, given by the integral:                     black line is the fit of equation 2 with the coefficients in Table 1.
+
+       ∫ ∞
+𝐸r =         𝑆(𝜆) 𝐸 Vega (𝜆) 𝑑𝜆                                   (5)         In principle, this transformation methodology can be applied
+        0
+                                                                         to any band, taking care to choose the colour that minimizes the
+where 𝐸 Vega (𝜆) is the STIS003 spectral irradiance of Vega from         residuals of the fit. For Gaia passbands this colour is (𝐺 BP - GRP ),
+Bohlin & Gilliland (2004), normalized in such a way that 𝑚 Vega =        while for 𝑉, 𝐻p and human-vision bands we choose (𝑉 − 𝐼) or
+0.03 mag for all the bands, and 𝑆(𝜆) is the photometric passband.        (𝐵−𝑉), depending on the transformation. The relationships between
+     As pointed out above, the radiance 𝐿 of any region of the sky       the different bands used in this work are shown in Fig. 3. The 𝑎 𝑖
+is computed as the sum of the irradiances produced by all sources        coefficients, the colours 𝐶 and the 𝜎 of the fits for all of them are
+contained in that region, divided by the region’s angular extent in      summarized in Table 1.
+steradians. This radiance can be expressed in the logarithmic scale
+of magnitudes per square arcsecond within the 𝑆(𝜆) band, 𝑚 S ,
+according to the definition:
+                                                                         4   THE MODEL
+             −0.4 𝑚S
+𝐿 = 𝐿 r 10                                                        (6)    We describe in this section the general expression for the in-band
+where 𝐿 r is the reference radiance given by                             integrated radiance, 𝐿 obs (𝜶, ℎ), detected by an observer in the di-
+                                                                         rection 𝜶 = (𝑎, 𝑧) (𝑎 the azimuth and 𝑧 the zenith angle) relative
+       1
+         ∫ ∞                                                             to its reference frame, at height ℎ above sea level. 𝐿 obs (𝜶, ℎ) must
+𝐿r =         𝑆(𝜆) 𝐸 Vega (𝜆) 𝑑𝜆                                   (7)    take into account all the sources contributing to the natural night sky
+       𝐾 0
+                                                                         brightness: the integrated star light (ISL), the diffuse galactic light
+being K=2.3504 10−11 the steradian equivalent of 1 square arcsec-        (DGL), the extragalactic background light (EBL) and the zodiacal
+ond. The values of 𝐿 r for several bands used in this work are given     light, that conform the radiance outside the Earth’s atmosphere; and
+in Table 2.                                                              the atmospheric airglow. This extra-atmospheric radiance 𝐿 0 (𝜆, 𝜶)
+
+                                                                                                                         MNRAS 000, 1–15 (2020)
+                                                                                                      Map of the natural sky brightness                         5
+
+Table 1. Coefficients and mean standard deviations of the transformations between irradiances in different bands, according to equation 2. 𝐸 0 denotes irradiances
+in photon s−1 m−2 , whereas 𝐸 denotes irradiance in W m−2 . For the transformations from Gaia photometry, the last column shows the standard deviation for
+the range (𝐺BP -𝐺RP )< 3 mag, where the most of the Gaia-DR2 stars are.
+
+                     C               𝑎0          𝑎1             𝑎2            𝑎3                𝑎4             𝑎5           𝜎all (%)    𝜎Gaia (%)
+   𝐸G /𝐸G0                                                                                 -6.496 10−4     +2.521 10−5
+                   𝑓
+                 𝐺BP -𝐺RP         -42.474     -0.1168      -0.006034      +0.005261                                          0.5          0.4
+   𝐸V /𝐸G0                                                                                 -5.444 10−4
+                   𝑓
+                 𝐺BP -𝐺RP         -43.878   +0.028640       -0.20573      +0.017942                                          5.1          2.4
+  𝐸Sco /𝐸G0                                                                                -8.216 10−4
+                   𝑓
+                 𝐺BP -𝐺RP         -43.551      -0.201        -0.2284      +0.02308                                           12.5         6.0
+  𝐸Phot /𝐸G0                                                                                -5.03 10−4
+                   𝑓
+                 𝐺BP -𝐺RP         -43.749   +0.04745         -0.1972      +0.01678                                           3.8          2.2
+   𝐸G /𝐸V         (𝑉 − 𝐼 )         1.4221    -0.14355      + 0.22442      -0.020977       +7.827 10−4                        4.3
+  𝐸Sco /𝐸V        (𝐵 − 𝑉 )        0.31760    -0.34836      -0.017739     + 0.0046171      -4.0399 10−4                       5.1
+  𝐸Phot /𝐸Hp      (𝑉 − 𝐼 )        -1.0155   +0.39292        -0.12037     +0.0077708       -3.2423 10−4                       2.7
+
+
+Table 2. Reference radiances 𝐿r based on STIS003 spectrum and 𝐺 = 𝑉 =               given in different coordinate systems: equatorial (𝛼, 𝛿) or galactic
+𝐻p = 0.03 mag for Vega.                                                             (𝑙, 𝑏) coordinates for the astrophysical component; ecliptic (Λ, 𝛽)
+                                                                                                                               ˆ coordinates for the air-
+                                                                                    for the zodiacal light; and horizontal (𝑎, ℎ)
+                         Passband          𝐿r                                       glow and atmospheric attenuation, being ℎˆ the angular height above
+                                       (W m−2 sr−1 )                                the horizon. Horizontal coordinates are linked to the local reference
+                                                                                    frame of the observer and therefore the horizontal coordinates of any
+                             𝐺           562.5373                                   extra-terrestrial source depend on the observer position and time.
+                             𝑉           143.1685
+                                                                                    Moreover, both the airglow 𝐿 ag and the atmospheric transmittance
+                             𝐻p          426.8769
+                                                                                    𝑇 depend only of the zenith angle 𝑧 = 90 − ℎ. ˆ For the details about
+                                                                                    coordinate transformation see for instance Green (1985).
+(formally including airglow) contributes to the overall map of the
+sky as seen by the observer as follows:
+   • it produces a direct (attenuated) radiance 𝐿 d (𝜆, 𝜶, ℎ) =                     5     RADIANCE OUTSIDE THE EARTH ATMOSPHERE
+𝐿 0 (𝜆, 𝜶) 𝑇 (𝜆, 𝑧, ℎ) in the direction of observation 𝜶.                           5.1     Integrated starlight
+   • it introduces a scattered radiance 𝐿 s (𝜆, 𝜶s , 𝜶, ℎ) in the remain-
+ing pixels of the sky, including the pixel 𝜶 = 𝜶s itself.                           In the visual wavelength range, the integrated starlight (ISL) is one
+                                                                                    of the most important contributors to the natural sky brightness.
+     𝑇 (𝜆, 𝑧, ℎ) is the effective atmospheric transmittance at wave-                In some circumstances, as for lines of sight towards the Galactic
+length 𝜆, accounting for the radiance reduction due to the attenuation              Centre far from the Sun and for low solar activity, ISL can be
+along the beam path from the limits of the atmosphere to the location               the brightest component. Early works on the night sky brightness
+of the observer.                                                                    used simple models of the Galaxy to determine the ISL. Bahcall
+     If we denote 𝐿 s (𝜆, 𝜶, ℎ) as the total scattered radiance reaching            & Soneira (1980) constructed a model with the Galaxy consisting
+the observer when looking at the direction 𝜶:                                       of an exponential disk and a power-law, spheroidal bulge, that was
+𝐿 obs (𝜆, 𝜶, ℎ) = 𝐿 d (𝜆, 𝜶, ℎ) + 𝐿 s (𝜆, 𝜶, ℎ)                          (8)        widely used in the last years of the last century.
+                                                                                          Other early approach to the problem of the ISL was to use
+                 ∫ ∞                                                                data from imaging photopolarimeters (IPP's) on the Pioneer 10 and
+                                                                                    11 deep space probes (Weinberg et al. 1974). The full set of data
+𝐿 obs (𝜶, ℎ) =         𝑆(𝜆) 𝐿 obs (𝜆, 𝜶, ℎ) 𝑑𝜆                           (9)
+                 0                                                                  contains stars and background integrated light for almost all the sky
+                                                                                    with a spatial resolution around 2◦ in two bands, blue and red.
+      The effects of the atmospheric transmittance and scattering,
+                                                                                          From the early 2000s, the determination of the ISL takes ad-
+i.e. the computation of 𝑇 (𝜆, 𝑧, ℎ) and 𝐿 s (𝜆, 𝜶, ℎ), are described in
+                                                                                    vantage of the emergence of large surveys, as Tycho-2, USNO-A2 or
+detail in Section 7.
+                                                                                    2MASS (see for instance Melchior et al. 2007). Following this line,
+       𝐿 obs (𝜆, 𝜶, ℎ) can be expressed as the sum of the radi-
+                                                                                    the publication of Gaia-DR2 offers a new opportunity to determine
+ance coming from different contributors: 𝐿 obs,ISL (𝜆, 𝜶, ℎ) (in-
+                                                                                    the ISL from the most complete photometric survey ever published.
+tegrated starlight); 𝐿 obs,DGL (𝜆, 𝜶, ℎ) (diffuse galactic light);
+                                                                                          Before starting with the description of the use of the Gaia
+𝐿 obs,EBL (𝜆, 𝜶, ℎ) (extragalactic background light); 𝐿 obs,zl (𝜆, 𝜶, ℎ)
+                                                                                    data to establish the ISL, it is also worth mentioning the work of
+(zodiacal light); and 𝐿 obs,ag (𝜆, 𝜶, ℎ) (airglow):
+                                                                                    Duriscoe (2013). He used more than 700 sky images taken from
+                                                                                    pristine mountaintop locations to get the contribution of the stel-
+                       ∑︁  ∫ ∞                                
+ 𝐿 obs (𝜶, ℎ)    =                  𝑆(𝜆) 𝐿 obs, P (𝜆, 𝜶, ℎ) 𝑑𝜆 =                    lar contribution plus diffuse galactic and extragalactic light, after
+                       ∀P     0                                                     removing the contribution from airglow and zodiacal light.
+                 =     𝐿 obs,ISL (𝜶, ℎ) + 𝐿 obs,DGL (𝜶, ℎ) +
+                 +     𝐿 obs,EBL (𝜶, ℎ) + 𝐿 obs,zl (𝜶, ℎ) + 𝐿 obs,ag (𝜶, ℎ)         5.1.1    ISL from Gaia-DR2 and Hipparcos
+                                                                        (10)
+                                                                                    With the transformations described in Section 3.4, it is possible
+     In the next sections we will first describe in detail the compu-               to calculate the irradiance produced at the top of the atmosphere
+tation of the extra-atmospheric radiance for each component, and                    in a given passband by each and every star in our catalogues, and
+thereafter the effect of the atmospheric attenuation and scattering.                then to compute the sky map of the integrated starlight by first (a)
+     Note that the different components of the radiance are usually                 adding these irradiances within small elementary patches of the sky,
+
+MNRAS 000, 1–15 (2020)
+6      E. Masana et al.
+and (b) converting them into radiances by dividing the irradiances
+by the solid angle (in sr) subtended by each patch. For that, the
+sky is first tessellated into 𝑁 pixels by using the HEALPix scheme
+(Górski et al. 2005). We used a resolution equal to 8 and therefore
+𝑁 = 786432 pixels of mean area 0.05245 square degrees (equivalent
+to 1.5979 10−5 sr), but the methodology could be applied to any
+desired HEALPix resolution.
+     For each pixel we have collected all the stars in Gaia-DR2
+and Hipparcos catalogues and added its irradiances for all the con-
+sidered passbands. However, there are more than 300 millions of
+faint sources without colour information in Gaia-DR2. In order
+to not lose these stars, we have assigned to them the mean 𝐺 BP -
+𝐺 RP colour of the stars in its surrounded area, allowing in this way
+                                                                            Figure 4. Ratio between flux in photons sec−1 in the 𝐺 band of faint stars
+the application of the transformation described in Section 3.4. The         (20 < 𝐺 < 27.5 mag) and bright stars (10.5 < 𝐺 < 21 mag) obtained
+in-band irradiances 𝐸 ∗ for each star are computed using equation 2         using the Besançon Galaxy Model.
+with the appropriate coefficients and colour given in Table 3.4.
+
+                                                                            Besançon Galaxy Model model in order to improve the accuracy of
+       𝑁p
+       ∑︁                                                                   our model.
+𝐸p =         𝐸 𝑘∗                                                   (11)
+       𝑘=1
+                                                                            5.2   Background galactic light
+where 𝐸 p stands for irradiance in a given band in the pixel 𝑝, and 𝑁p
+stands for the number of stars inside the pixel. This total irradiance      The diffuse galactic light (DGL) is the diffuse background radiation
+is divided by the solid angle Δ𝜔 subtended by the pixel to obtain           produced by the scattering of the starlight in the dust grains present
+the radiance outside the atmosphere from the ISL, 𝐿 ISL,p (𝑙, 𝑏) =          in the interstellar space. It contributes typically between 20 and 30
+𝐸 p /Δ𝜔, with (𝑙, 𝑏) the galactic coordinates of the center of the          per cent of the total integrated light from the Milky Way (Leinert
+pixel. Following the notation introduced in Section 4, with 𝐿 ∗𝑘 (𝜆)        et al. 1998).
+the contribution to the radiance at wavelength 𝜆 of the k-th star in              DGL is very difficult to map because it is masked by the light
+the pixel, 𝐿 ISL,p (𝑙, 𝑏) can be expressed as:                              coming from the unresolved stars and, for ground based observa-
+                                                                            tions, airglow and zodiacal light. Despite all this, several works to
+                    𝑁p ∫ ∞                                                  characterize and even model the DGL in the optical range have been
+                    ∑︁                                                      done. A simple estimation of the DGL can be done using the rela-
+𝐿 ISL,p (𝑙, 𝑏) =             𝐿 ∗𝑘 (𝜆) 𝑆(𝜆) 𝑑𝜆                       (12)
+                                                                            tion between the ISL and DGL intensities in a given line of sight.
+                    𝑘=1 0
+                                                                            It is supported by the fact that DGL is mainly originated from the
+      The integral in equation 12 can not be computed explicitly, as        forward scattering on interstellar grains, tracking in this way the
+we have not 𝐿 ∗𝑘 (𝜆) for each star. But it is equal to the flux in 𝐺 from   starlight in a given sky direction. Leinert et al. (1998) give the ratios
+Gaia-DR2 transformed to in-band irradiances expressed in W m−2 ,            DGL to ISL for different galactic latitudes based on Toller (1981).
+following equation 2 , and divided by the pixel solid angle, Δ𝜔.            A second and more accurate approach is to use the data from Pio-
+      Stars fainter than 𝐺 = 20.0 mag, the approximated limit of            neer probes (Arai et al. 2015). The Imaging Photopolarimeter (IPP)
+the Gaia − 𝐷 𝑅2 completeness, could contribute with some amount             instruments on Pioneer 10/11 collected data in blue (395 nm – 495
+of radiance to the ISL. We have used the Besançon Galaxy Model              nm) and red (590 nm – 690 nm) bands. The measured radiances at
+(Robin et al. 2003, 2012) in order to estimate this lost flux. The model    heliocentric distances greater than 3 AU are assumed as not affected
+provides a realistic description of the stellar content of the Milky        by the zodiacal light. After removing the contribution of the ISL
+Way, including its kinematic and dynamics, the mass distribution,           using stellar counts or synthetic models, it is possible to get the DGL
+the star-formation rate and evolution of different stellar populations.     plus the Extragalactic Background Light (the integrated radiation
+It has been used to simulate the stars in the Milky Way up to               from all light sources outside the Galaxy). A summary of the use
+𝐺 = 27.5 mag in a grid of patches between 0.25 and 1 square                 and limitations of this methodology can be found in Toller (1990).
+degree distributed in a 10x10 degrees grid in (𝑙, 𝑏) over the sky.                In this work, we have adopted a different approach. From the
+These stars have been classified in two groups: bright stars (10.5 <        early work of Laureĳs et al. (1987), several authors have pointed out
+𝐺 < 20.0 mag) and faint stars (21.0 < 𝐺 < 27.5 mag). The                    the relation between the diffuse emission of the dust at 100 𝜇m and
+stars with 𝐺 between 20.0 and 21.0 mag have been assigned to                its emission at visible wavelength. The relation can be written, using
+one group or another following a probability linear distribution that       the notation in Matsuoka et al. (2011) and Kawara et al. (2017), as:
+approximately reproduce the selection function of the Gaia-DR2
+catalogue. Then, the ratio between the total flux of both groups                                              2
+                                                                            𝐼 𝜈,𝑖 (DGL) = 𝑏 𝑖 𝐼 𝜈,100 − 𝑐 𝑖 𝐼 𝜈,100                              (13)
+was computed (Fig. 4). Only a few points on the galactic plane and
+around the galactic center have a contribution from faint stars > 3
+per cent. As we show in Section 8, the contribution of the Milky
+                                                                            𝐼 𝜈,100 = 𝐼 𝜈,SFD − 0.8 MJy sr−1                                     (14)
+Way to the total sky brightness could reach, under some conditions
+and in some lines of sight, the most important contributor to the total           where 𝐼 𝜈,100 is the spectral radiance at 100 𝜇m from the In-
+night sky brightness. So, we decided to correct the total radiance          terstellar Medium (ISM), 𝑏 𝑖 and 𝑐 𝑖 are free parameters, and 𝐼 𝜈,SFD
+𝐿 ISL,p (𝑙, 𝑏) by adding the contribution of the very faint stars not       is the 100 𝜇m spectral radiance from the diffuse emission map of
+present in Gaia-DR2, computed from the ratios obtained from the             Schlegel et al. (1998) (SFD hereafter). Equation 14 accounts for
+
+                                                                                                                           MNRAS 000, 1–15 (2020)
+                                                                                              Map of the natural sky brightness                     7
+the Extragalactic Background Light (EBL) that must be subtracted
+from the SFD map. The EBL emission at 100 𝜇m is ≈ 0.8 MJy sr−1
+(Matsuoka et al. 2011). Their optical and 100 𝜇m emissions are not
+correlated.
+      The negative quadratic term in equation 13 reflects the ob-
+served saturation in the DGL radiance when regions with high
+100 𝜇m emission become optically thick (Ienaka et al. 2013). The
+use of equation 13 is therefore limited to 𝐼 𝜈,SFD <50 MJy sr−1 . This
+restriction applies mainly to low galactic latitudes |𝑏| / 30◦ , where
+high 100 𝜇m emission at very optical thick regions are found. In this
+cases, equation 13 could give preposterous DGL radiances several
+times grater than ISL ones. To avoid this, we have imposed an upper
+limit in the DGL to ISL radiance ratio equal to 0.35, according with
+                                                                             Figure 5. Diffuse Galactic Light radiance in the 𝑉 Johnson passband.
+the highest values reported by Toller (1981).
+      Our computation of DGL is based on the 100 𝜇m spectral
+radiance SFD map. It is a combination of IRAS and COBE/DIRBE               with the angular distance to the Sun, with the exception of the anti-
+data, with a resolution of few arcminute. It is the main source to         solar point, where we find the gegenschein contribution caused by
+derive the dust temperature, opacity and extinction. Values are given      the backward scattering of the solar light. It also decreases with
+in MJy sr−1 (1MJy=10−20 W m−2 Hz−1 ). The zodiacal foreground              the heliocentric distance. The values for the optical emission (at
+emission and bright stars have been removed from the map, but not          𝜆 = 500 nm) of the zodiacal light at 1 A.U. were compiled by
+LMC, SMC and M31 extragalactic sources.                                    Levasseur-Regourd & Dumont (1980) and updated by Leinert et al.
+      The coefficients 𝑏 𝑖 and 𝑐 𝑖 are taken from Kawara et al. (2017),    (1998). Kwon et al. (2004) presents a new set of data, with a smaller
+who gives their values for several optical wavelengths from 0.23𝜇m         sky coverage near the Sun than the previous work. Both sets of data
+to 0.65𝜇m. This range of wavelengths almost fully covers the optical       have a high degree of agreement and offer confident values for the
+bands considered in this work, allowing the interpolation of the 𝑏 𝑖       zodiacal light brightness. In this work we have used the data given
+and 𝑐 𝑖 given in Kawara et al. (2017) for the whole range and therefore    in Leinert et al. (1998).
+the computation of the radiance of the DGL, 𝐿 DGL (𝜆), following                 The spectrum of the zodiacal light is slightly reddened with
+the same steps as for the ISL. The resultant map of the DGL in the         respect to the solar spectrum, and therefore a color correction must
+𝑉 band is shown in Fig. 5.                                                 be taken in to account when computing its radiance in other bands
+                                                                           different to 𝑉 . Leinert et al. (1998) accounts for the effect of the
+                                                                           color in the zodiacal light through the factor 𝑓co , a measure of the
+5.3   Extragalactic Background Light                                       quotient of the zodiacal light and the solar radiance, normalized at
+The Extragalactic Background Light (EBL) is a minor contributor            𝜆 = 500 nm, function of the wavelength and elongation (𝜖):
+to the sky brightness. EBL is the sum of all extragalactic sources,                              𝐿 zl (𝜆)/𝐿 (𝜆)
+mainly resolved and unresolved galaxies and intergalactic matter. It       𝑓co (𝜆, 𝜖) =                                                       (15)
+                                                                                           𝐿 zl (500)/𝐿 (500nm)
+is assumed as isotropic. Due to its low intensity, its observation and
+measurement is strongly disturbed by the zodiacal light and airglow.             From the values of 𝑓co (𝜆, 𝜖) in Leinert et al. (1998), the zodia-
+In spite of its low contribution, we have included ELB in our model,       cal light spectrum at 1 A.U. can be obtained from the solar spectrum:
+based on the data from Driver et al. (2016). In that paper, the EBL
+is derived for a wide range of wavelengths, including the 𝑈𝐵𝑉 𝐼                                                        𝐸 (𝜆)
+                                                                           𝐿 zl0 (𝜆, Λ, 𝛽) = 𝑓co (𝜆, 𝜖) 𝐿 zl0 (500)                           (16)
+bands, from a combination of wide and deep galaxy number-count                                                        𝐸 (500)
+data from the Galaxy And Mass Assembly, COSMOS/G10, Hubble
+Space Telescope (HST) Early Release Science, HST UVUDF, and                where 𝐸 is the STIS002 spectral irradiance of the Sun from the
+various near-, mid-, and far-IR data sets from ESO, Spitzer, and           CALSPEC library (Bohlin et al. 2014), and the elongation can be
+Herschel. We used the data of table 2 of the paper to interpolate at       computed from the ecliptic coordinates (Λ, 𝛽).
+any wavelengths in the optical range. With this procedure, we obtain            As in the previous sections, the in-band radiance 𝐿 zl (Λ, 𝛽) is
+a radiance of the EBL at the 𝑉 band equal to 1.1 nW m−2 sr−1 .             obtained by integrating 𝐿 zl (𝜆, Λ, 𝛽) multiplied by the photometric
+      The final map of the radiance in 𝑉 Johnson passband outside          passband transmission 𝑆(𝜆).
+the atmosphere including the integrated starlight, the diffuse galactic         The effect of the variation of the visual brightness of the zodi-
+light and the extragalactic background light is shown in Fig. 6. This      acal light with the heliocentric distance of the Earth 𝑟 (in A.U.) is
+data, together with the radiances for the 𝐺, scotopic and photopic         modelled (see Leinert et al. (1980)) by the factor 𝑓R = 𝑟 −2.3 .
+passbands, is available online. A sample of the data is shown in                Finally, the influence of the Earth position relative to the plane
+Table 3.                                                                   of the interplanetary dust cloud is also taken into account for high
+                                                                           ecliptic latitudes (|𝛽| ≥ 60◦ ). It introduces a sinusoidal variation
+                                                                           of ±10 per cent in the zodiacal light brightness, having the most
+                                                                           extreme values when Earth is above or below this plane, and mean
+                                                                           values at the nodes, placed at Ω = 96◦ (Leinert et al. 1998). This
+5.4   Zodiacal light                                                       factor 𝑓S takes the form:
+
+Zodiacal light is originated by the scattering of the Sun light in the                (
+dust particles near the ecliptic plane. It represents a significant term                  1 + 0.1 sin(ΛE − Ω),    if |𝛽| ≥ 60◦
+                                                                           𝑓S (𝛽) =                                                           (17)
+of the natural night sky brightness. The zodiacal light decreases                         1,                      otherwise
+
+MNRAS 000, 1–15 (2020)
+8      E. Masana et al.
+
+
+
+
+Figure 6. Sky map of the radiance outside the Earth atmosphere (integrated star light, diffuse galactic light and extragalactic background light) in the 𝑉 Johnson
+passband.
+
+
+
+Table 3. Radiances (W m−2 sr−1 ) outside the Earth atmosphere including the integrated starlight, the diffuse galactic light and the extragalactic background
+light for the 𝑉 Johnson, 𝐺, scotopic and photopic passbands. Only the first rows are showed. The full table is available online.
+
+                           HEALPix Id       𝑙gal ( ◦ )   𝑏gal ( ◦ )       𝐿V              𝐿G               𝐿Sco             𝐿Phot
+
+                                 0          45.000        0.149       6.31994 10−8   5.27586 10−7     5.81792 10−8      1.39854 10−7
+                                 1          45.176        0.298       8.43552 10−8   5.78342 10−7     8.25604 10−8      1.57852 10−7
+                                 2          44.824        0.298       7.02885 10−8   4.89853 10−7     6.72805 10−8      1.45569 10−7
+                                 3          45.000        0.448       9.13240 10−8   7.20925 10−7     8.42789 10−8      1.65076 10−7
+                                 4          45.352        0.448       9.30920 10−8   6.45215 10−7     8.92242 10−8      1.65972 10−7
+                                 5          45.527        0.597       1.78077 10−7   1.13703 10−6     1.69802 10−7      2.41774 10−7
+                                 6          45.176        0.597       7.68996 10−8   5.58962 10−7     7.35909 10−8      1.51565 10−7
+                                 7          45.352        0.746       1.09157 10−7   7.37083 10−7     1.07517 10−7      1.79872 10−7
+                                 8          44.648        0.448       7.04502 10−8   4.98284 10−7     6.72217 10−8      1.45749 10−7
+
+
+
+where ΛE is the ecliptic longitude of the Earth.                                     𝐿 𝛼 and 𝐿 𝛽 are also generated in the geocorona by fluorescence, but
+     The in-band zodiacal radiance outside the Earth atmosphere at                   they fall out our spectral range of interest. For a detailed analysis of
+a point of ecliptic coordinates (Λ, 𝛽) can then be expressed by:                     the complex processes involved in the airglow generation see Hart
+                                                                                     (2019a) or Noll et al. (2012).
+𝐿 zl (Λ, 𝛽) = 𝑓R 𝑓S (𝛽) 𝐿 zl0 (Λ, 𝛽)                                      (18)
+                                                                                           Airglow is a highly variable source of the natural night sky
+                                                                                     brightness. The variability of the emissions due to the different con-
+                                                                                     stituents of the airglow (atomic and molecular O2 , Na, OH, . . . ) at
+6   AIRGLOW
+                                                                                     different time scales (nightly, yearly, long term, . . . ) is thoroughly
+Aiglow is a faint light emission originated in the upper atmosphere.                 analyzed by Hart (2019a,b). For some of the main components it
+It is caused by chemiluminescence, i.e. the emission of light (lu-                   can reach 100 per cent (maximum minus minimum divided by the
+minescence) from the decay of excited states of the products of a                    median). Also, airglow depends on the solar activity cycle (Patat
+chemical reaction. In the case of the airglow, the chemiluminescence                 2008). Finally, the airglow emission could change with the geo-
+is triggered by the high-energy solar radiation. Airglow is emitted                  graphic latitude, specially for lines originating in the mesopause
+from several high altitude atmosphere layers, starting around 90 km                  (OH, O2 , Na I D, FeO or most of the green OI lines), and also with
+(mesopause), where the bright OI and OH emissions, together with                     geomagnetic latitude, in particular for ionospheric lines such as the
+fainter O2 and NaD emissions, concentrate. Between ≈ 250 km and                      OI lines at 630 and 636 nm. This makes the prediction of the actual
+≈ 300 km we found the emission of several OI transitions. The                        value of the airglow emission difficult to model, and it could be
+airglow spectrum in the visible wavelengths is dominated by the OI                   considered as a free parameter if comparisons with real measure-
+green line at 558 nm (see Hart (2019a)), the OI red lines at 630                     ments are done. The basic model described here is only intended to
+nm and 636 nm (both produced in the layer between 200 km and                         provide a reference value and it shall be judiciously applied to any
+300) and the FeO pseudo-continuum around 590 nm (Saran et al.                        particular observation.
+(2011), Unterguggenberger et al. (2017)). Finally, the hydrogen at                         The most common model for the airglow brightness, i.e. the in-
+geocorona contributes to the airglow in the 𝐻 𝛼 line. Other lines, like              band integrated airglow radiance 𝐿 ag (𝑧) at different zenith angles 𝑧,
+
+                                                                                                                                       MNRAS 000, 1–15 (2020)
+                                                                                              Map of the natural sky brightness                9
+is the one based on the factorization of the zenith brightness 𝐿 ag (0)
+and the zenith angle dependence given by the van Rhĳn function
+(Leinert et al. 1998):
+
+
+                    𝐿 ag (0)
+𝐿 ag (𝑧) =                        1                             (19)
+                   𝑅 2            2
+               1 − 𝑅+𝐻      𝑠𝑖𝑛2 𝑧
+
+where 𝑅 = 6378 km is the Earth radius and 𝐻 is the height above the
+Earth’s surface of an assumed thin homogeneously emitting layer
+responsible for airglow. Different values have been quoted in the
+literature for 𝐻. Here we adopt 𝐻 = 87 km (Hart 2019a).In general,
+the choice of 𝐻 is only crucial at high zenith angles, but we need        Figure 7. The airglow spectrum computed with the ESO’s SkyCalc web
+to bear in mind that, as mentioned above, different emissions are         interface for an altitude of 2640 m. Logarithm binning 𝜆/Δ𝜆 = 20000 and
+originating at different altitudes, and consequently, our choice of       Gaussian LSF convolution kernel (FWHM=10 bins).
+𝐻 could be inaccurate if strong emissions are originating at high
+altitude. For more accurate results, in particular in case of strong
+                                                                          the airglow emission is available. This issue will be discussed in
+line emissions at different heights, a more complex airglow model,
+                                                                          Section 8.1.
+beyond the van Rhĳn approximation with fixed H, should be used.
+      Some remarks should be made before applying this equation
+to our calculations. First, note that equation 19 is expressed in terms
+                                                                          7   ATMOSPHERIC ATTENUATION AND SCATTERING
+of in-band integrated radiances, 𝐿 ag (𝑧), not of spectral radiances
+𝐿 ag (𝜆, 𝑧), although it could be deemed approximately valid (with        In the previous sections we have described the contributions of the
+the same values for 𝑅 and 𝐻) for 𝐿 ag (𝜆, 𝑧). Second, the van Rhĳn        astrophysical sources to the night sky brightness. Although slightly
+formulation is meant to describe the at-the-layer radiance, 𝐿 ag (𝑧),     different models could be adopted for the background light or the
+as seen at zenith angles 𝑧 from the reference frame of an observer        zodiacal light, it is expected that the actual radiance outside the
+located at sea level (ℎ = 0 m). Strictly speaking, for observers lo-      Earth’s atmosphere does not differ significantly from the values
+cated at heights ℎ > 0 m this equation should be slightly modified,       given in this work. We have also discussed the contribution of the
+to take into account that regions of the airglow layer seen at zenith     airglow, a highly variable source that should be considered as a free
+angles 𝑧 from sea level will appear to be at somewhat larger angles       parameter of the model.
+𝑧 0 = 𝑧 0 (𝑧, ℎ), if seen by an observer at ℎ > 0 m. However, since             However, in order to obtain the local map of the night sky
+for ground-based observers ℎ is much smaller than 𝑅 and 𝐻 , this          brightness, we need to deal with the effects of the Earth atmosphere
+small correction can be ignored, and equation 19 can be used to de-       on the outside radiance. In particular, the effect of the atmospheric
+scribe the at-the-layer radiance in their particular reference frames,    attenuation and the scattering must to be added to the radiance com-
+irrespective from ℎ.                                                      ing from the astrophysical sources. Both effects are highly variable
+      The nadir-oriented spectral radiance at the layer, 𝐿 ag (𝜆, 0),     in time, since they strongly depend on the particular atmospheric
+can be determined by observational measurements or from syn-              conditions at the place and time of the observation. For the numer-
+thetic models. In the case of observational determinations, as in         ical examples presented in Section 8 of this work we adopted some
+Hart (2019a), some other sky radiance components can contribute           standard values for the main atmospheric parameters. Different at-
+to some extent to the continuum value. For calculating the results        mospheric states will give rise to different results.
+presented in Section 8 of this work we have used the Cerro Paranal              The spectral radiance is modified by the terrestrial atmosphere
+Advanced Sky Model (Noll et al. 2012 and Jones et al. 2013) to            by means of two interrelated processes. On the one hand, the radi-
+get a synthetic airglow line and continuum emission spectrum. The         ance propagating toward the observer is attenuated by absorption
+spectrum, computed from ESO’s SkyCalc web interface, is calcu-            and scattering by the atmospheric constituents. On the other hand,
+lated for the Cerro Paranal altitude (2640 m above the sea level)         some amount of light initially propagating in different directions
+in the wavelength range from 350 nm to 1050 nm. For a reference           gets scattered into the observer’s line of sight, being added to the
+spectrum, we set the value of the Monthly Averaged Solar Radio            recorded brightness. These two opposite effects stem from the same
+Flux equal to 100 sfu (1 sfu = 10−22 W m−2 s−1 ), the approximate         basic interaction processes at the atomic and molecular levels.
+average value in the period 2009-2020 (one solar cycle) according to            The attenuation of a beam along an atmospheric path of length
+the data of the Canadian Space Weather Forecast Centre (CSWFC).           𝑑 can be expressed in terms of the optical thickness 𝜏(𝑑) or, equiv-
+This value can be set to other value for any specific application of      alently, of the transmittance 𝑇 (𝑑), as:
+the model. The out-coming spectrum is shown in Fig. 7. After cor-
+recting for the vertical atmospheric transmittance at Cerro Paranal       𝐿 (𝑑) = 𝐿 (0) 𝑒 −𝜏 (𝑑) = 𝐿 (0) 𝑇 (𝑑)                              (21)
+Observatory, 𝑇 CPO (𝜆, 0; ℎ0 ), also provided by the ESO’s SkyCalc             where 𝐿 (0) is the initial radiance and 𝐿 (𝑑) the radiance after
+tool, we can determine the airglow radiance at the emission layer:        travelling the distance 𝑑.
+                                                                               Henceforth we closely follow the formulation by Kocifaj
+                   CPO
+                                                                          (2007). Let us denote by 𝑘 ext (ℎ 0 ) the volume extinction coefficient
+𝐿 layer (𝜆, 0) = 𝐿 ag  (𝜆, 0; ℎ0 )/𝑇 CPO (𝜆, 0; ℎ0 )              (20)    at height ℎ 0 above sea level, due to aerosols (A) and molecules (M),
+                                                                          such that:
+      As stated above, the final spectral airglow radiance is highly
+spatially and temporally variable and usually it should be considered
+as a free parameter. Its value could be set if more information about     𝑘 ext (ℎ 0 ) = 𝑘 ext
+                                                                                           𝑀 0          𝐴
+                                                                                               (ℎ ) + 𝑘 ext (ℎ 0 )                          (22)
+
+MNRAS 000, 1–15 (2020)
+10        E. Masana et al.
+    (which of course are wavelength-dependent). For a layered at-                          And the overall atmospheric attenuation, from ℎ1 = ℎ to ℎ2 =
+mosphere as implicitly assumed in equation 21, the optical thickness                  ∞ is:
+appearing in equation 22 can be computed as:
+                                                                                                       n                                                  o
+                              ∫ ℎ2                                                    𝑇 (𝑧, 𝜆; ℎ) = exp −𝑀 𝑀 (𝑧) 𝜏0𝑀 (𝜆) 𝑒 −ℎ/ℎm −𝑀 𝐴 (𝑧) 𝜏0𝐴 (𝜆) 𝑒 −ℎ/ℎa
+𝜏(𝑑) = 𝜏(ℎ1 , ℎ2 ) =                  𝑘 ext (ℎ 0 ) 𝑑ℎ 0                        (23)                                                                         (29)
+                                ℎ1
+                                                                                          For the airmass we use the expression of Kasten & Young
+      where 𝑑ℎ 0 is a function of the trajectory followed by the light                (1989), defined for all zenithal distances as:
+rays. Under the assumption of nearly-rectilinear propagation be-
+tween atmospheric layers, at an angle 𝑧 with respect to the local                                                 1
+zenith, we can write: 𝑑ℎ 0 = 𝑀 𝑀 (𝑧) 𝑑ℎ, and 𝑑ℎ 0 = 𝑀 𝐴 (𝑧) 𝑑ℎ,                       𝑀 (𝑧) =                                                               (30)
+                                                                                                cos(𝑧) + 0.50572 (96.07995 − 𝑧) −1.6364
+where 𝑀 𝑀 (𝑧) and 𝑀 𝐴 (𝑧) are the molecular and aerosol airmasses,
+respectively, corresponding to 𝑧, and 𝑑ℎ is measured along the ver-                   with 𝑧 in degrees.
+tical. Then:                                                                                Light from all other sky directions is also absorbed and scat-
+                                                                                      tered. When interacting with the atmospheric constituents located
+                                                                                      along the line of sight a fraction of this light gets scattered into the
+                             ∫ ℎ2                             ∫ ℎ2
+                                                                                      observer’s field of view, adding to the detected radiance. Denot-
+𝜏(ℎ1 , ℎ2 ) = 𝑀 𝑀 (𝑧)                  𝑀
+                                     𝑘 ext (ℎ) 𝑑ℎ + 𝑀 𝐴 (𝑧)            𝐴
+                                                                     𝑘 ext (ℎ) 𝑑ℎ
+                              ℎ1                               ℎ1                     ing by 𝐿 0 (𝜆, 𝜶s ) the extra-atmospheric radiance from a differential
+                                                                               (24)   patch of the sky of solid angle 𝑑𝜔 around the generic direction 𝜶s ,
+                                                                                      the total radiance scattered into the observer line of sight, 𝐿 s (𝜆, 𝜶, ℎ)
+     Under the assumption of exponential number density profiles                      can be calculated as
+for molecules and aerosols, the extinction coefficients take the form:
+                                                                                                        ∫
+                                                                                      𝐿 s (𝜆, 𝜶, ℎ) =       Ψ(𝜆, 𝜶, 𝜶s , ℎ) 𝐿 0 (𝜆, 𝜶s ) 𝑑𝜔                 (31)
+              𝜏0𝑀                              𝜏𝐴                                                       Ω
+  𝑀
+𝑘 ext (ℎ) =         𝑒 −ℎ/ℎm ;        𝐴
+                                   𝑘 ext (ℎ) = 0 𝑒 −ℎ/ℎa                       (25)   where Ψ(𝜆, 𝜶, 𝜶s , ℎ) is the function describing the spectral radiance
+              ℎm                               ℎa
+                                                                                      scattered toward the observer along the direction 𝜶, per unit 𝑑𝜔,
+where 𝜏0𝑀 and 𝜏0𝐴 are the (wavelength-dependent) molecular and                        due to a unit amplitude radiant source located at 𝜶s (all directions
+aerosol optical thicknesses of the whole atmosphere, measured                         measured in the observer reference frame). The integral is extended
+along a vertical path (𝑧=0), for which 𝑀 𝑀 (0) = 𝑀 𝐴 (0) = 1, and                     to the whole hemisphere above the observer, Ω. For this work we
+ℎm and ℎa are the molecular and aerosol scale heights, respectively.                  have used the Kocifaj-Kránicz Ψ(𝜆, 𝜶, 𝜶s , ℎ) described in equa-
+For our present calculations we have taken ℎm = 8 km and ℎa =1.54                     tion (18) of Kocifaj & Kránicz (2011) with an effective scattering
+km.                                                                                   phase function composed of aerosol and molecular (Rayleigh) com-
+     The molecular - Rayleigh component 𝜏0𝑀 (𝜆) can be approxi-                       ponents weighted by the corresponding optical depths. The aerosol
+mated analytically (Teillet 1990), with 𝜆 in 𝜇m, by:                                  scattering phase function is described by a Henyey-Greenstein func-
+                                                                                      tion with asymmetry parameter 𝑔 =0.90. The aerosol and molecular
+                                                                                      albedos have been set to 0.85 and 1, respectively. As indicated above
+𝜏0𝑀 (𝜆) = 0.00879 𝜆−4.09                                                       (26)   regarding the aerosol optical depth, these particular values are used
+                                                                                      to provide the examples shown in Section 8. Better estimations of
+      And the aerosol component by:                                                   the natural night sky brightness for a given place and time could be
+                                                                                      obtained by using the appropriate local values.
+                        𝜆  −𝛼                                                            The above formulation, adopted for the Gaia-Hipparcos map,
+𝜏0𝐴 (𝜆) = 𝜏0𝐴 (𝜆0 )                                                            (27)
+                        𝜆0                                                            requires performing an integration over the whole celestial hemi-
+                                                                                      sphere for every direction of observation, 𝜶. Several simpler but
+being 𝛼 the Ångstrom exponent.                                                        less accurate approaches have been proposed in the literature to
+     Data on atmospheric aerosols (aerosol optical depth and                          account for the radiance scattered into the line of sight without cal-
+Ångstrom exponent) can be obtained from the AERONET network                                                                                         𝑀 /𝐴
+                                                                                      culating this integral. One of them is based on replacing 𝜏0       (𝜆)
+https://aeronet.gsfc.nasa.gov. For the results presented be-                                                                             𝑀 /𝐴          𝑀 /𝐴
+                                                                                      in equation 29 by an effective optical depth 𝜏0,eff (𝜆) = 𝛾 𝜏0     (𝜆)
+low, we chose 𝜏0𝐴 (550 nm) = 0.2 and 𝛼 = 1. The choice of other val-
+ues will affect the resulting night sky brightness, especially at high                with 𝛾 < 1. The value of 𝛾 depends on the aerosol albedo and
+zenith angles, where the effect of atmospheric attenuation is more                    asymmetry parameter, and typical values are in the range 0.5-0.9
+significant. For a highly accurate modelling, it is recommended to                    (Hong et al. 1998). This is the approach used for diffuse sources in
+use the available local values.                                                       Duriscoe (2013), with 𝛾 = 0.75, based on the empirical results of
+     The airmasses, at a first approximation, do not depend on                        Kwon (1989). It can be a practical option for obtaining reasonably
+wavelength. Then, the spectral attenuation across a path at zenith                    accurate results when computing time is a constraint, especially if
+angle 𝑧, between the layers at ℎ1 and ℎ2 is:                                          the night sky brightness is evaluated in sky pixels of sufficient size
+                                                                                      to spatially average the contributions of the brightest stars.
+                           n
+𝑇 (𝑧, 𝜆; ℎ1 , ℎ2 ) =    exp − 𝑀 𝑀 (𝑧) 𝜏0𝑀 (𝜆) [𝑒 −ℎ1 /ℎm − 𝑒 −ℎ2 /ℎm ]
+                                                                        o             8   RESULTS
+                              −𝑀 𝐴 (𝑧) 𝜏0𝐴 (𝜆) [𝑒 −ℎ1 /ℎa − 𝑒 −ℎ2 /ℎa ]
+                                                                                      In this section we outline some applications of the GAMBONS
+                                                                               (28)   model. The examples presented here have been calculated for par-
+
+                                                                                                                                        MNRAS 000, 1–15 (2020)
+                                                                                               Map of the natural sky brightness                      11
+
+
+
+
+                                                                                                                     0                 0
+Figure 8. Comparison of GAMBONS maps (left) and SQC images (right) in 𝑉 Johnson passband for Senyús (𝜆 = 1◦ 12 18” E, 𝜙 = 42◦ 13 52” N, h=1142 m,
+Catalonia, Spain). The colour scale represents the sky brightness in Johnson V mag arcsec−2 . Bright patches near the horizon in the SQC images are due to
+light pollution. Top: 2018 August 10, 21:46 UT. Bottom: 2019 March 23, 20:28 UT.
+
+
+ticular choices of the atmospheric parameters (e.g. aerosol optical             𝑚 V magnitudes per square arcsecond if each square arcsecond of
+depth) and airglow zenith radiance. Quantitative comparisons with               its visual field gives rise -at the entrance pupil of the observing
+field measurements must take into account the actual state of the               instrument- to the same irradiance a star of magnitude 𝑚 = 𝑚 V
+atmosphere and the airglow at the precise time of taking them.                  would produce Bará et al. (2020). In this section we use the 𝑉 band
+      All-sky maps like the ones described below can be computed                as defined in Section 3.2. The magnitudes per square arcsecond are
+for any location and time and freely downloaded from the GAM-                   then calculated from the in-band radiances 𝐿 (in W m−2 sr−1 ) as
+BONS website (http://gambons.fqa.ub.edu).
+                                                                                𝑚 V = −2.5 𝑙𝑜𝑔10 (𝐿/𝐿 r )                                            (32)
+
+                                                                                with 𝐿 r = 143.1685 W m−2 sr−1 as indicated in Table 2.
+8.1   Comparison with all-sky images
+                                                                                      For human visual observations, the quantity of choice is the
+As a first application, the GAMBONS model has been used to ob-                  luminance, measured in SI units cd m−2 , corresponding to the pho-
+tain all-sky maps of the brightness of the natural night sky. These             topic, mesopic, or scotopic adaptation states of the eye.
+maps provide a realistic description of what one can expect to ob-                    The all-sky images captured with some specific devices can
+serve in pristine locations free from light pollution sources, under            be compared with the GAMBONS maps. One of these devices is
+different atmospheric conditions. The multi-band capability of the              the Sky Quality Camera (SQC) from Euromix Ltd. (Slovenia), a
+GAMBONS approach allows to generate all-sky images in several                   commercial DSLR (Digital Single-Lens Reflex) camera with fish-
+bands.                                                                          eye lens to evaluate the night sky brightness in the whole sky. This
+      The maps presented in this section were calculated for different          kind of devices are a versatile solution to measure the night sky
+photometric bands and are displayed in different units. In light                brightness (see Hänel et al. (2018)), providing directional informa-
+pollution studies it is still frequent to work in the classical Johnson         tion. The SQC software allows processing raw all-sky images and
+𝑉 band, reporting the brightness (i.e., the in-band radiances) in               provides different products, including calibrated data in the 𝑉 band
+the logarithmic scale of magnitudes per square arcsecond. Let us                (Jechow et al. 2018) or (Vandersteen et al. 2020)). In Fig. 8 we show
+remind that a region of the sky is said to have a brightness of                 the comparison of two of those images with our model. The images
+
+MNRAS 000, 1–15 (2020)
+12      E. Masana et al.
+
+                                                                         Table 4. Mean contributions to zenith natural night sky brightness for a
+                                                                         latitude equal to 40° N.
+
+                                                                               Component                        Mean radiances     Percentage
+                                                                                                                (nW m−2 sr−1 )        (%)
+
+                                                                               Airglow                               165             47.7
+                                                                               Zodiacal Light                         95             27.5
+                                                                               Integrated Star Light                  75             21.7
+                                                                               Diffuse Galactic Light                 10              2.9
+                                                                               Extragalactic Background Light        0.8             ≈ 0.2
+
+
+                                                                         amount of artificial light polluting the night sky. As in the previous
+                                                                         case, it requires the fitting of the parameters not available from direct
+                                                                         measurements, as e.g. the airglow, and in some cases the aerosol
+                                                                         properties, if they are unknown. The fit could be laborious due to
+                                                                         the complex spatial features of the actual airglow and attenuation.
+                                                                         The model can be easily extended to other photometric bands used
+                                                                         in light pollution studies, as e.g. the SQM and TESS-W (Bará et al.
+                                                                         2019) or RGB (Sánchez de Miguel et al. 2019; Kolláth et al. 2020).
+                                                                         Both topics will be addressed in forthcoming papers. By way of
+                                                                         example, in Fig. 9 we show the visual scotopic and photopic all
+                                                                         sky maps for the same location and date. They are expressed in
+                                                                         luminance units 𝜇cd m−2 .
+
+
+                                                                         8.2    Relative contributions to the night sky brightness
+                                                                         The model allows to compute the expected contribution of the dif-
+                                                                         ferent sources (ISL, DGL+ELB, zodiacal light and airglow) to the
+                                                                         total night sky brightness (moonless and cloudless) under different
+                                                                         conditions (i.e. different locations, times or airglow intensities). The
+                                                                         contribution also depends on the extent of the field of view that we
+                                                                         consider. We refer here as zenith values to the average radiance in
+                                                                         a circular region of radius 10 degrees around the zenith with no
+Figure 9. All sky luminance map (𝜇cd m−2 ) for observers with scotopic
+                                                                         weights applied to the different points.
+(top) and photopic (bottom) luminance adaptation. 2019 March 23, 20:28
+                       0                 0                                     We have run the model for a mid latitude location (𝜙 = 40◦ )
+TU, Senyús (𝜆 = 1◦ 12 18” E, 𝜙 = 42◦ 13 52” N, h=1142 m, Catalonia,
+Spain).                                                                  and the atmospheric conditions given in Section 7 and the reference
+                                                                         (constant) airglow spectrum described in Section 6, and averaged
+                                                                         the contribution of the different sources over a year. The model
+                                                                 0
+were taken by one of the authors (SJR) from Senyús (𝜆 = 1◦ 12 18”        was run in one hour intervals during the astronomical night (i.e.
+               0
+E, 𝜙 = 42◦ 13 52” N, h=1142 m), a pristine dark site with very low       Sun more than 18 degrees below the horizon). The result for the
+light pollution near the Montsec Protected Area (Catalonia, Spain)       𝑉 band is shown in Table 4. Note that these values are sensitive to
+at two different epochs. The agreement between the SQC data and          the airglow intensity, which is highly variable.
+the model is fairly good. The main features of the sky (zodiacal               The contributions also depend on the observer latitude, as
+light, clearly visible in the image of the bottom panel in the West      shown in Fig. 10. Zodiacal light has a larger impact in locations
+direction, or Milky way) in these SQC images are coincident with         close to the Equator when we observe near the zenith, as the plane
+those predicted by GAMBONS.                                              of the ecliptic reaches greater heights above the horizon at these
+      Note that this is a qualitative comparison. As mentioned in        latitudes.
+Section 6, the radiance of the airglow is very variable both in short          Finally, the radiances are also a function of the observation
+and large time scales, and for many practical applications it may be     time. The presence or absence of the Milky Way and the height of
+considered as a free parameter. We have used the value of the Solar      the ecliptic above the horizon are the two main factors that modulate
+Radio Flux from the Canadian Space Weather Forecast Centre to            the relative contributions to the sky brightness throughout the year.
+get the airglow spectra for the both epochs, but it could not account    As shown in Fig. 11, for the midnight radiance around the zenith
+for local or very short variations of the airglow radiance. The same     for an observer at mid latitudes, the Milky Way could become the
+applies to the atmospheric parameters related with the attenuation.      brightness component. As it can be observed in both figures, we
+After some tests, the best match is obtained with 𝜏0𝐴 = 0.15 and         assume a constant airglow radiance, regardless of the location and
+𝛼 = 1. Furthermore, SQC images record light pollution, and its           time.
+𝑉 band could not coincide with the 𝑉 Johnson band used in this
+work, as it is derived from the RGB image taken with a DSLR
+                                                                         8.3    Seasonal variation of the zenith sky brightness
+camera. This could introduce some differences between SQC and
+GAMBONS values, function of the colour of the sky.                       For a given location, the natural night sky brightness is highly
+      The GAMBONS model can also be used to determine the                dependent on the observing time. As we have already mentioned, the
+
+                                                                                                                       MNRAS 000, 1–15 (2020)
+                                                                                                  Map of the natural sky brightness                          13
+
+
+
+
+                                                                                  Figure 12. Variation of the natural night sky brightness (magV arcsec−2 at
+                                                                                  zenith) along the year for an observer at 𝜙 = 40◦ and h=1000 m.a.s.l. Note
+                                                                                  that the colour scale is zoomed with regard to Fig. 8.
+
+
+
+
+Figure 10. Annual average radiance at midnight in the Johnson 𝑉 band at
+zenith for the different contributors to the natural sky brightness as function
+of the observer latitude.
+
+
+
+
+                                                                                  Figure 13. Darkest value of the natural night sky brightness (in magV
+                                                                                  arcsec−2 ) as a function of the latitude for three different fields of view: 10
+                                                                                  degrees around the zenith (zenith angle 𝑧 = (0, 10)); 30 degrees around the
+                                                                                  zenith (𝑧 = (0, 30)); and all-sky (𝑧 = (0, 90)). The atmospheric and airglow
+                                                                                  conditions are the ones assumed in this section.
+
+
+
+Figure 11. Midnight radiance at zenith in the Johnson 𝑉 band for the              8.4   How dark are the darkest natural night skies?
+different contributors to the natural sky brightness as function of the day of
+                                                                                  There might be a question about the darkest value the natural night
+the year for an observer at latitude equal to 40° N.
+                                                                                  sky can attain, in absence of any source of artificial light pollution.
+                                                                                  This value is significant for light pollution studies, as it establishes
+                                                                                  an upper limit to the actual measurements of the sky darkness.
+                                                                                  Darker measurements could indicate higher atmospheric attenu-
+presence or absence of the Milky Way or the altitude of the ecliptic              ation or sporadic lower airglow radiances, not necessarily being
+plane above the horizon strongly determine the brightness of the sky.             indicative of less polluted (’darker’) skies. The darkest value of the
+We must bear this in mind when trying to characterize the darkness                zenith natural night sky depends on the observer latitude and the
+of a given place. According to our model, for zenith measurements,                time of observation, as well as on the atmospheric conditions, al-
+the natural variation of the night sky brightness along the year due              titude of the observer above sea level, and airglow intensity. Due
+to the variation of the astrophysical contributions can reach more                to attenuation, less stars are expected to be perceived from sites at
+than 0.6 magnitudes. As an example, Fig. 12 shows the variation                   lower altitudes above sea level, as well as at higher zenith angles,
+of the 𝑉 magnitude around the zenith (i.e. a 10 degrees circular                  as recently analyzed in Cinzano & Falchi (2020). For a given lati-
+region around it) for an observer at 𝜙 = 40° latitude and h=1000                  tude, using our model (with the particular airglow and atmospheric
+m.a.s.l. The figure plots only the times when the height of the Sun               conditions assumed in this section), we are able to determine the
+above the horizon is < −18°. The presence of the Milky Way in                     minimum value of the night sky brightness (i.e. the darkest sky at
+two different epochs of the year is clearly visible. The zodiacal light           a given latitude). It is shown in Fig. 13. The darkest skies (aver-
+is also modulated by the position of the Earth above the ecliptic                 aged over 10 degrees around the zenith) are found at mid-latitudes
+plane and the Sun–Earth distance. The variation is smoother if a                  in both hemispheres. The presence of the ecliptic plane near the
+wider area of the sky is considered. But even for relatively large                zenith for observers near the Equator prevents them to reach the
+fields of view of tens of degrees, the variation of the natural night             darkest values. This effect almost disappears if we considered the
+sky brightness is up to several tenths of magV arcsec−2 . Again, we               full sky dome, but it is well visible even for a wide field of view
+consider constant airglow.                                                        (0° < 𝑧 < 30°).
+
+MNRAS 000, 1–15 (2020)
+14      E. Masana et al.
+9    CONCLUSIONS                                                           DATA AVAILABILITY
+We present GAMBONS (the GAia Map of the Brightness Of the                  The data underlying this article are available in the article and in its
+Natural Sky) model of the natural night sky brightness. The model          online supplementary material.
+considers each of the contributors to the sky brightness (i.e. the in-
+tegrated star light, the diffuse galactic light, the extragalactic back-
+ground light, the zodiacal light and the airglow), plus the atmo-
+                                                                           REFERENCES
+spheric attenuation and scattering into the field-of-view. The main
+novelty with respect to previous models is the use of the Gaia-            Arai T., et al., 2015, ApJ, 806, 69
+DR2 catalogue to evaluate the integrated star light. Furthermore,          Aubé M., Franchomme-Fossé L., Robert-Staehler P., Houle V., 2005, in At-
+the photometric data in Gaia-DR2 (𝐺, 𝐺 BP and 𝐺 RP bands) allow                mospheric and Environmental Remote Sensing Data Processing and Uti-
+                                                                               lization: Numerical Atmospheric Prediction and Environmental Moni-
+to transform from Gaia photon fluxes to radiances in any other
+                                                                               toring. p. 589012
+photometric band. In this way, GAMBONS becomes a multi-band
+                                                                           Aubé M., Simoneau A., Wainscoat R., Nelson L., 2018, Monthly Notices of
+model to study the natural night sky brightness.                               the Royal Astronomical Society, 478, 1776
+      In particular, although it amounts less than the 3 per cent of the   Bahcall J. N., Soneira R. M., 1980, ApJS, 44, 73
+sky brightness, we have put an effort to evaluate the contribution of      Bará S., Tapia C., Zamorano J., 2019, Sensors, 19, 1336
+the astrophysical diffuse light (diffuse galactic light plus extragalac-   Bará S., Aubé M., Barentine J., Zamorano J., 2020, MNRAS, 493, 2429
+tic background light), by using the relation between the emission at       Benn C. R., Ellison S. L., 1998, New Astron. Rev., 42, 503
+100𝜇m and the optical emission. The spectrum template of the air-          Berry R. L., 1976, Journal of the Royal Astronomical Society of Canada,
+glow used by GAMBONS is based on the Cerro Paranal Advanced                    70, 97
+Sky Model, through the ESO SkyCalc tool.                                   Bessell M., Murphy S., 2012, PASP, 124, 140
+                                                                           Bohlin R. C., Gilliland R. L., 2004, AJ, 127, 3508
+      Two highly variable inputs to the model are the absolute zenith
+                                                                           Bohlin R. C., Gordon K. D., Tremblay P. E., 2014, PASP, 126, 711
+value of the airglow radiance and the aerosol properties at the time
+                                                                           CIE 1951, Proceedings of the Commission Internationale de l’Éclairage,
+of observation. They vary from place to place and in different time            Vol. 1, Sec 4; Vol 3, p. 37, Bureau Central de la CIE, Paris
+scales. Information on aerosol properties at a large network of mon-       CIE 1990, Commission Internationale de l’Éclairage 1988 2· Spectral Lu-
+itoring sites worldwide can be obtained from AERONET.                          minous Efficiency Function for Photopic Vision
+      GAMBONS is expected to enable multiple applications in the           CIE 2010, Commission Internationale de l’Éclairage. Recommended system
+study and characterization of the natural night sky brightness. We             for mesopic photometry based on visual performance.
+have pointed out several of them. In particular we have shown              Cinzano P., Falchi F., 2012, MNRAS, 427, 3337
+the variation of the sky darkness as function of the latitude of           Cinzano P., Falchi F., 2020, J. Quant. Spectrosc. Radiative Transfer, 253,
+the observer and time, as well as the variation of the contribution            107059
+                                                                           Cinzano P., Falchi F., Elvidge C. D., 2001, MNRAS, 328, 689
+of the different sources of natural light with these two variables.
+                                                                           Driver S. P., et al., 2016, ApJ, 827, 108
+Furthermore, GAMBONS could help, if reliable determinations                Duriscoe D. M., 2013, PASP, 125, 1370
+of airglow intensity and atmospheric conditions are available, to          ESA 1997, The HIPPARCOS and TYCHO catalogues. Astrometric and
+establish a reference value of the sky darkness, for any given location        photometric star catalogues derived from the ESA HIPPARCOS Space
+in a moonless and cloudless night, against which to evaluate the               Astrometry Mission. ESA Special Publication Vol. 1200
+measurements reported by the observers. In a forthcoming paper             Evans D. W., et al., 2018, A&A, 616, A4
+we will deal with the use of GAMBONS to remove the natural night           Falchi F., et al., 2016, Science Advances, 2, e1600377
+sky brightness from the raw all-sky images in order to quantitatively      Gaia Collaboration et al., 2016, A&A, 595, A1
+estimate the levels of light pollution, and to put to the test the         Gaia Collaboration et al., 2018, A&A, 616, A1
+predictions obtained from models of atmospheric propagation of             Garstang R. H., 1986, PASP, 98, 364
+                                                                           Garstang R. H., 1989, PASP, 101, 306
+artificial light at night.
+                                                                           Garstang R. H., 1991, PASP, 103, 1109
+      GAMBONS and the data related are accessible via web at               Górski K. M., Hivon E., Banday A. J., Wand elt B. D., Hansen F. K.,
+http://gambons.fqa.ub.edu.                                                     Reinecke M., Bartelmann M., 2005, ApJ, 622, 759
+                                                                           Green R. M., 1985, Spherical Astronomy
+                                                                           Hänel A., et al., 2018, J. Quant. Spectrosc. Radiative Transfer, 205, 278
+                                                                           Hart M., 2019a, PASP, 131, 015003
+                                                                           Hart M., 2019b, AJ, 157, 221
+                                                                           Hong S. S., Kwon S. M., Park Y. S., Park C., 1998, Earth, Planets, and
+ACKNOWLEDGEMENTS                                                               Space, 50, 487
+                                                                           Ienaka N., Kawara K., Matsuoka Y., Sameshima H., Oyabu S., Tsujimoto
+We thank Dr. M. Hart for kindly providing the airglow spectra                  T., Peterson B. A., 2013, ApJ, 767, 80
+taken at Apache Point Observatory. We thank the reviewer for their         Jechow A., Ribas S. J., Domingo R. C., HÃ¶lker F., KollÃ¡th Z., Kyba C. C.,
+thorough and useful comments.                                                  2018, Journal of Quantitative Spectroscopy and Radiative Transfer, 209,
+     This work was supported by the MINECO (Spanish                            212
+Ministry of Economy) through grant RTI2018-095076-B-C21                    Johnson H. L., 1963, Photometric Systems. p. 204
+                                                                           Jones A., Noll S., Kausch W., Szyszka C., Kimeswenger S., 2013, A&A,
+(MINECO/FEDER, UE). EM and JMC acknowledges financial sup-
+                                                                               560, A91
+port from the State Agency for Research of the Spanish Ministry
+                                                                           Jordi C., et al., 2010, A&A, 523, A48
+of Science and Innovation through the “Unit of Excellence María            Kasten F., Young A. T., 1989, Appl. Opt., 28, 4735
+de Maeztu 2020-2023” award to the Institute of Cosmos Sciences             Kawara K., Matsuoka Y., Sano K., Brand t T. D., Sameshima H., Tsumura
+(CEX2019-000918-M). SB acknowledges Xunta de Galicia, grant                    K., Oyabu S., Ienaka N., 2017, PASJ, 69, 31
+ED431B 2020/29. SJR thanks Cal Joanet family for allowing him to           Kocifaj M., 2007, Applied optics, 46, 3013
+take SQC measurements from their home in the village of Senyús.            Kocifaj M., 2018, J. Quant. Spectrosc. Radiative Transfer, 206, 260
+
+                                                                                                                           MNRAS 000, 1–15 (2020)
+                                                                              Map of the natural sky brightness   15
+Kocifaj M., Kránicz B., 2011, Lighting Research & Technology, 43, 497
+Kolláth Z., Cool A., Jechow A., Kolláth K., Száz D., Tong K. P., 2020,
+     J. Quant. Spectrosc. Radiative Transfer, 253, 107162
+Kwon S. M., 1989, Journal of Korean Astronomical Society, 22, 141
+Kwon S. M., Hong S. S., Weinberg J. L., 2004, New Astron., 10, 91
+Laureĳs R. J., Mattila K., Schnur G., 1987, A&A, 184, 269
+Leinert C., Richter I., Pitz E., Hanner M., 1980, in Halliday I., McIntosh
+     B. A., eds, Vol. 90, Solid Particles in the Solar System. pp 15–18
+Leinert C., et al., 1998, A&AS, 127, 1
+Levasseur-Regourd A. C., Dumont R., 1980, A&A, 84, 277
+Maiz Apellaniz J., Weiler M., 2018, VizieR Online Data Catalog, pp
+     J/A+A/619/A180
+Marrese P. M., Marinoni S., Fabrizio M., Altavilla G., 2019, A&A, 621,
+     A144
+Matsuoka Y., Ienaka N., Kawara K., Oyabu S., 2011, ApJ, 736, 119
+Melchior A. L., Combes F., Gould A., 2007, A&A, 462, 965
+Noll S., Kausch W., Barden M., Jones A. M., Szyszka C., Kimeswenger S.,
+     Vinther J., 2012, A&A, 543, A92
+Patat F., 2008, A&A, 481.2, 575
+Roach F. E., Gordon J. L., 1973, The Light of the Night Sky
+Robin A. C., Reylé C., Derrière S., Picaud S., 2003, A&A, 409, 523
+Robin A. C., Marshall D. J., Schultheis M., Reylé C., 2012, A&A, 538, A106
+Sánchez de Miguel A., Kyba C., Aubé M., Zamorano J., Cardiel N., Tapia
+     C., Bennie J., Gaston K. J., 2019, Remote Sensing of Environment, 224,
+     92–103
+Saran D. V., Slanger T. G., Feng W., Plane J. M. C., 2011, Journal of
+     Geophysical Research (Atmospheres), 116, D12303
+Schlegel D. J., Finkbeiner D. P., Davis M., 1998, ApJ, 500, 525
+Teillet P. M., 1990, Appl. Opt., 29, 1897
+Toller G. N., 1981, PhD thesis, State University of New York, Stony Brook.
+Toller G. N., 1990, in Bowyer S., Leinert C., eds, IAU Symposium Vol. 139,
+     The Galactic and Extragalactic Background Radiation. p. 21
+Treanor P. J., 1973, The Observatory, 93, 117
+Turnrose B. E., 1974, PASP, 86, 545
+Unterguggenberger S., Noll S., Feng W., Plane J. M. C., Kausch W.,
+     Kimeswenger S., Jones A., Moehler S., 2017, Atmospheric Chemistry
+     & Physics, 17, 4177
+Vandersteen J., Kark S., Sorrell K., Levin N., 2020, Remote Sensing, 12,
+     1785
+Weiler M., 2018, A&A, 617, A138
+Weiler M., Jordi C., Fabricius C., Carrasco J. M., 2018, A&A, 615, A24
+Weinberg J. L., Hanner M. S., Beeson D. E., DeShields L. M. I., Green
+     B. A., 1974, J. Geophys. Res., 79, 3665
+Westera P., Samland M., Bruzual G., Buser R., 2002, The BaSeL 3.1 models:
+     metallicity calibration and application. p. 166
+van Leeuwen F., 2007, A&A, 474, 653
+
+
+This paper has been typeset from a TEX/LATEX file prepared by the author.
+
+
+
+
+MNRAS 000, 1–15 (2020)
+

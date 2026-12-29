@@ -198,7 +198,9 @@ notes = "B_12 is the field in units of 1e12 G. Latex read from page image p. 284
 id = "surface.gh83-approx-1d-anisotropic-slab"
 kind = "approximation"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/tmap.rs"
+verified_by = "crates/ns-surf/src/tmap.rs"
 domain = "surface"
 name = "GH83 one-dimensional anisotropic-conduction slab"
 statement = "Heat conduction from an isothermal reservoir (temperature T_0, depth L) to a plane surface is treated as one-dimensional with field lines threading the slab at angle Phi to the horizontal; the conductivity tensor is diagonal along/across B, flux balances sigma T^4 at the surface, dT/dx is neglected against dT/dz (R >> L), dT/dz is taken constant over the star and the temperature dependence of K is ignored."
@@ -271,7 +273,9 @@ notes = "Latex read from page image p. 285."
 id = "surface.gh83-temperature-distribution"
 kind = "equation"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/tmap.rs"
+verified_by = "crates/ns-surf/src/tmap.rs"
 domain = "surface"
 name = "Greenstein-Hartke surface temperature distribution (GH83 eq. 14)"
 statement = "With dT/dz taken constant and K independent of T, the fourth power of the surface temperature is T_pole^4 times the sum of sin^2 Phi and (K_perp/K_par) cos^2 Phi, where Phi is the angle of the field lines to the horizontal and T_pole is the polar-cap temperature."
@@ -291,7 +295,9 @@ notes = "This, not a cos^2 interpolation T_eq + (T_pole-T_eq)cos^2(theta_B), is 
 id = "surface.gh83-dipole-field-inclination"
 kind = "equation"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/tmap.rs"
+verified_by = "crates/ns-surf/src/tmap.rs"
 domain = "surface"
 name = "Dipole field inclination versus magnetic colatitude (GH83 eq. 15)"
 statement = "For a purely dipolar field the angle Phi between the field lines and the local horizontal satisfies tan Phi = 2 cot beta, where beta is the magnetic colatitude."
@@ -310,7 +316,9 @@ notes = "Latex read from page image p. 285. This is the only dipole-geometry rel
 id = "surface.gh83-conduction-limits"
 kind = "result"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/tmap.rs"
+verified_by = "crates/ns-surf/src/tmap.rs"
 domain = "surface"
 name = "Limits of the GH83 temperature distribution"
 statement = "For isotropic conduction (K_perp = K_par) the temperature is constant over the star. As K_perp is reduced relative to K_par the equatorial regions cool, reaching absolute zero in this approximation for K_perp/K_par = 0; the authors note a significantly cooler magnetic equator is spread over a significant fraction of the stellar surface area."
@@ -327,7 +335,9 @@ notes = "Analytic limits usable as checks on an implementation of eq. 14 + eq. 1
 id = "surface.gh83-pole-geometry-angle"
 kind = "equation"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/star.rs"
+verified_by = "crates/ns-surf/src/ensemble.rs"
 domain = "surface"
 name = "Pole-to-line-of-sight angle versus rotation phase (GH83 eq. 21)"
 statement = "For a magnetic pole at geographic colatitude Psi and an observer at colatitude theta, the cosine of the angle alpha between the pole normal and the line of sight varies with pulsar phase phi as given; a similar term is centred on the other pole."
@@ -382,7 +392,9 @@ notes = "Latex read from page image p. 287."
 id = "surface.gh83-approx-blackbody-emission"
 kind = "approximation"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/kernel.rs"
+verified_by = "crates/ns-surf/src/kernel.rs"
 domain = "surface"
 name = "GH83 pure-blackbody surface emission"
 statement = "Citing emissivity studies (Itoh 1975, Brinkman 1980, Cheng and Helfand 1983), the authors state that both the total luminosity and spectrum should not deviate grossly from the blackbody, and assume a pure blackbody form for the surface emission in all subsequent light-curve and spectrum calculations."
@@ -478,7 +490,9 @@ notes = "In PHC16 the (theta, phi) are polar and azimuthal angles in the spheric
 id = "surface.ppp15-redshifted-quantities"
 kind = "equation"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/star.rs"
+verified_by = "crates/ns-surf/src/star.rs"
 domain = "surface"
 name = "Redshifted (apparent) radius, temperature and luminosity (PPP15 eq. 40)"
 statement = "Apparent quantities detected by a distant observer, after Thorne (1977), in terms of the local-frame R, T_eff, L_ph and r_g."
@@ -498,7 +512,9 @@ notes = "Latex read from page image p. 41. Consistent with PHC16 Sect. 2.3: T^in
 id = "surface.phc16-redshift-relations"
 kind = "equation"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/star.rs"
+verified_by = "crates/ns-surf/src/star.rs"
 domain = "surface"
 name = "Gravitational redshift relations for thermal emission (PHC16)"
 statement = "With 1 + z_g = (1 - x_g)^{-1/2}, a thermal spectrum of effective temperature T_eff appears to a remote observer with T_eff^inf = T_eff/(1+z_g); the apparent radius is R^inf = R(1+z_g); the apparent luminosity is L^inf = L/(1+z_g)^2 = 4 pi sigma_SB (R^inf)^2 (T_eff^inf)^4 with local L = 4 pi sigma_SB R^2 T_eff^4."
@@ -680,7 +696,9 @@ notes = "Entry id kept for dependency wiring; this is the algorithmic recipe, th
 id = "surface.ppp15-approx-1d-envelope"
 kind = "approximation"
 provenance = "derivable"
-ownership = "stub"
+ownership = "owned"
+impl = "crates/ns-surf/src/tmap.rs"
+verified_by = "crates/ns-surf/src/tmap.rs"
 domain = "surface"
 name = "One-dimensional (radial) heat-blanketing approximation"
 statement = "Envelope thermal structure is computed in the 1D plane-parallel approximation with Fb = sigma_SB Ts^4 locally in the absence of neutrino energy losses in the envelope. It overestimates the heat-blanketing effect where the magnetic field is nearly tangential because heat then flows along field lines from hotter surface regions; for a dipole this is an equatorial band of width ~10 percent of the radius, which is also the coldest region, so its contribution to the total flux is negligible and the 1D approach reproduces the integrated observed flux. For magnetars with complex field geometry the 1D approach is not adequate and a 2D/3D treatment is required."
@@ -788,3 +806,82 @@ status = "blessed"
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "fix", note = "Statement made self-contained." }, { reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 2, verdict = "accept", note = "Model attribution, redshifted temperature 0.434 +- 0.003 MK and 1 sigma designation match." }]
 depends_on = ["surface.phc16-rxj1856-polar-ts", "surface.ppp15-teff-definition"]
 notes = "Compare with the polar T_s ~ 0.7 MK to see the non-uniformity the fit requires; the Planck fit of the X-ray spectrum alone gives a 70 percent higher temperature (same PHC16 passage)."
+
+[[entry]]
+id = "surface.flux-tube-map"
+kind = "equation"
+domain = "surface"
+name = "Surface temperature shape from conduction along dipole field lines (derived here)"
+statement = '''Heat flows along the field through a layer of depth L much thinner than R, above an isothermal interior. Flux conservation along the tube gives the ratio of the local to the polar flux. For L -> 0 it is the Greenstein-Hartke law cos^2(Theta_Bn); field lines within sqrt(2 a L/R) of the equator close inside the layer. A residual isotropic channel adds chi sin^2(Theta_Bn).'''
+latex = '''\frac{F_n}{F_p}=\frac{(aL/R)\cos\theta_0}{\left[\ln\tan(\theta/2)+(1-a^2)\cos\theta\right]_{\theta_1}^{\theta_0}},\qquad \sin\theta_1=\sin\theta_0\,e^{-aL/R}'''
+source = "potekhin_pons_page_2015_thermal"
+locator = "Sect. 5.1; Sect. 5.3, pp. 38, 41-42"
+anchor = '''1D approximation overestimates the heat blanketing effect in regions with nearly tan-'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-surf/src/tmap.rs"
+verified_by = "crates/ns-surf/src/tmap.rs"
+depends_on = ["surface.gh83-temperature-distribution", "surface.py01-gr-dipole-a-of-x"]
+notes = '''Only the shape is owned. The polar temperature is fitted. The T_b to T_s relation (surface.ppp15-fit-b1-polar-temperature and following) is not used at run time.'''
+
+[[entry]]
+id = "surface.two-temperature-caps"
+kind = "approximation"
+domain = "surface"
+name = "Two-temperature polar caps (phenomenological)"
+statement = '''Two polar caps at T_hot, the rest of the surface at T_cold. The cap area and T_cold/T_hot are fitted. This is not derived from heat transport: it stands for a field that is more concentrated than a dipole, or for heating of the poles.'''
+source = "van_adelsberg_2005_condensed_surface"
+locator = "eqs. 7a, 7b, 8 (p. 4-5)"
+anchor = '''Iν(e) = (1 − R)Bν (T ) ≡ JBν (T )'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "stub"
+impl = "crates/ns-surf/src/tmap.rs"
+verified_by = "crates/ns-surf/src/kernel.rs"
+reimplement = '''Two-dimensional heat transport in a crust with a toroidal field, or an owned model of polar heating.'''
+depends_on = []
+validity = '''Phenomenological. Sharp edges are smoothed by the degree-8 Legendre expansion: 2.6 % worst error of the phase-resolved flux on a condensed surface.'''
+notes = '''Anchor marks the emission law the caps are used with. No source is claimed for the map itself.'''
+
+[[entry]]
+id = "surface.spin-down-polar-field"
+kind = "equation"
+domain = "surface"
+name = "Polar field of a dipole that brakes the star (derived here)"
+statement = '''I Omega |dOmega/dt| = k mu^2 Omega^4/c^3 gives the dipole moment; the Schwarzschild dipole gives the polar surface field. Used as a prior on B_pole with a width of 0.35 in ln B: I = 1.6e45 g cm^2 within 40 %, k = 1 within a factor 2.'''
+latex = '''\mu^2=\frac{I c^3 P\dot P}{4\pi^2 k},\qquad B_p=\frac{2\mu}{R^3}\left\{-\frac{3}{x^3}\left[\ln(1-x)+x+\tfrac12x^2\right]\right\},\ x=r_g/R'''
+source = "vankerkwijk_kaplan_2008_rxj1856_timing"
+locator = "Table 2, coherent column"
+anchor = '''Bdip (1013 G) . . . . .                <7                1.5'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-surf/src/model.rs"
+verified_by = "crates/ns-surf/src/model.rs"
+depends_on = ["obs.rxj1856-spin-period", "obs.rxj1856-period-derivative", "surface.py01-gr-dipole-magnitude"]
+notes = '''Newtonian limit with I = 1e45, k = 2/3, R = 10 km reproduces 3.2e19 sqrt(P Pdot) within 1 %. 1.8e13 G for 1.4 Msun and 13 km.'''
+
+[[entry]]
+id = "surface.energy-budget-radius"
+kind = "result"
+domain = "surface"
+name = "Radius of a uniform star from its optical excess (derived here)"
+statement = '''A star with one surface everywhere radiates sigma T_eff^4 per area. Its X-ray spectrum looks like a blackbody of temperature T_x and radius R_X, so energy fixes sigma T_eff^4 = (R_X/R)^2 sigma T_x^4. If the optical brightness temperature is kappa T_eff, the optical flux exceeds that blackbody by f = kappa (R/R_X)^(3/2). A measured excess therefore fixes the radius at infinity, whatever the composition of the layer.'''
+latex = '''f=\kappa\left(\frac{R_\infty}{R_X}\right)^{3/2}\quad\Rightarrow\quad R_\infty=R_X\left(\frac f\kappa\right)^{2/3}'''
+source = "ho_2007_rxj1856_thin_atm"
+locator = "Sect. 1"
+anchor = '''perature blackbody fits to the X-ray spectra underpredict'''
+anchor_tex = '''underpredict the optical flux by a factor of $\sim 6-7$'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-surf/src/atmos.rs"
+verified_by = "crates/ns-surf/src/atmos.rs"
+depends_on = ["rt.cond-equilibrium-layer"]
+validity = '''Uniform effective temperature; most of the flux in the X-ray blackbody. Solved layers obey it within 3 % in radius when their X-ray spectrum is within 16 % rms of a blackbody.'''
+notes = '''The anchor is the measured excess the relation is applied to. A star with hot caps escapes the relation: its optical comes from the cool rest.'''

@@ -1,0 +1,5 @@
+# The machine is x86-64-v3 (AVX2, FMA). Rust never contracts a*b + c on its own,
+# so this changes speed, not results; `mul_add` becomes one instruction instead
+# of a library call, which the render kernels depend on.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-cpu=x86-64-v3"]

@@ -1,0 +1,50 @@
+label = "RX J1856.5-3754 at periastron, condensed iron"
+disc_grid = [513, 1024]
+# Entries of truth/ that the parameter values rest on.
+basis = [
+  "obs.rxj1856-dipole-field",
+  "obs.rxj1856-ho2007-rinf",
+  "obs.rxj1856-ho2007-redshift",
+  "obs.rxj1856-distance",
+  "obs.rxj1856-spin-period",
+]
+notes = """
+Radius: R_inf = 17.0 km (d/140 pc) at 123 pc is 14.94 km; divided by 1 + z = 1.22 it is 12.24 km.
+Mass: r_g/R = 1 - 1/1.22^2 = 0.3281 gives r_g = 4.017 km, GM/(GM)_sun = 1.360.
+Surface: bare condensed iron, free ions, one member of the surface family of ns-surf, NOT a fit to the data. Polar field twice the equatorial dipole estimate 1.5e13 G. Pole temperature, map depth and residual conductivity, inclination, obliquity and position angle: free choices that show the magnetic equator.
+Speed at infinity: 0.001 c, a free fall that starts at about the star's own space velocity. Free choice.
+Look and up directions: free choice of framing.
+"""
+
+[star]
+m_star_n = 1.360
+radius_km = 12.24
+inclination_deg = 50.0
+spin_position_angle_deg = 25.0
+period_s = 7.05520288
+phase_deg = 60.0
+surface = { model = "magnetised", b_pole_g = 2.9e13, t_pole_k = 7.0e5, obliquity_deg = 35.0, map = { kind = "flux-tube", depth = 0.004, chi = 1.0e-3 }, matter = { kind = "condensed-iron", ions = "free", eta_rho = 1.0 } }
+
+[orbit]
+v_inf_c = 0.001
+periastron_km = 100.0
+look = [-0.0549, -0.8734, -0.4839]
+up = [-0.40, -0.42, 0.81]
+
+[camera]
+width = 3840
+height = 2160
+hfov_deg = 60.0
+projection = "pinhole"
+pointing = { mode = "track" }
+
+[spectrum]
+lambda_nm = [400.0, 420.0, 440.0, 460.0, 480.0, 500.0, 520.0, 540.0, 560.0, 580.0, 600.0, 620.0, 640.0, 660.0, 680.0, 700.0]
+
+[sky]
+catalogue = "/home/tobias/neutronstars/refs/data/big/sky/catalogue/dev"
+
+[clock]
+fps = 60.0
+frames = 3600
+end_radius_px = 0.25
