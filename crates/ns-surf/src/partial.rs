@@ -11,10 +11,13 @@
 //!
 //! Lane micro computes the equilibrium for 1.8e5 K <= T <= t_max(B). The outermost
 //! layers of an atmosphere are cooler, and at a few 1e12 G its base can be
-//! hotter. Outside the range the *composition and the occupation of the atomic
-//! states* are those at the nearest edge and the same density; free-free
-//! opacity, stimulated emission and pressure use the true temperature. What this
-//! does to a spectrum is measured by moving the edge (`with_floor`).
+//! hotter. Below the range the composition is frozen at its edge: the gas is
+//! already neutral there except at the lowest densities. Above it the neutral
+//! fraction follows Saha's law from the edge, ln(x_H/x_ion^2) being linear in 1/T
+//! at fixed density; the mix of atomic states, hence the shape of the cross
+//! section, stays that of the edge. Free-free opacity, stimulated emission and
+//! pressure use the true temperature everywhere. Both edges can be moved to
+//! measure what the extensions do (`with_edges`).
 use crate::consts::*;
 use ns_atm::ionised::IonisedMicro;
 use ns_atm::medium::{Medium, Response, Vacuum};
@@ -28,7 +31,8 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 /// Bound electrons at one frequency on the grid of states, per gram: absorption
 /// without stimulated emission, chi and scattering, each for alpha = +1, -1, 0.
-/// Empty above the atomic continuum computed by lane micro (1.63 keV at 1e13 G).
+/// Empty above the atomic continuum computed by lane micro (1.63 keV at 1e13 G)
+/// and below 1e13 Hz: there only the free particles count.
 type Table = Vec<[f32; 9]>;
 
 /// Equidistant axis with four-point interpolation.
@@ -67,6 +71,7 @@ pub struct PartialMicro {
     eos: Vec<[f64; 2]>,
     lines: RwLock<HashMap<u64, Arc<OnceLock<Table>>>>,
     floor: f64,
+    ceiling: f64,
 }
 
 const RHO_TOP: f64 = 9e2;
@@ -84,13 +89,12 @@ impl PartialMicro {
         let t = Axis::new(T_LOW.ln() + 1e-12, t_max.ln() - 1e-12, 0.055);
         let states: Vec<Option<Point>> = (0..t.n * rho.n).into_par_iter().map(|k| micro.point(rho.at(k % rho.n).exp(), t.at(k / rho.n).exp()).ok()).collect();
         let eos = states.iter().map(|s| s.as_ref().map_or([f64::NAN; 2], |s| [s.eos.p.v.ln(), s.eos.x_ion.v.ln()])).collect();
-        PartialMicro { free: IonisedMicro::new(micro.b, vacuum), micro, rho, t, states, eos, lines: Default::default(), floor: T_LOW }
+        PartialMicro { free: IonisedMicro::new(micro.b, vacuum), micro, rho, t, states, eos, lines: Default::default(), floor: T_LOW, ceiling: t.at(t.n - 1).exp() }
     }
-    /// Freeze the composition below `t` instead of 1.8e5 K, to measure the
-    /// effect of freezing it at all.
-    pub fn with_floor(mut self, t: f64) -> PartialMicro {
-        assert!(t >= T_LOW && t < self.t_max(), "PartialMicro: floor {t} K");
-        self.floor = t;
+    /// Use the equilibrium between `floor` and `ceiling` only.
+    pub fn with_edges(mut self, floor: f64, ceiling: f64) -> PartialMicro {
+        assert!(floor >= T_LOW && floor < 0.7 * ceiling && ceiling <= self.t_max(), "PartialMicro: edges {floor}, {ceiling} K");
+        (self.floor, self.ceiling) = (floor, ceiling);
         self
     }
     /// Upper edge of the ionisation equilibrium.
@@ -100,7 +104,7 @@ impl PartialMicro {
     /// Temperature whose equilibrium stands for `t`.
     fn state_t(&self, t: f64) -> f64 {
         assert!(t > 0.0 && t.is_finite(), "PartialMicro: T = {t}");
-        t.clamp(self.floor * (1.0 + 1e-11), self.t_max())
+        t.clamp(self.floor * (1.0 + 1e-11), self.ceiling)
     }
     /// Interpolation points and weights at (ln rho, T of the state).
     fn stencil(&self, lr: f64, ts: f64) -> [(usize, f64); 16] {
@@ -115,9 +119,25 @@ impl PartialMicro {
         assert!(m[0].is_finite(), "PartialMicro: rho = {:.4e} g/cm^3, T = {ts:.4e} K is next to the plasma phase transition", lr.exp());
         [m[0], (b[0] - a[0]) / (2.0 * h), m[1]]
     }
+    /// Ionised fraction at (ln rho, T), and the number of atoms relative to the
+    /// state that stands for T.
+    fn composition(&self, lr: f64, t: f64) -> (f64, f64) {
+        let ts = self.state_t(t);
+        let x = self.equation(lr, ts)[2].exp();
+        if t <= self.ceiling {
+            return (x, 1.0);
+        }
+        // Saha: ln K = ln(x_H/x^2) = a + b/T, from the edge and 15 % below it
+        let k = |x: f64| ((1.0 - x).max(1e-300) / (x * x)).ln();
+        let (t0, k0, k1) = (0.85 * ts, k(self.equation(lr, 0.85 * ts)[2].exp()), k(x));
+        let kk = (k1 + (k1 - k0) * (1.0 / t - 1.0 / ts) / (1.0 / ts - 1.0 / t0)).exp();
+        // K x^2 + x - 1 = 0
+        let y = 2.0 / (1.0 + (1.0 + 4.0 * kk).sqrt());
+        (y, kk * y * y / (1.0 - x).max(1e-300))
+    }
     /// Ionised fraction.
     pub fn ionised(&self, rho: f64, t: f64) -> f64 {
-        self.equation(rho.max(RHO_LOW).ln(), self.state_t(t))[2].exp()
+        self.composition(rho.max(RHO_LOW).ln(), t).0
     }
     fn cell(&self, nu: f64) -> Arc<OnceLock<Table>> {
         if let Some(l) = self.lines.read().unwrap().get(&nu.to_bits()) {
@@ -128,7 +148,9 @@ impl PartialMicro {
     /// Evaluate one photon frequency on all states: a second of CPU time.
     fn table(&self, nu: f64) -> Table {
         let top = 2.0 * ns_micro::constants::RY * self.micro.partial().expect("atoms").w_max();
-        if H_PLANCK * nu >= top {
+        // 1e13 Hz (30 um) is the lower edge of lane micro; a layer of this star
+        // emits 1e-6 of its flux below it
+        if H_PLANCK * nu >= top || nu < 1e13 {
             return vec![];
         }
         let full = self.micro.line(nu).unwrap_or_else(|e| panic!("PartialMicro: {e}"));
@@ -217,7 +239,7 @@ fn tensor(l: &Line, p: &Point, m: &Micro) -> [f64; 3] {
 
 impl Medium for PartialMicro {
     fn label(&self) -> String {
-        format!("ns-micro: partially ionised H, B = {:.4e} G, composition frozen outside {:.2e}..{:.2e} K", self.free.field(), self.floor, self.t_max())
+        format!("ns-micro: partially ionised H, B = {:.4e} G, equilibrium computed for {:.2e}..{:.2e} K", self.free.field(), self.floor, self.ceiling)
     }
     fn field(&self) -> f64 {
         self.free.field()
@@ -226,17 +248,23 @@ impl Medium for PartialMicro {
         self.free.vacuum()
     }
     fn density(&self, p: f64, t: f64) -> f64 {
-        // P(rho, T) = P(rho, T_state) T/T_state; Newton in ln rho from the ionised gas
+        // P(rho, T) = P(rho, T_state) T/T_state times the ratio of particle numbers;
+        // Newton in ln rho from the ionised gas
         let ts = self.state_t(t);
+        let equation = |x: f64| {
+            let [lp, slope, lx] = self.equation(x, ts);
+            let more = if t > ts { ((1.0 + self.composition(x, t).0) / (1.0 + lx.exp())).ln() } else { 0.0 };
+            (lp + more, slope)
+        };
         let want = (p * ts / t).ln();
-        let low = self.equation(self.rho.lo, ts);
-        if want <= low[0] {
+        let low = equation(self.rho.lo).0;
+        if want <= low {
             // below 1e-8 g/cm^3: the composition of 1e-8, an ideal gas
-            return (self.rho.lo + want - low[0]).exp();
+            return (self.rho.lo + want - low).exp();
         }
         let mut x = self.free.density(p, t).ln().clamp(self.rho.lo, self.rho.at(self.rho.n - 1));
         for _ in 0..80 {
-            let [lp, slope, _] = self.equation(x, ts);
+            let (lp, slope) = equation(x);
             assert!(slope > 0.0, "PartialMicro: no stable density at P = {p:e}, T = {t:e}: dlnP/dlnrho = {slope} at rho = {:e}", x.exp());
             let d = ((want - lp) / slope).clamp(-1.0, 1.0);
             x = (x + d).max(self.rho.lo);
@@ -248,10 +276,9 @@ impl Medium for PartialMicro {
     }
     fn response(&self, nu: f64, rho: f64, t: f64) -> Response {
         assert!(rho > 0.0 && rho.is_finite(), "PartialMicro: rho = {rho}");
-        let ts = self.state_t(t);
-        let st = self.stencil(rho.max(RHO_LOW).ln(), ts);
-        let x = st.iter().map(|(k, w)| w * self.eos[*k][1]).sum::<f64>().exp();
-        assert!(x > 0.0, "PartialMicro: rho = {rho:.4e} g/cm^3, T = {t:.4e} K is next to the plasma phase transition");
+        let lr = rho.max(RHO_LOW).ln();
+        let st = self.stencil(lr, self.state_t(t));
+        let (x, atoms) = self.composition(lr, t);
         // free particles at the true temperature: per gram of all matter
         let mut r = self.free.response(nu, x * rho, t);
         r.abs.iter_mut().chain(r.scat.iter_mut()).for_each(|v| *v *= x);
@@ -260,7 +287,7 @@ impl Medium for PartialMicro {
         if !table.is_empty() {
             let mut q = [0.0f64; 9];
             for (k, w) in st {
-                q.iter_mut().zip(&table[k]).for_each(|(q, v)| *q += w * *v as f64);
+                q.iter_mut().zip(&table[k]).for_each(|(q, v)| *q += atoms * w * *v as f64);
             }
             let u = -(-H_PLANCK * nu / (K_B * t)).exp_m1();
             for i in 0..3 {
@@ -325,7 +352,7 @@ mod tests {
         for (p, cold) in [(1e7, 3e4), (1e11, 3e4), (1e14, 1.79e5), (3e15, 4e5)] {
             for t in [3e4, 1.79e5, 1.81e5, 4e5, 9e5].into_iter().filter(|t| *t >= cold) {
                 let rho = m.density(p, t);
-                let ts = t.clamp(1.8e5 * (1.0 + 1e-9), m.t_max());
+                let ts = t.clamp(1.8e5 * (1.0 + 1e-9), 1.8e6);
                 let s = m.micro.point(rho.max(RHO_LOW), ts).unwrap();
                 let got = s.eos.p.v * (t / ts) * (rho / s.rho);
                 let ratio = rho / IonisedMicro::new(1e13, true).density(p, t);
@@ -347,6 +374,28 @@ mod tests {
         // continuous at the edge of the ionisation table
         let (a, b) = (m.density(1e13, 1.8e5 * (1.0 - 1e-9)), m.density(1e13, 1.8e5 * (1.0 + 1e-9)));
         assert!((a / b - 1.0).abs() < 1e-6, "{a} {b}");
+    }
+
+    /// Saha's law above the edge against the exact equilibrium: edge at 6e5 K,
+    /// layers up to 1.2e6 K.
+    #[test]
+    fn saha_continuation_against_the_equilibrium() {
+        let (m, n) = (medium(1e13), medium(1e13).with_edges(1.8e5, 6e5));
+        let mut worst = [0.0f64; 3];
+        println!("ln(continued/exact)   rho       T | x_H exact | x_H   rho(P)  kappa_perp 0.3 keV");
+        for rho in [0.1, 1.0, 10.0] {
+            for t in [7e5, 9e5, 1.2e6] {
+                let (a, b) = (1.0 - m.ionised(rho, t), 1.0 - n.ionised(rho, t));
+                let p = 2.0 * rho * K_B * t / M_P;
+                let d = (n.density(p, t) / m.density(p, t)).ln();
+                let k = |m: &PartialMicro| m.response(kev_to_hz(0.3), rho, t).abs[0];
+                let e = [(b / a).ln(), d, (k(&n) / k(&m)).ln()];
+                println!("                  {rho:6.1} {t:.1e} | {a:.3e} | {:+.3} {:+.4} {:+.3}", e[0], e[1], e[2]);
+                (0..3).for_each(|i| worst[i] = worst[i].max(e[i].abs()));
+            }
+        }
+        println!("worst {worst:.3?}, tol 0.25, 0.05, 0.35 (freezing instead: about 1)");
+        assert!(worst[0] < 0.25 && worst[1] < 0.05 && worst[2] < 0.35);
     }
 
     /// Without neutral atoms (hot, thin) the medium is lane atm's ionised one.

@@ -167,16 +167,16 @@ impl<'a> Formal<'a> {
 /// Axes of the layer table.
 pub const TABLE_B: (f64, f64, usize) = (1.45e12, 1.42, 13);
 pub const TABLE_THETA: usize = 5;
-pub const TABLE_T: (f64, f64, usize) = (1.25e5, 1.57, 6);
+pub const TABLE_T: (f64, f64, usize) = (1.6e5, 1.5, 6);
 /// Hydrogen columns, g/cm^2, at gravity `TABLE_G`.
-pub const TABLE_Y: [f64; 5] = [1.0, 4.0, 10.0, 25.0, 80.0];
+pub const TABLE_Y: [f64; 5] = [0.1, 0.3, 1.2, 4.0, 15.0];
 /// Free-free depth goes as g y^2, so another gravity is the same layer with y
 /// rescaled by sqrt(g/TABLE_G); scattering and the place of the vacuum
 /// resonance are not covered by that scaling.
 pub const TABLE_G: f64 = 1.6e14;
 /// The tabulated quantity is I/B_nu(HARD T_eff): the X-ray spectrum of a layer
 /// is harder than its effective temperature, and this ratio stays of order one.
-pub const HARD: [f64; 5] = [1.4, 1.5, 1.75, 1.95, 2.05];
+pub const HARD: [f64; 5] = [1.3, 1.35, 1.5, 1.55, 1.6];
 const MU: [f64; 7] = [0.004, 0.08, 0.22, 0.42, 0.64, 0.84, 1.0];
 /// Angles between k and B, rad: rays within `PENCIL` of B carry 5e-4 of the
 /// hemisphere and are given the value at `PENCIL`.

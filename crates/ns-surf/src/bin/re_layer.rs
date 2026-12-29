@@ -30,7 +30,7 @@ fn main() {
     // rates=1: fixed ion, Born, as in the published models (verification only)
     let rates = if f("rates", 0.0) != 0.0 { Rates::FixedIonBorn } else { Rates::Exact };
     let cfg = SolverConfig { tol: f("tol", 1e-4), parallel: false, elements: f("elements", 20.0) as usize, rings: f("rings", 6.0) as usize, ..Default::default() };
-    // matter=partial: ionisation equilibrium with bound opacities; floor=K moves its lower edge
+    // matter=partial: ionisation equilibrium with bound opacities; floor=K and ceiling=K move the edges of the equilibrium
     let med: Box<dyn Medium> = match a.get("matter").map_or("ionised", |s| s) {
         "ionised" => Box::new(IonisedMicro::with_rates(b, f("vac", 1.0) != 0.0, rates)),
         "partial" => {
@@ -42,7 +42,8 @@ fn main() {
             a.get("y").map_or("1.2", |s| s).split(',').for_each(|y| m.prepare(&solver_frequencies(b, teff, y.parse().unwrap(), &cfg)));
             println!("# {} frequencies in {:.0} s", m.tabulated(), t0.elapsed().as_secs_f64());
             m.save(&dir.join(format!("bound-{b:.4e}.bin")));
-            Box::new(if a.contains_key("floor") { m.with_floor(f("floor", 0.0)) } else { m })
+            let top = m.t_max();
+            Box::new(m.with_edges(f("floor", 1.8e5), f("ceiling", top)))
         }
         o => panic!("matter={o}"),
     };
