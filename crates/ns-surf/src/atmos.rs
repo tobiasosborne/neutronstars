@@ -295,11 +295,13 @@ impl LayerTable {
     /// Columns are followed in T_eff, each solution starting the next.
     pub fn solve_slab(ib: usize, base: &Condensed, med: &dyn Medium, log: &(dyn Fn(String) + Sync)) -> Vec<f32> {
         let b = TABLE_B.0 * TABLE_B.1.powi(ib as i32);
-        assert!((med.field() / b - 1.0).abs() < 1e-12, "solve_slab: medium at {} G, node at {b} G", med.field());
+        // `partial::sound_field` may sit a few parts in 1e7 off the node
+        assert!((med.field() / b - 1.0).abs() < 1e-5, "solve_slab: medium at {} G, node at {b} G", med.field());
         let iron = CondensedBase::new(base, b);
         Self::slab(ib, &|b, theta_bn, iy, temps, dirs| {
             let mut start: Option<(Vec<f64>, f64)> = None;
-            temps
+            let clock = std::time::Instant::now();
+            let chain = temps
                 .iter()
                 .map(|&teff| {
                     let spec = ModelSpec { teff, gravity: TABLE_G, theta_bn, column: Extent::Finite(TABLE_Y[iy]) };
@@ -318,7 +320,9 @@ impl LayerTable {
                         .unwrap_or_else(|| panic!("LayerTable: no solution at B = {b:.3e}, theta = {theta_bn}, y = {}, T_eff = {teff:.3e}", TABLE_Y[iy]));
                     layer_spectrum(&atm, med, &iron, HARD[iy] * teff, dirs)
                 })
-                .collect()
+                .collect();
+            log(format!("theta {theta_bn:.2} y {}: {} models in {:.0} s", TABLE_Y[iy], temps.len(), clock.elapsed().as_secs_f64()));
+            chain
         })
     }
     pub fn save_slab(path: &Path, v: &[f32]) {

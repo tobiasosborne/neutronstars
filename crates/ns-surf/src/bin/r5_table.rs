@@ -1,6 +1,8 @@
 //! The R5 table: best fit of every surface family, judged by lane phot's
 //! harness on a spectrum from `Star` (the renderer's path, not the fit's).
-//! Usage: r5_table SPEC/MAP...
+//! Usage: r5_table [pin=INDEX:VALUE] [timing=0] SPEC/MAP...
+//! `pin` holds a parameter of `model::Problem` for the specs after it, `timing=0`
+//! drops the spin-down prior on the field.
 use ns_phot::harness::R5Harness;
 use ns_surf::atmos::LayerTable;
 use ns_surf::condensed::Ions;
@@ -17,11 +19,23 @@ fn main() {
     let j = Joint::load(&root.join("data"), &refs);
     let harness = R5Harness::load(&refs).expect("R5 harness");
     println!("{} LETG bins, {} pn bins, 4 HST bands, pulse; harness: every band within 2 sigma and p >= 0.05", j.letg.bins, j.pn.bins);
+    let (mut pins, mut timing) = (vec![], true);
     for arg in std::env::args().skip(1) {
+        if let Some(p) = arg.strip_prefix("pin=") {
+            let (i, v) = p.split_once(':').expect("pin=INDEX:VALUE");
+            pins.push((i.parse().unwrap(), v.parse().unwrap()));
+            println!("pins {pins:?}");
+            continue;
+        }
+        if arg == "timing=0" {
+            timing = false;
+            println!("no spin-down prior");
+            continue;
+        }
         let (spec, map) = arg.split_once('/').expect("SPEC/MAP");
         let (grid, optical) = setup(spec, &j, &cache);
         assert_eq!(optical, Optical::Same, "r5_table: {spec} has no surface model behind it");
-        let pr = Problem { j: &j, grid: &grid, map: MapChoice::parse(map), optical, xray_only: false, pins: vec![], timing: true };
+        let pr = Problem { j: &j, grid: &grid, map: MapChoice::parse(map), optical, xray_only: false, pins: pins.clone(), timing };
         let (p, _) = pr.best(16);
         println!("== {arg}: {}\n{}", grid.label, pr.report(&p));
         if spec.starts_with("patch-") {
