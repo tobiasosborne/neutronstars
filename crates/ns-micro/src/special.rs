@@ -57,6 +57,22 @@ impl Cheb {
         }
         t * b1 - b2 + self.c[0]
     }
+    /// Value, first and second derivative.
+    pub fn eval2(&self, x: f64) -> (f64, f64, f64) {
+        let s = 2.0 / (self.b - self.a);
+        let t = s * (x - self.a) - 1.0;
+        // T_k, T_k', T_k'' by their three-term recurrences.
+        let (mut p, mut q) = ([1.0, 0.0, 0.0], [t, 1.0, 0.0]);
+        let mut o = [self.c[0], 0.0, 0.0];
+        for &c in &self.c[1..] {
+            for i in 0..3 {
+                o[i] += c * q[i];
+            }
+            let n = [2.0 * t * q[0] - p[0], 2.0 * q[0] + 2.0 * t * q[1] - p[1], 4.0 * q[1] + 2.0 * t * q[2] - p[2]];
+            (p, q) = (q, n);
+        }
+        (o[0], s * o[1], s * s * o[2])
+    }
     /// Power-basis coefficients in `t` in `[-1, 1]`, lowest order first.
     pub fn to_monomial(&self) -> Vec<f64> {
         let n = self.c.len();

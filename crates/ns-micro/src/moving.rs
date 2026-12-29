@@ -278,8 +278,7 @@ impl Channels {
         let v = potentials(gamma, ch, r0, &grid.z);
         let nc = ch.len();
         let st = [0, 1].map(|odd| {
-            (0..nc)
-                .map(|c| {
+            crate::atoms::par(nc, |c| {
                     let mut h = grid.t[odd].clone();
                     h.a.iter_mut().for_each(|x| *x = x.scale(1.0 + ME_MP));
                     for i in 0..h.n {
@@ -288,16 +287,35 @@ impl Channels {
                     let (e, s) = h.eig();
                     let keep: Vec<usize> = (0..e.len()).filter(|&i| e[i].re.hypot(e[i].im) < e_cut).collect();
                     (keep.iter().map(|&i| e[i]).collect(), keep.iter().map(|&i| s[i].clone()).collect())
-                })
-                .collect()
+            })
         });
         Channels { gamma, ch: ch.to_vec(), grid, v, r0, st }
     }
+    /// Lowest even energy of a ground-Landau channel, without the cyclotron term.
+    pub fn lowest(&self, s: usize) -> f64 {
+        let c = self.ch.iter().position(|c| *c == Chan { n: 0, s }).unwrap_or_else(|| panic!("Channels::lowest: no channel s = {s}"));
+        self.st[0][c].0[0].re
+    }
+    /// Replace the lowest even energy of a ground-Landau channel, which has no room
+    /// for the admixture of excited electron levels, by a better one (Hartree,
+    /// without the proton cyclotron term).
+    pub fn correct(&mut self, s: usize, e: f64) {
+        assert!(self.r0 == 0.0, "Channels::correct: basis displaced by {}", self.r0);
+        let c = self.ch.iter().position(|c| *c == Chan { n: 0, s }).unwrap_or_else(|| panic!("Channels::correct: no channel s = {s}"));
+        let x = &mut self.st[0][c].0[0];
+        assert!((x.re - e).abs() < 0.05 * e.abs(), "Channels::correct: {e} replaces {x:?}");
+        x.re = e;
+    }
     pub fn at(&self, k: f64) -> Moving {
+        self.at_with(k, self.ch.len())
+    }
+    /// The atom at `k` in the first `nc` channels.
+    pub fn at_with(&self, k: f64, nc: usize) -> Moving {
         let g = self.gamma;
         let (w_ce, w_cp) = (g, g * ME_MP);
         let delta = (k / g - self.r0) * (0.5 * g).sqrt();
-        let nc = self.ch.len();
+        assert!(nc <= self.ch.len(), "Channels::at_with: {nc} of {} channels", self.ch.len());
+        let total = self.ch.len();
         let mut basis = [vec![], vec![]];
         let h = [0, 1].map(|odd| {
             let mut e0 = vec![];
@@ -320,7 +338,7 @@ impl Channels {
                     }
                     let mut x = C64::default();
                     if self.r0 != 0.0 || ci.s as i64 - ci.n as i64 == cj.s as i64 - cj.n as i64 {
-                        let v = &self.v[pair(nc, b[i].0, b[j].0)][odd..];
+                        let v = &self.v[pair(total, b[i].0, b[j].0)][odd..];
                         for ((a, c), v) in b[i].1.iter().zip(&b[j].1).zip(v) {
                             x += *a * *c * *v;
                         }
@@ -333,7 +351,7 @@ impl Channels {
             }
             h
         });
-        Moving { gamma: g, k, ch: self.ch.clone(), delta, basis, h, z: self.grid.z.clone() }
+        Moving { gamma: g, k, ch: self.ch[..nc].to_vec(), delta, basis, h, z: self.grid.z.clone() }
     }
 }
 
@@ -346,6 +364,8 @@ pub struct State {
     pub chi: f64,
     /// Mean proton Landau number in the basis used.
     pub s_mean: f64,
+    /// `dE/dK` by Hellmann-Feynman: the transverse velocity of the atom.
+    pub de: f64,
     /// RMS size along and across the field, a0.
     pub lz: f64,
     pub lperp: f64,
@@ -427,6 +447,16 @@ impl Solved {
         }
         out
     }
+    /// Poles `(E_f, <f|d>^2)` of the response of each vector in `d` (parity `odd`),
+    /// indexed `[pole][vector]`.
+    pub fn poles(&self, odd: usize, d: &[Vec<C64>]) -> (Vec<C64>, Vec<Vec<C64>>) {
+        let t = &self.tri[odd];
+        let b: Vec<Vec<C64>> = d.iter().map(|d| t.forward(d.clone())).collect();
+        let mut v: Vec<Vec<C64>> = (0..t.d.len()).map(|i| b.iter().map(|b| b[i]).collect()).collect();
+        let e = t.eigenvalues(&mut v);
+        v.iter_mut().flatten().for_each(|x| *x = *x * *x);
+        (e, v)
+    }
     /// Inverse iteration at a known eigenvalue.
     fn state(&self, odd: usize, e: C64) -> State {
         let t = &self.tri[odd];
@@ -464,20 +494,18 @@ impl Solved {
         }
         let d = m.delta;
         let kin = w_cp * (s - d * lin + d * d) + w_ce * nn;
+        let de = w_cp * (2.0 * d - lin) / (2.0 * g).sqrt();
         // r_perp = r_0 + sqrt2 a_m (b^+ + a'): |r|^2 averaged, electron ground level
         let r0 = m.k / g - d * (2.0 / g).sqrt();
         let lperp2 = r0 * r0 + 2.0 * r0 * lin / (2.0 * g).sqrt() + 2.0 / g * (s + nn + 1.0);
-        State { odd, e, chi: kin - e.re, s_mean: s, lz: z2.re.max(0.0).sqrt(), lperp: lperp2.max(0.0).sqrt(), vec }
+        State { odd, e, chi: kin - e.re, de, s_mean: s, lz: z2.re.max(0.0).sqrt(), lperp: lperp2.max(0.0).sqrt(), vec }
     }
     /// `sum_f <f|r_pol|i>^2/(E_f - E_i - w)`; `Im` gives lines and continuum.
     pub fn polarisability(&self, i: &State, pol: i32, w: C64) -> C64 {
         let d = self.m.dipole(i.odd, pol, &i.vec);
         let p = if pol == 0 { 1 - i.odd } else { i.odd };
-        let h = &self.m.h[p];
-        let mut b = vec![d];
-        // The reduction is repeated with the right-hand side; see `Response` for bulk use.
-        let t = h.clone().tridiagonalise(&mut b);
-        let x = t.solve(i.e + w, &b[0]);
-        dot(&b[0], &x)
+        let t = &self.tri[p];
+        let b = t.forward(d);
+        dot(&b, &t.solve(i.e + w, &b))
     }
 }

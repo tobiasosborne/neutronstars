@@ -162,6 +162,18 @@ impl<T: Num> Banded<T> {
         assert!(self.n == o.n && self.k == o.k, "Banded::axpy: shapes ({}, {}) and ({}, {})", self.n, self.k, o.n, o.k);
         Banded { n: self.n, k: self.k, a: self.a.iter().zip(&o.a).map(|(&x, &y)| x + s * y).collect() }
     }
+    /// `D A D` with a diagonal `D`.
+    pub fn scaled(&self, d: &[f64]) -> Self {
+        assert_eq!(d.len(), self.n, "Banded::scaled: length");
+        let mut o = self.clone();
+        for i in 0..self.n {
+            for j in i.saturating_sub(self.k)..(i + self.k + 1).min(self.n) {
+                let p = o.at(i, j);
+                o.a[p] = o.a[p].scale(d[i] * d[j]);
+            }
+        }
+        o
+    }
     pub fn mul_vec(&self, x: &[T]) -> Vec<T> {
         assert_eq!(x.len(), self.n, "Banded::mul_vec: length");
         (0..self.n)
@@ -761,6 +773,20 @@ impl Tri {
             }
         }
         reflect(&self.first, &mut x);
+        x
+    }
+    /// The transposed map, `Q^T x`: a vector into the tridiagonal basis.
+    pub fn forward(&self, mut x: Vec<C64>) -> Vec<C64> {
+        reflect(&self.first, &mut x);
+        for (c, (v, hi)) in self.refl.iter().enumerate() {
+            if v.is_empty() {
+                continue;
+            }
+            let f = dot(v, &x[c + 1..]) * *hi;
+            for (y, vj) in x[c + 1..].iter_mut().zip(v) {
+                *y -= f * *vj;
+            }
+        }
         x
     }
     /// Eigenvalues, with the rows of `v` rotated along.

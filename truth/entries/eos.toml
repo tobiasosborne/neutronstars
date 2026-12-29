@@ -727,3 +727,98 @@ status = "blessed"
 reviews = [{ reviewer = "codex_review.sh", model = "gpt-6.1-sol", round = 1, verdict = "accept", note = "Definitions, powers, CGS units and rounded values 1.4218e25 and 5.930e9 match PY01." }]
 depends_on = ["eos.notation-electron-gas"]
 notes = "Source is Potekhin & Yakovlev 2001 (file mislabelled). Rounded printed values; for production recompute from CODATA constants and use these only as a check."
+
+[[entry]]
+id = "eos.ideal-landau-gas"
+kind = "equation"
+domain = "eos"
+name = "Ideal gas of electrons and protons in Landau levels"
+statement = "Each species has one-dimensional motion along B times a sum over Landau and spin states, with 1/(2 pi a_m^2) states per area. Non-degenerate: Z = V/(2 pi a_m^2 lambda) times the level sum. Degenerate electrons in the ground level: a one-dimensional Fermi gas, n lambda 2 pi a_m^2 = F(eta), P = 2 E/V."
+latex = '''Z=\frac{V}{2\pi a_{\rm m}^2\lambda}\sum_{n,\sigma}e^{-E_{n\sigma}/kT},\qquad n\lambda\,2\pi a_{\rm m}^2=\frac{1}{\sqrt\pi}\int_0^\infty\frac{\epsilon^{-1/2}\,d\epsilon}{e^{\epsilon-\eta}+1}'''
+source = "lai_2001_strong_B_review"
+locator = "Sect. VI.A, eqs. for Z_e and Z_p"
+anchor = "For nondegenerate electrons in a magnetic field, the partition function"
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/eos.rs"
+verified_by = "crates/ns-micro/tests/partial.rs"
+depends_on = ["eos.notation-electron-gas"]
+notes = "Proton spin with g = 5.5856946893 is included here; the source drops it. Energies count from the lowest Landau and spin state."
+
+[[entry]]
+id = "eos.saha-moving-atoms"
+kind = "equation"
+domain = "eos"
+name = "Ionisation equilibrium with atoms at every transverse pseudomomentum"
+statement = "n_H/(n_e n_p) equals the ratio of partition functions, where the atomic one integrates every internal state over the transverse pseudomomentum with its own energy E(K). The binding energies come from our own coupled-channel solution. The Coulomb excess chemical potential of the free pair multiplies the ratio."
+latex = '''\frac{n_{\rm H}}{n_en_p}=\frac{\lambda_e\lambda_p(2\pi a_{\rm m}^2)^2}{\lambda_{\rm H}}\left(1-e^{-\hbar\omega_{\rm cp}/kT}\right)e^{\partial(nf_{\rm C})/\partial n}\sum_i\int\!\frac{K\,dK}{2\pi\hbar^2}\,w_i(K)\,e^{-E_i(K)/kT}'''
+source = "lai_2001_strong_B_review"
+locator = "Sect. VI.A, eqs. eqzh to eqsaha"
+anchor = '''{n_H\over n_p n_e}={V Z_H\over Z_eZ_p}='''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/saha.rs"
+verified_by = "crates/ns-micro/tests/partial.rs"
+depends_on = ["eos.ideal-landau-gas", "eos.occupation-probability", "eos.coulomb-linear-response", "opacity.h-moving-coupled-channels"]
+notes = "Pressure, energy and entropy are derivatives of one free energy: Maxwell relations hold to 3e-13. Against the sample table of PC03 at 1e6 K, 1e13 G: PV/NkT within 0.9 %, U/NkT within 0.055 up to log R = 0.8. Molecules are not included."
+
+[[entry]]
+id = "eos.occupation-probability"
+kind = "equation"
+domain = "eos"
+name = "Occupation probability of an atomic state in the plasma (derived here)"
+statement = "A state with binding energy chi against its own channel survives if no proton lies within R = 3 e^2/chi. A proton at distance R lowers the potential saddle between the two charges to -4 e^2/R while it shifts the level by -e^2/R; they meet at chi = 3 e^2/R. The Planck-Larkin factor removes the two orders in e^2 that the linear-response Coulomb free energy already counts."
+latex = '''w=\left[1-e^{-\beta\chi}(1+\beta\chi)\right]\exp\left[-\frac{4\pi}{3}n_0\left(\frac{3e^2}{\chi}\right)^3\right]'''
+source = "lai_2001_strong_B_review"
+locator = "Sect. VI.A, text after eq. eqsaha"
+anchor = '''tends to be ``destroyed'' when another particle in the medium comes close'''
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/saha.rs"
+verified_by = "crates/ns-micro/tests/partial.rs"
+depends_on = ["opacity.h-moving-coupled-channels"]
+notes = "A model, not a theorem: the atmosphere's weakest link above about 30 g/cm^3 at 1e13 G. The published models use an excluded volume from the average atomic size instead."
+
+[[entry]]
+id = "eos.coulomb-linear-response"
+kind = "equation"
+domain = "eos"
+name = "Coulomb free energy of electrons and protons with linearly responding electrons"
+statement = "Electrons respond with the exact static polarisation of a Maxwell gas, which for motion along B is the same as in zero field as long as q a_m << 1 and does not saturate by degeneracy in the ground Landau level. Protons interact through the statically screened potential; the electron gas adds its own hypernetted-chain term and the dynamic part of the ring sum."
+latex = '''\varepsilon(q)=1+\frac{\kappa_e^2}{q^2}\frac{D(y)}{y},\quad y=\frac{\hbar q}{\sqrt{8m_ekT}},\quad f\to-\frac{2}{3}\frac{\kappa e^2}{kT},\ \kappa^2=\frac{8\pi ne^2}{kT}\ (n\to0)'''
+source = "potekhin_chabrier_2003_ff_opacity"
+locator = "Sect. 3, text after eq. densmag"
+anchor = "hypernetted chain approximation for the linear"
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/coulomb.rs"
+verified_by = "crates/ns-micro/tests/coulomb.rs"
+depends_on = ["eos.hnc-functional"]
+notes = "PC03 scale non-magnetic fits with B; here the electrons are the non-degenerate ones that the field makes. Proton part within 1.3 to 3 % of the PC2000 fits where zero-field electrons are not degenerate either. Valid up to a coupling of 6."
+
+[[entry]]
+id = "eos.hnc-functional"
+kind = "equation"
+domain = "eos"
+name = "Hypernetted-chain free energy of a one-component plasma"
+statement = "The hypernetted-chain closure has a closed free-energy functional, so no coupling-constant integration is needed. It omits the bridge functions: u(1) is 0.4 % and u(10) 0.8 % less bound than Monte Carlo."
+latex = '''\beta f=\frac{n}{2}\int\!d^3r\left[\tfrac12h^2-c\right]-\frac{1}{2n}\int\!\frac{d^3q}{(2\pi)^3}\left[\ln(1+n\tilde h)-n\tilde h\right]'''
+source = "potekhin_chabrier_2000_eos"
+locator = "Sect. III.A, text before eq. fitionu"
+anchor = "neglects the so called bridge functions in the"
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/coulomb.rs"
+verified_by = "crates/ns-micro/tests/coulomb.rs"
+depends_on = []
+notes = "f(1) = -0.43653 against their corrected -0.4368. The functional equals the coupling integral to 5e-6."

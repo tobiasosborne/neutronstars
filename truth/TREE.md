@@ -1,6 +1,6 @@
 # Recomputation tree (rendered by truth/check.py; do not edit)
 
-roots: 67; nodes: 502; green: 204, yellow: 298, red: 0
+roots: 67; nodes: 508; green: 210, yellow: 298, red: 0
 
 - 🟡 **colour.reinhard-lwhite-limits** [stub/derivable] Limits of the Lwhite operator — 1 stub(s) below
   - 🟢 **colour.reinhard-white-operator** [leaf/convention] Global operator with burn-out Lwhite, Reinhard eq. 4
@@ -1708,18 +1708,29 @@ roots: 67; nodes: 502; green: 204, yellow: 298, red: 0
 
 - 🟢 **obs.rxj1856-xray-pulsed-fraction-limit** [leaf/measured] RX J1856.5-3754 X-ray periodic variation upper limit (Burwitz+2003)
 
+- 🟢 **opacity.bound-response** [owned/derivable] Absorption, dispersion and scattering of moving atoms from one dipole response (derived here)
+  - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
+    - 🟢 **opacity.h-finite-mass-scaling** [owned/derivable] Finite proton mass for an atom at rest
+      - 🟢 **opacity.h-ground-state-transform** [owned/derivable] Hydrogen in a magnetic field with the Landau function divided out (derived here)
+        - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
+          - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
+    - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
+      - (see above)
+  - 🟢 **eos.saha-moving-atoms** [owned/derivable] Ionisation equilibrium with atoms at every transverse pseudomomentum
+    - 🟢 **eos.ideal-landau-gas** [owned/derivable] Ideal gas of electrons and protons in Landau levels
+      - 🟢 **eos.notation-electron-gas** [?/?] Magnetised degenerate-electron-gas symbols
+    - 🟢 **eos.occupation-probability** [owned/derivable] Occupation probability of an atomic state in the plasma (derived here)
+      - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
+        - (see above)
+    - 🟢 **eos.coulomb-linear-response** [owned/derivable] Coulomb free energy of electrons and protons with linearly responding electrons
+      - 🟢 **eos.hnc-functional** [owned/derivable] Hypernetted-chain free energy of a one-component plasma
+    - 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
+      - (see above)
+
 - 🟢 **opacity.gaunt-thermal-average** [owned/derivable] Maxwell average of the Gaunt factor
   - 🟢 **opacity.gaunt-ode** [owned/derivable] Gaunt factor as a real boundary problem (derived here)
     - 🟢 **opacity.gaunt-exact** [owned/derivable] Exact zero-field free-free Gaunt factor
       - 🟢 **const.rydberg-energy-joule** [leaf/measured] Rydberg energy in joules
-
-- 🟢 **opacity.h-moving-coupled-channels** [owned/derivable] Hydrogen moving across the field as coupled channels in the two Landau numbers (derived here)
-  - 🟢 **opacity.h-finite-mass-scaling** [owned/derivable] Finite proton mass for an atom at rest
-    - 🟢 **opacity.h-ground-state-transform** [owned/derivable] Hydrogen in a magnetic field with the Landau function divided out (derived here)
-      - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
-        - 🟢 **opacity.notation-fields** [?/?] Magnetic-field scales and parameters
-  - 🟢 **opacity.field-atomic-b0** [owned/derivable] Atomic magnetic field B_0
-    - (see above)
 
 - 🟢 **opacity.two-fluid-response** [owned/derivable] Two-fluid dielectric response with friction (derived here)
   - 🟢 **opacity.damping-frequencies** [owned/derivable] Damping frequencies of the cyclotron resonances

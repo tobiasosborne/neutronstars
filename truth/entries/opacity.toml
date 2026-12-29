@@ -1114,3 +1114,22 @@ impl = "crates/ns-micro/src/moving.rs"
 verified_by = "crates/ns-micro/tests/moving.rs"
 depends_on = ["opacity.h-finite-mass-scaling", "opacity.field-atomic-b0"]
 notes = "The two extreme shifts agree to 4e-4 Ha up to K = 160 at 1e13 G. The anticrossings of Potekhin 1994 at gamma = 1000 are found at K = 950 (his 950) and 453.2 (his 452.8). At K = 950 the gap is 0.0120 Ry where he states 0.005 Ry."
+
+[[entry]]
+id = "opacity.bound-response"
+kind = "equation"
+domain = "opacity"
+name = "Absorption, dispersion and scattering of moving atoms from one dipole response (derived here)"
+statement = "Each state has a complex dipole polarisability per cyclic polarisation, a sum over poles of the complex-scaled Hamiltonian. Its imaginary part is the absorption cross section, its real part enters the dielectric tensor with the same sign as the free particles, and its square gives the scattering. Averaged over a cell of pseudomomentum in which the pole moves linearly, a pole becomes a logarithm: the motional line profile."
+latex = '''\sigma_\alpha=4\pi\alpha_{\rm f}\omega\,{\rm Im}P_\alpha(\omega),\quad \chi_\alpha=4\pi n\,{\rm Re}\left[P_\alpha(\omega)+P_{-\alpha}(-\omega)\right],\quad \left\langle\frac{1}{\Omega-\omega}\right\rangle=\frac{1}{2\delta}\ln\frac{\Omega+\delta-\omega}{\Omega-\delta-\omega}'''
+source = "potekhin_chabrier_2003_ff_opacity"
+locator = "Sect. 4.1, text after eq. qp"
+anchor = "who applied the Kramers--Kronig relations"
+ocr = "good"
+status = "proposed"
+provenance = "derivable"
+ownership = "owned"
+impl = "crates/ns-micro/src/bound.rs"
+verified_by = "crates/ns-micro/tests/partial.rs"
+depends_on = ["opacity.h-moving-coupled-channels", "eos.saha-moving-atoms"]
+notes = "PC03 keep the normal modes of the fully ionised plasma and call the partially ionised case unexplored; here the atoms enter the dielectric tensor."

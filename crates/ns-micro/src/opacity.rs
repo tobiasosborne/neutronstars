@@ -9,7 +9,10 @@
 //! At fixed field and frequency the expensive physics depends on temperature
 //! alone. Each [`Line`] therefore stores one short polynomial in `ln T` per
 //! Coulomb logarithm, computed from the exact kernels and checked against them.
+//! Bound electrons add nine thermal averages, see `bound`.
 
+use crate::atoms::{Atoms, Grid};
+use crate::bound::{Averages, Partial, Place, RHO_LOW, T_LOW};
 use crate::constants::*;
 use crate::dual::{D2, Real};
 use crate::eos::Eos;
@@ -18,9 +21,14 @@ use crate::gaunt::{gaunt_thermal, gaunt_thermal_born};
 use crate::modes::{Channel, Modes, channel, modes};
 use crate::special::Cheb;
 use crate::vacuum::{Vacuum, vacuum};
+use std::path::Path;
+use std::sync::Arc;
 
 pub const T_MIN: f64 = 5e4;
 pub const T_MAX: f64 = 1e7;
+/// Lowest field for [`Matter::Partial`]: below it the adiabatic treatment of the
+/// moving electron fails by more than a percent of the binding energy.
+const B_PARTIAL: f64 = 2e12;
 /// Number of `ln T` panels and polynomial coefficients per panel.
 const PANELS: usize = 5;
 const NC: usize = 11;
@@ -28,8 +36,10 @@ const NC: usize = 11;
 /// Composition of the plasma.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Matter {
-    /// Fully ionised hydrogen.
+    /// Fully ionised hydrogen, ideal gas.
     Ionised,
+    /// Electrons, protons and moving atoms in ionisation equilibrium, non-ideal.
+    Partial,
 }
 
 /// Correction of the Born free-free logarithm at low photon and thermal energy.
@@ -72,6 +82,13 @@ pub struct Micro {
     pub non_born: NonBorn,
     wce: f64,
     wcp: f64,
+    bound: Option<Arc<Bound>>,
+}
+#[derive(Debug)]
+struct Bound {
+    partial: Partial,
+    /// The probes of `partial` that have an equilibrium: index and state.
+    probes: Vec<(usize, Point)>,
 }
 
 /// Free-free logarithm polynomials: `nu_ei/n_e` for alpha = 0 and |alpha| = 1.
@@ -84,6 +101,9 @@ pub struct Line {
     /// Largest relative residual of the polynomials against the exact kernels,
     /// measured at points not used in the fit.
     pub cert: f64,
+    /// Largest spurious negative bound absorption that was removed, relative to the
+    /// total absorption of the same polarisation. 0 for `Matter::Ionised`.
+    pub removed: f64,
     w: f64,
     /// `omega + alpha w_ce` and `omega - alpha w_cp`.
     re: [f64; 3],
@@ -92,6 +112,7 @@ pub struct Line {
     nu_p: f64,
     vac: Vacuum,
     panels: [Panel; PANELS],
+    bound: Option<Averages>,
 }
 
 /// One thermodynamic state.
@@ -106,6 +127,7 @@ pub struct Point {
     panel: usize,
     /// Position in the panel, [-1, 1].
     x: f64,
+    place: Option<Place>,
 }
 
 /// Angle-independent part of an evaluation: reuse it over a set of angles.
@@ -154,10 +176,46 @@ impl VacuumResonance {
 }
 
 impl Micro {
+    /// For [`Matter::Partial`] this solves some thousand atomic states and takes a
+    /// minute on twelve cores; see [`Micro::cached`].
     pub fn new(c: Config) -> Result<Micro, Error> {
+        Micro::with(c, None)
+    }
+    /// Like [`Micro::new`], keeping the computed atomic table in `dir`.
+    pub fn cached(c: Config, dir: &Path) -> Result<Micro, Error> {
+        Micro::with(c, Some(dir))
+    }
+    fn with(c: Config, dir: Option<&Path>) -> Result<Micro, Error> {
         domain!((1e11..=1e14).contains(&c.b), "Micro::new: B = {} G outside [1e11, 1e14]", c.b);
-        let Matter::Ionised = c.matter;
-        Ok(Micro { b: c.b, vac: vacuum(c.b), non_born: c.non_born, wce: omega_ce(c.b), wcp: omega_cp(c.b) })
+        let mut m = Micro { b: c.b, vac: vacuum(c.b), non_born: c.non_born, wce: omega_ce(c.b), wcp: omega_cp(c.b), bound: None };
+        if c.matter == Matter::Partial {
+            domain!((B_PARTIAL..=1e14).contains(&c.b), "Micro::new: Matter::Partial needs B in [{B_PARTIAL}, 1e14] G, got {}", c.b);
+            let g = Grid::default();
+            let atoms = match dir {
+                None => Atoms::new(c.b, &g),
+                Some(d) => Atoms::cached(c.b, &g, d).map_err(|e| Error(format!("Micro::cached: {}: {e}", d.display())))?,
+            };
+            m = m.with_atoms(atoms)?;
+        }
+        Ok(m)
+    }
+    /// Partially ionised matter with a given atomic table.
+    pub fn with_atoms(mut self, atoms: Atoms) -> Result<Micro, Error> {
+        let partial = Partial::new(atoms, self.b).map_err(Error)?;
+        let bare = Bound { partial, probes: vec![] };
+        self.bound = Some(Arc::new(bare));
+        let mut probes = vec![];
+        for (i, p) in self.partial().unwrap().probes().iter().enumerate() {
+            if let Ok(x) = self.point(p.rho, p.t) {
+                probes.push((i, x));
+            }
+        }
+        Arc::get_mut(self.bound.as_mut().unwrap()).unwrap().probes = probes;
+        Ok(self)
+    }
+    /// The atoms behind [`Matter::Partial`].
+    pub fn partial(&self) -> Option<&Partial> {
+        self.bound.as_ref().map(|b| &b.partial)
     }
 
     /// Exact `nu_ei / n_e` for (alpha = 0, |alpha| = 1), cm^3/s: the slow path.
@@ -180,6 +238,11 @@ impl Micro {
     /// Prepare one photon frequency (Hz).
     pub fn line(&self, nu: f64) -> Result<Line, Error> {
         domain!((1e13..=1e20).contains(&nu), "Micro::line: nu = {nu} Hz outside [1e13, 1e20]");
+        let ha = H * nu / (2.0 * RY);
+if let Some(p) = self.partial() {
+            let kev = 2.0 * RY / EV / 1e3;
+            domain!((0.0..=p.w_max()).contains(&ha), "Micro::line: nu = {nu} Hz, {:.4} keV, above {:.4} keV, the end of the atomic continuum", ha * kev, p.w_max() * kev);
+        }
         let w = 2.0 * std::f64::consts::PI * nu;
         let (l0, dl) = (T_MIN.ln(), (T_MAX / T_MIN).ln() / PANELS as f64);
         let mut panels = [[[0.0; 2]; NC]; PANELS];
@@ -203,9 +266,10 @@ impl Micro {
             }
         }
         let g = |m: f64| 2.0 / 3.0 * E * E * w * w / (m * C * C * C); // opacity.damping-frequencies
-        Ok(Line {
+        let mut line = Line {
             nu,
             cert,
+            removed: 0.0,
             w,
             re: [-1.0, 0.0, 1.0].map(|a| w + a * self.wce),
             rp: [-1.0, 0.0, 1.0].map(|a| w - a * self.wcp),
@@ -213,19 +277,47 @@ impl Micro {
             nu_p: g(MP),
             vac: self.vac,
             panels,
-        })
+            bound: None,
+        };
+        if let Some(b) = &self.bound {
+            let av = b.partial.averages(ha);
+            // Certificate: fast against exact averages, relative to the full opacity.
+            line.bound = Some(av);
+            let av = line.bound.as_ref().unwrap();
+            let (mut worst, mut removed) = (0.0f64, 0.0f64);
+            for (i, p) in &b.probes {
+                let place = p.place.as_ref().unwrap();
+                let (s, fast, exact) = (line.slab(p), av.eval::<f64>(place), av.exact[*i]);
+                let k = place.per_g.v * -(-H * nu / (KB * p.t)).exp_m1();
+                let chi = s.chi.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+                for q in 0..3 {
+                    let d = |j: usize| (fast[j] - exact[j]).abs();
+                    worst = worst.max(d(q) * k / s.kappa_abs_a[q]).max(d(6 + q) * place.per_g.v / s.sigma_sca[q]).max(d(3 + q) * place.n_h.v / chi);
+                    removed = removed.max(av.removed[*i][q] * k / s.kappa_abs_a[q]);
+                }
+            }
+            (line.cert, line.removed) = (line.cert.max(worst), removed);
+        }
+        Ok(line)
     }
 
     /// Prepare one state (g/cm^3, K).
     pub fn point(&self, rho: f64, t: f64) -> Result<Point, Error> {
         domain!((T_MIN..=T_MAX).contains(&t), "Micro::point: T = {t} K outside [{T_MIN}, {T_MAX}]");
         domain!((1e-9..=1e3).contains(&rho), "Micro::point: rho = {rho} g/cm^3 outside [1e-9, 1e3]");
-        let eos = Eos::ionised(rho, t, self.b);
+        let (eos, place) = match self.partial() {
+            None => (Eos::ionised(rho, t, self.b), None),
+            Some(p) => {
+                domain!((T_LOW..=p.t_max()).contains(&t) && rho >= RHO_LOW, "Micro::point: rho = {rho} g/cm^3, T = {t} K outside [{RHO_LOW}, 1e3] x [{T_LOW}, {:.4e}] of Matter::Partial", p.t_max());
+                let b = p.saha.balance(rho, t).map_err(Error)?;
+                (b.eos, Some(p.place(rho, t, b.n_h).map_err(Error)?))
+            }
+        };
         let wpe2 = eos.n_e.scale(4.0 * std::f64::consts::PI * E * E / ME);
         let q = wpe2.scale(1.0 / (rho * C));
         let y = (t / T_MIN).ln() / ((T_MAX / T_MIN).ln() / PANELS as f64);
         let panel = (y as usize).min(PANELS - 1);
-        Ok(Point { rho, t, eos, wpe2, wpe2_rho_c: D2 { r: q.r - q.v, ..q }, panel, x: 2.0 * (y - panel as f64) - 1.0 })
+        Ok(Point { rho, t, eos, wpe2, wpe2_rho_c: D2 { r: q.r - q.v, ..q }, panel, x: 2.0 * (y - panel as f64) - 1.0, place })
     }
 }
 
@@ -257,11 +349,39 @@ impl Line {
             channel(self.w, self.re[a], self.rp[a], self.nu_e, self.nu_p, ME_MP, rate[usize::from(a != 1)])
         });
         let (wr, wc) = (R::lift(p.wpe2), R::lift(p.wpe2_rho_c));
-        Slab {
+        let mut s = Slab {
             kappa_abs_a: std::array::from_fn(|a| wc * ch[a].ff),
             sigma_sca: std::array::from_fn(|a| wc * (ch[a].se + ch[a].sp)),
             chi: std::array::from_fn(|a| -(wr * ch[a].h)),
             vac: &self.vac,
+        };
+        if let (Some(b), Some(at)) = (&self.bound, &p.place) {
+            let q = b.eval::<R>(at);
+            // 1 - exp(-u), u = h nu/kT, d u/d ln T = -u
+            let u = H * self.nu / (KB * p.t);
+            let e = (-u).exp();
+            let k = R::lift(at.per_g) * R::lift(D2 { v: 1.0 - e, r: 0.0, t: -u * e });
+            for a in 0..3 {
+                s.kappa_abs_a[a] = s.kappa_abs_a[a] + k * q[a];
+                s.chi[a] = s.chi[a] + R::lift(at.n_h) * q[3 + a];
+                s.sigma_sca[a] = s.sigma_sca[a] + R::lift(at.per_g) * q[6 + a];
+            }
+        }
+        s
+    }
+    /// The same line without its bound electrons.
+    pub fn free_only(&self) -> Line {
+        Line { bound: None, ..self.clone() }
+    }
+    /// Absorption opacity by bound electrons alone, per cyclic polarisation, cm^2/g.
+    pub fn bound_abs(&self, p: &Point) -> [f64; 3] {
+        match (&self.bound, &p.place) {
+            (Some(b), Some(at)) => {
+                let q = b.eval::<f64>(at);
+                let k = at.per_g.v * -(-H * self.nu / (KB * p.t)).exp_m1();
+                [k * q[0], k * q[1], k * q[2]]
+            }
+            _ => [0.0; 3],
         }
     }
     /// Angle-independent part, values only.

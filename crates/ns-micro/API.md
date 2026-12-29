@@ -25,9 +25,17 @@ use ns_micro::{Micro, Config, Matter, Line, Point};
 // One object per field strength. Cheap for Matter::Ionised.
 let m = Micro::new(Config { b: 1.0e13, matter: Matter::Ionised, non_born: NonBorn::default() })?;
 
+// Partially ionised hydrogen, the physical choice below 1e6 K at 1e13 G. The first call
+// for a field solves every atomic state (about 30 s on twelve free cores) and writes a
+// 27 MB file into `dir`; later calls read it. The file is keyed by field, grid and code
+// version. Share one `Micro` between threads.
+let m = Micro::cached(Config { b: 1.0e13, matter: Matter::Partial, non_born: NonBorn::default() }, dir)?;
+
 // One object per photon frequency. Runs the exact kernels at Chebyshev nodes in
 // ln T and certifies the resulting polynomial: `line.cert` is the largest relative
 // residual measured off the nodes. 0.05-0.15 s, so build once, in parallel, and share.
+// Matter::Partial: 0.2-0.6 s and 0.36 MB per line; `line.removed` is the largest share of
+// spurious negative absorption that was set to zero (1e-4 to 1e-2).
 let line: Line = m.line(nu)?;
 
 // One object per (rho, T). Carries the EOS. Rebuild it when T changes.
@@ -43,6 +51,7 @@ let d: ModeOpacityD = line.eval_d(&pt, mu_b);
 let slab = line.slab(&pt);            // or line.slab_d(&pt)
 let o = slab.at(mu_b);
 // slab.kappa_abs_a, slab.sigma_sca: opacities per cyclic polarisation, no mode mixing.
+// line.bound_abs(&pt): the part of slab.kappa_abs_a due to bound electrons.
 ```
 
 ```rust
@@ -98,8 +107,14 @@ v.p_jump(h_rho)           // exp(-pi/2 gamma): the photon jumps between the cont
 ## Domain
 
 `1e11 <= b <= 1e14`, `1e13 <= nu <= 1e20`, `5e4 <= T <= 1e7`, `1e-9 <= rho <= 1e3` for
-`Matter::Ionised`; `2e5 <= T <= 1e6`, `1e-4 <= rho <= 1e3` for `Matter::Partial`.
-`Matter::Partial` is
-not implemented yet. Outside it every constructor returns `Err` with the offending values. `eval`
+`Matter::Ionised`.
+
+`Matter::Partial`: `2e12 <= b <= 1e14`, `1.8e5 <= T <= m.partial().unwrap().t_max()` (1.87e6 K at
+1e13 G, proportional to B), `1e-8 <= rho <= 1e3`, `h nu <= 1.63 keV`. Inside this box
+`point` also returns `Err` where the gas is unstable or too strongly coupled: at 1e13 G
+above about 300 g/cm^3 at 4e5 K. That is the edge of a first-order transition, not a bug;
+a hot atmosphere does not reach it. No molecules.
+
+Outside the domain every constructor returns `Err` with the offending values. `eval`
 only `debug_assert`s, because its inputs were checked when `line` and `pt`
 were built.
