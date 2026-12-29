@@ -3,8 +3,8 @@
 //!
 //! Stars are sorted along a space-filling curve and cut into chunks of 64.
 //! Over a chunk the lens map is smooth, so the image of a star is
-//! `A(c) n + B(c) s_hat` with c = n . s_hat and A, B cubic polynomials fitted
-//! at four exact points. The boost is linear in that vector, so the whole
+//! `A(x) n + B(x) s_hat` with x = 1 - n . s_hat and A, B polynomials of degree
+//! five through six exact points. The boost is linear in that vector, so the whole
 //! transform is a short polynomial and one 4x4 product per star. Chunks near
 //! the lens axis or the secondary-image limit take the exact path instead. A
 //! chunk whose image is far smaller than a pixel, such as the crowd of
@@ -12,7 +12,7 @@
 //! spectrum at their flux-weighted mean position.
 
 use crate::camera::{Camera, Projection, View};
-use crate::lens::{BitTable, LensTable, cubic};
+use crate::lens::{BitTable, LensTable};
 use crate::math::*;
 use crate::optics::Provenance;
 use crate::simd::F8;
@@ -233,12 +233,43 @@ pub struct StarXform<'a> {
     inv_lapse2: f64,
 }
 
+/// cos((2 j + 1) pi/12): nodes of the Chebyshev polynomial T6.
+const NODES6: [f64; 6] = [0.965_925_826_289_068_3, 0.707_106_781_186_547_5, 0.258_819_045_102_520_74, -0.258_819_045_102_520_74, -0.707_106_781_186_547_5, -0.965_925_826_289_068_3];
+
+/// Row k: weights of the six values in the coefficient of u^k of the quintic
+/// through them.
+const FIT6: [[f64; 6]; 6] = {
+    let mut m = [[0.0; 6]; 6];
+    let mut j = 0;
+    while j < 6 {
+        // Discrete orthogonality: c_k = (2 - delta_k0)/6 sum_j y_j T_k(u_j).
+        let u = NODES6[j];
+        let mut t = [1.0, u, 0.0, 0.0, 0.0, 0.0];
+        let mut k = 2;
+        while k < 6 {
+            t[k] = 2.0 * u * t[k - 1] - t[k - 2];
+            k += 1;
+        }
+        let c = [t[0] / 6.0, t[1] / 3.0, t[2] / 3.0, t[3] / 3.0, t[4] / 3.0, t[5] / 3.0];
+        // Powers of u from T0 .. T5.
+        let p = [c[0] - c[2] + c[4], c[1] - 3.0 * c[3] + 5.0 * c[5], 2.0 * c[2] - 8.0 * c[4], 4.0 * c[3] - 20.0 * c[5], 8.0 * c[4], 16.0 * c[5]];
+        let mut k = 0;
+        while k < 6 {
+            m[k][j] = p[k];
+            k += 1;
+        }
+        j += 1;
+    }
+    m
+};
+
 /// How a chunk's stars are transformed.
 pub enum Path {
-    /// Cubics for a, b and the magnification in x - x0, x = 1 - cos(Phi);
+    /// Polynomials for a, b and the magnification in u = (x - x0)/h,
+    /// x = 1 - cos(Phi), |u| <= 1 over the chunk;
     /// Doppler factor at the chunk's centre and its logarithm.
     /// stars beyond `x_max` have no image.
-    Poly { x0: f32, x_max: f32, a: [f32; 4], b: [f32; 4], m: [f32; 4], d: f32, ln_d: f32 },
+    Poly { x0: f32, inv_h: f32, x_max: f32, a: [f32; 6], b: [f32; 6], m: [f32; 6], d: f32, ln_d: f32 },
     Exact,
 }
 
@@ -401,8 +432,8 @@ impl<'a> StarXform<'a> {
     /// frame. The second value bounds the image radius in pixels.
     pub fn classify(&self, ch: &Chunk, which: Image) -> Option<(Path, f64)> {
         let n = ch.center.map(|v| v as f64);
-        // The cubic is fitted over at least 1e-3 rad: over a smaller range its
-        // divided differences drown in rounding.
+        // The polynomial spans at least 1e-3 rad: over a smaller range u would
+        // drown in rounding.
         let rho = (ch.radius as f64).max(1e-3);
         let c = dot(n, self.view.s_hat).clamp(-1.0, 1.0);
         let phi = c.acos();
@@ -413,9 +444,11 @@ impl<'a> StarXform<'a> {
         // The secondary image ends where its ray grazes the star, at Phi =
         // reach; so does the primary one behind a star too weak to focus.
         let ends = which == Image::Secondary && phi + rho >= reach;
-        // Closer to the axis the cubic does not follow the map, and rounding of
-        // the catalogue positions (6e-8) is stretched by more than 1/0.03.
-        if phi < (6.0 * rho).max(PHI_POLY) || which == Image::Primary && phi - rho <= -reach || ends && reach < 2.0 * PHI_POLY {
+        // The map goes like 1/Phi near the axis: x = 0 is a singularity at a
+        // distance of |u| = Phi/(2 rho). From 10 rho on the polynomial of
+        // degree five follows it to 1e-6. PHI_POLY bounds the stretch of
+        // rounding errors in the catalogue positions (6e-8).
+        if phi < (10.0 * rho).max(PHI_POLY) || which == Image::Primary && phi - rho <= -reach || ends && reach < 2.0 * PHI_POLY {
             return Some((Path::Exact, f64::INFINITY));
         }
         let [a, b, mag] = if ends {
@@ -426,7 +459,7 @@ impl<'a> StarXform<'a> {
         };
         let (d, v) = self.view.to_camera(comb(n, a, self.view.s_hat, b));
         // Local stretch of the image: tangential |a|, radial mag/|a|, then the
-        // conformal aberration factor 1/D_b. Phi changes by at most a sixth
+        // conformal aberration factor 1/D_b. Phi changes by at most a tenth
         // over the chunk, so a factor 1.6 covers the variation.
         let stretch = a.abs().max(mag / a.abs()) / d;
         let rad = 1.6 * ch.radius as f64 * stretch;
@@ -438,9 +471,9 @@ impl<'a> StarXform<'a> {
         let x_of = |phi: f64| 2.0 * (0.5 * phi).sin().powi(2);
         let (lo, hi) = if ends { (x_of((phi - rho).min(reach - 2e-3)), x_of(reach)) } else { (x_of(phi - rho), x_of((phi + rho).min(PI))) };
         let (x0, h) = (0.5 * (lo + hi), 0.5 * (hi - lo));
-        let mut y = [[0f64; 4]; 3];
-        for (j, u) in [-1.0, -1.0 / 3.0, 1.0 / 3.0, 1.0].into_iter().enumerate() {
-            let x = (x0 + h * u).clamp(X_LO, 2.0);
+        let mut y = [[0f64; 6]; 3];
+        for j in 0..6 {
+            let x = (x0 + h * NODES6[j]).clamp(X_LO, 2.0);
             let k = if ends {
                 let k = image_coef(self.lens, (2.0 * (0.5 * x).sqrt().asin()).min(reach), which).expect("inside the branch");
                 [k.a, k.b, k.mag]
@@ -452,13 +485,9 @@ impl<'a> StarXform<'a> {
             }
             (y[0][j], y[1][j], y[2][j]) = (k[0], k[1], k[2]);
         }
-        let i = 1.0 / h;
-        let fit = |y: [f64; 4]| {
-            let p = cubic(y);
-            [p[0] as f32, (p[1] * i) as f32, (p[2] * i * i) as f32, (p[3] * i * i * i) as f32]
-        };
+        let fit = |y: [f64; 6]| FIT6.map(|w| (0..6).map(|j| w[j] * y[j]).sum::<f64>() as f32);
         let x_max = if ends { hi as f32 } else { f32::MAX };
-        let path = Path::Poly { x0: x0 as f32, x_max, a: fit(y[0]), b: fit(y[1]), m: fit(y[2]), d: d as f32, ln_d: d.ln() as f32 };
+        let path = Path::Poly { x0: x0 as f32, inv_h: (1.0 / h) as f32, x_max, a: fit(y[0]), b: fit(y[1]), m: fit(y[2]), d: d as f32, ln_d: d.ln() as f32 };
         Some((path, rad * self.cam.f_px))
     }
 
@@ -469,7 +498,7 @@ impl<'a> StarXform<'a> {
         assert!(l > 0 && l <= CHUNK, "chunk of {l} stars");
         out.ok = 0;
         match path {
-            Path::Poly { x0, x_max, a, b, m, d: dc, ln_d } => {
+            Path::Poly { x0, inv_h, x_max, a, b, m, d: dc, ln_d } => {
                 let c = F8::splat;
                 // l <= CHUNK, and the columns extend LANES beyond the last star.
                 let n = l.div_ceil(LANES);
@@ -485,8 +514,14 @@ impl<'a> StarXform<'a> {
                     let e = (x.sub(c(self.s[0])), y.sub(c(self.s[1])), z.sub(c(self.s[2])));
                     let t = e.0.mul_add(e.0, e.1.mul_add(e.1, e.2.mul(e.2))).mul(c(0.5));
                     let seen = t.lt(c(*x_max)).bits();
-                    let t = t.sub(c(*x0));
-                    let poly = |p: &[f32; 4]| t.mul_add(t.mul_add(t.mul_add(c(p[3]), c(p[2])), c(p[1])), c(p[0]));
+                    let t = t.sub(c(*x0)).mul(c(*inv_h));
+                    let poly = |p: &[f32; 6]| {
+                        let mut s = c(p[5]);
+                        for k in (0..5).rev() {
+                            s = t.mul_add(s, c(p[k]));
+                        }
+                        s
+                    };
                     let (pa, pb, pm) = (poly(a), poly(b), poly(m));
                     let lin = |k: usize| {
                         let q = &self.rows[k];

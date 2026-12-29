@@ -1,7 +1,7 @@
 //! Spectra on a common logarithmic frequency grid, and their Doppler-shifted
 //! values at the frame's frequencies.
 
-use crate::simd::{F8, blend, lane, put};
+use crate::simd::{F8, blend, groups, lane, put};
 use rayon::prelude::*;
 
 /// Spectra sampled at ln(nu) = ln_nu0 + k dln_nu, k < n_nu, rest frame of the
@@ -186,7 +186,7 @@ impl<const NB: usize> ShiftTable<NB> {
             let r = &self.v[spec * self.n_row + k..][..3];
             let (t, one) = (F8::splat(s - fl), F8::splat(1.0));
             let mut o = [0f32; NB];
-            for c in 0..NB / 8 {
+            for c in 0..groups::<NB>() {
                 // u in [0, 2): between rows 0 and 1, or between 1 and 2.
                 let u = lane(&self.frac, c).add(t);
                 let (r0, r1, r2) = (lane(&r[0], c), lane(&r[1], c), lane(&r[2], c));

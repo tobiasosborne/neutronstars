@@ -200,8 +200,8 @@ fn point_sources_carry_exact_flux_to_the_exact_place() {
         worst.1 = worst.1.max((cx[1] / cx[0] - px).hypot(cx[2] / cx[0] - py));
         n += 1;
     }
-    println!("{n} single-star frames: worst flux error {:.1e} (tol 2e-5), worst centroid error {:.1e} px (tol 1e-3: f32 directions, 6e-8 rad, at this focal length)", worst.0, worst.1);
-    assert!(n > 90 && worst.0 < 2e-5 && worst.1 < 1e-3);
+    println!("{n} single-star frames: worst flux error {:.1e} (tol 5e-6), worst centroid error {:.1e} px (tol 4e-4: f32 directions, 6e-8 rad, at this focal length)", worst.0, worst.1);
+    assert!(n > 90 && worst.0 < 5e-6 && worst.1 < 4e-4);
 }
 
 /// No emission from the star.
@@ -215,41 +215,113 @@ impl SurfaceRadiance for Dark {
     }
 }
 
-/// The chunk polynomials against one-by-one exact transforms of every star, on a whole frame.
-#[test]
-fn chunked_catalogue_equals_the_exact_transform() {
-    let cat = catalogue(60_000, 5, unit([0.1, 0.4, 1.0]), mock::star_library(LIB_RANGE), &mock::cool_pool(256));
-    let o = ToyOptics { flat: flat(1e7, 0.4), rg_over_r: 0.04, r_g: 4e5 };
-    let c = cam(480, 270, 60.0);
+/// Star spectra as `ns-sky` delivers them: piecewise linear, with lines.
+fn lined_library() -> SpectralLibrary {
+    let smooth = mock::star_library(LIB_RANGE);
+    let n = smooth.n_nu;
+    let v = smooth.spectra.iter().enumerate().map(|(i, v)| v * (1.0 - 0.8 * uniform(17, i as u64).powi(6) as f32)).collect();
+    SpectralLibrary::new(LIB_RANGE.0, LIB_RANGE.1, n, v, spectra::Interp::Linear)
+}
+
+/// Whole frames of stars against a renderer without chunks, polynomials,
+/// tables, merging, tiles or f32: every star exact, one by one, in f64.
+/// Returns (total flux error, summed |difference| over the sum, largest
+/// difference in units of the brightest pixel), and the frame's report.
+fn against_reference(cat: &PointCatalogue, o: &ToyOptics, c: &Camera, nu: &[f64]) -> ((f64, f64, f64), FrameReport) {
     let ev = o.event(0.0);
-    let v = camera::View::new(&c, &ev);
+    let v = camera::View::new(c, &ev);
     let lt = lens::LensTable::new(&*o.lens(ev.r_cm));
-    let f = render_frame(&scene(&o, &Dark, Some(&cat), None), &c, 0.0, &NU8);
     let tb = stars::ImageTables::new(&lt);
-    let sx = stars::StarXform::new(&cat, &lt, &tb, &v, &c);
-    let mut exp = 0.0;
-    let mut n = 0;
+    let sx = stars::StarXform::new(cat, &lt, &tb, &v, c);
+    let f = render_frame(&scene(o, &Dark, Some(cat), None), c, 0.0, nu);
+    let (w, h, nb) = (c.width, c.height, nu.len());
+    let mut reference = vec![0f64; w * h * nb];
+    let mut drawn = 0;
     for i in 0..cat.len() {
         let d = unit([cat.x[i] as f64, cat.y[i] as f64, cat.z[i] as f64]);
-        for w in [stars::Image::Primary, stars::Image::Secondary] {
-            if let Some((x, y, db, wt)) = sx.exact(d, w) {
-                // Skip footprints cut by the border: count the kept fraction.
-                let keep = |u: f64, n: f64| if u > 3.0 && u < n - 3.0 { 1.0 } else { f64::NAN };
-                let k: f64 = keep(x, 480.0) * keep(y, 270.0);
-                if !k.is_nan() {
-                    exp += wt * cat.amp[i] as f64 * cat.library.eval(cat.spec[i] as usize, NU8[4] * ev.lapse / db);
-                }
-                if x > -2.0 && x < 482.0 && y > -2.0 && y < 272.0 {
-                    n += 1;
+        for which in [stars::Image::Primary, stars::Image::Secondary] {
+            let Some((x, y, db, wt)) = sx.exact(d, which) else { continue };
+            if !(x > -2.0 && x < w as f64 + 2.0 && y > -2.0 && y < h as f64 + 2.0) {
+                continue;
+            }
+            drawn += 1;
+            let ((ix, wx), (iy, wy)) = (psf::weights_f64(x), psf::weights_f64(y));
+            let flux: Vec<f64> = nu
+                .iter()
+                .map(|nu| {
+                    // Linear in ln(nu) between the library's samples.
+                    let u = ((nu * ev.lapse / db).ln() - cat.library.ln_nu0) / cat.library.dln_nu;
+                    let k = u.floor() as usize;
+                    let s = &cat.library.spectra[cat.spec[i] as usize * cat.library.n_nu + k..];
+                    let (a, b, t) = (s[0] as f64, s[1] as f64, u - k as f64);
+                    wt * cat.amp[i] as f64 * (a + (b - a) * t)
+                })
+                .collect();
+            for r in 0..4 {
+                for q in 0..4 {
+                    let (px, py) = (ix as i64 + q as i64, iy as i64 + r as i64);
+                    if px >= 0 && py >= 0 && px < w as i64 && py < h as i64 {
+                        let om = c.omega_pix(px as f64 + 0.5, py as f64 + 0.5);
+                        for b in 0..nb {
+                            reference[(py as usize * w + px as usize) * nb + b] += flux[b] * wx[q] * wy[r] / om;
+                        }
+                    }
                 }
             }
         }
     }
-    println!("star images: exact count {n}, renderer {}", f.report.sources_drawn);
-    assert_eq!(n, f.report.sources_drawn);
-    let inner: f64 = flux_in_image(&f, &c, 4);
-    println!("flux of images fully inside {exp:.9e}; image total {inner:.9e} (includes border footprints)");
-    assert!(inner > exp * (1.0 - 1e-4) && inner < exp * 1.05);
+    assert_eq!(drawn, f.report.sources_drawn, "star images");
+    let (sum, peak) = (reference.iter().sum::<f64>(), reference.iter().copied().fold(0.0, f64::max));
+    let d: Vec<f64> = f.i.iter().zip(&reference).map(|(a, b)| *a as f64 - b).collect();
+    let total = d.iter().sum::<f64>() / sum;
+    ((total, d.iter().map(|v| v.abs()).sum::<f64>() / sum, d.iter().map(|v| v.abs()).fold(0.0, f64::max) / peak), f.report)
+}
+
+#[test]
+fn star_fields_match_a_star_by_star_reference() {
+    let cat = catalogue(200_000, 5, unit([0.1, 0.4, 1.0]), lined_library(), &mock::cool_pool(256));
+    // Close by: lens axis, end of the secondary branch, fast camera.
+    let near = ToyOptics { flat: flat(1e7, 0.4), rg_over_r: 0.04, r_g: 4e5 };
+    let nu16: Vec<f64> = (0..11).map(|i| 3.7e14 + 4e13 * i as f64).collect();
+    let views = [
+        ("pinhole, 8 bands", cam(480, 270, 60.0), &NU8[..]),
+        ("equidistant 200 deg, 4 bands", Camera::with_hfov(400, 300, 3.5, Projection::Equidistant, Pointing::Track), &NU8[..4]),
+        ("pinhole, 11 bands", cam(200, 120, 90.0), &nu16[..]),
+        ("pinhole, 2 bands", cam(320, 180, 40.0), &NU8[3..5]),
+    ];
+    for (name, c, nu) in views {
+        let ((total, sum, peak), r) = against_reference(&cat, &near, &c, nu);
+        println!("{name}: {} images; flux error {total:+.1e} (tol 1e-6), sum of |differences| {sum:.1e} (tol 6e-5: f32 positions), largest {peak:.1e} of the peak (tol 3e-5)", r.sources_drawn);
+        assert!(total.abs() < 1e-6 && sum < 6e-5 && peak < 3e-5);
+        assert!(r.sources_drawn > 1000);
+    }
+}
+
+/// Far away the secondary images of the whole sky crowd around a star of less
+/// than a pixel. Chunks of them are deposited once.
+#[test]
+fn merged_crowd_keeps_flux_and_place() {
+    let cat = catalogue(200_000, 5, unit([0.1, 0.4, 1.0]), lined_library(), &mock::cool_pool(256));
+    let far = ToyOptics { flat: flat(3e9, 0.02), rg_over_r: 2e-4, r_g: 4e5 };
+    let c = cam(480, 270, 60.0);
+    let ((total, sum, peak), r) = against_reference(&cat, &far, &c, &NU8);
+    println!("{} images, {} merged; flux error {total:+.1e} (tol 1e-6), sum of |differences| {sum:.1e} (tol 6e-5), largest {peak:.1e} of the peak (tol 3e-5)", r.sources_drawn, r.sources_merged);
+    assert!(r.sources_merged > 20_000, "too few merged for a test: {}", r.sources_merged);
+    assert!(total.abs() < 1e-6 && sum < 6e-5 && peak < 3e-5);
+    // The crowd alone: only stars beyond the corners of the image.
+    let s = scale(far.event(0.0).r_hat, -1.0);
+    let (mut d, mut a, mut p) = (vec![], vec![], vec![]);
+    for i in 0..cat.len() {
+        let n = unit([cat.x[i] as f64, cat.y[i] as f64, cat.z[i] as f64]);
+        if dot(n, s) < 0.8 {
+            (d.push(n), a.push(cat.amp[i]), p.push(cat.spec[i]));
+        }
+    }
+    let crowd = PointCatalogue::build(&d, &a, &p, cat.library.clone(), Provenance::new("MOCK crowd", &[]));
+    let ((total, sum, peak), r) = against_reference(&crowd, &far, &c, &NU8);
+    println!("crowd: {} images, {} merged; flux error {total:+.1e} (tol 1e-6), sum of |differences| {sum:.1e} (tol 2e-4: 0.05 px merge radius), largest {peak:.1e} (tol 3e-4)", r.sources_drawn, r.sources_merged);
+    assert!(r.sources_merged * 10 > r.sources_drawn * 9);
+    assert!(total.abs() < 1e-6 && sum < 2e-4 && peak < 3e-4);
 }
 
 #[test]

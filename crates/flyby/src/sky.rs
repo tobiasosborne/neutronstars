@@ -67,7 +67,7 @@ pub struct CubeSky {
     k: usize,
     levels: Vec<Level>,
     source: Provenance,
-    /// Whole-sky integral of each coefficient, relative difference to the map.
+    /// Largest change of a coefficient's whole-sky integral, relative to all.
     pub resampling_error: f64,
 }
 
@@ -141,7 +141,7 @@ impl CubeSky {
         let (lo, hi) = sky.nu_range();
         let lib = SpectralLibrary::signed(lo, hi, basis.len() / k, basis.to_vec(), Interp::Linear);
         let s = n + 2;
-        const SUB: usize = 3;
+        const SUB: usize = 6;
         let mut v = vec![0f32; 6 * s * s * k];
         v.par_chunks_mut(s * k).enumerate().for_each(|(j, row)| {
             let (f, r) = (j / s, j % s);
@@ -183,20 +183,25 @@ impl CubeSky {
             levels.push(l);
         }
         let mut c = CubeSky { lib, k, levels, source, resampling_error: 0.0 };
-        // Whole-sky integral of the first coefficient, map against cube.
-        let map: f64 = (0..healpix::npix(lvl)).into_par_iter().map(|p| sky.diffuse_coeffs(p)[0] as f64).sum::<f64>() * healpix::pixel_area(lvl);
+        // Whole-sky integral of every coefficient, map against cube: the
+        // largest difference relative to the sum over the coefficients.
+        let sum = |v: Vec<f64>, o: &[f32], w: f64| v.iter().zip(o).map(|(a, b)| a + *b as f64 * w).collect::<Vec<f64>>();
+        let join = |a: Vec<f64>, b: Vec<f64>| a.iter().zip(&b).map(|(a, b)| a + b).collect::<Vec<f64>>();
+        let zero = || vec![0f64; k];
+        let map = (0..healpix::npix(lvl)).into_par_iter().fold(zero, |v, p| sum(v, sky.diffuse_coeffs(p), healpix::pixel_area(lvl))).reduce(zero, join);
         let l = &c.levels[0];
-        let cube: f64 = (0..6 * n * n)
+        let cube = (0..6 * n * n)
             .into_par_iter()
-            .map(|i| {
+            .fold(zero, |v, i| {
                 let (f, r, q) = (i / (n * n), i / n % n, i % n);
                 let t = |i: usize| (2 * i + 1) as f64 / n as f64 - 1.0;
                 let w = 4.0 / (n * n) as f64 / (1.0 + t(q).powi(2) + t(r).powi(2)).powf(1.5);
-                l.at(k, f, r + 1, q + 1)[0] as f64 * w
+                sum(v, l.at(k, f, r + 1, q + 1), w)
             })
-            .sum();
-        c.resampling_error = if map == 0.0 { 0.0 } else { cube / map - 1.0 };
-        if c.resampling_error.abs() > 3e-3 {
+            .reduce(zero, join);
+        let size: f64 = map.iter().map(|v| v.abs()).sum();
+        c.resampling_error = if size == 0.0 { 0.0 } else { map.iter().zip(&cube).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max) / size };
+        if !(c.resampling_error < 3e-3) {
             return Err(format!("diffuse resampling changes the sky integral by {:e}", c.resampling_error));
         }
         Ok(c)

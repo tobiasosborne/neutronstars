@@ -233,6 +233,9 @@ pub fn render_frame(scene: &Scene, cam: &Camera, tau_s: f64, nu: &[f64]) -> Fram
 /// no particular order).
 pub fn render_tiles(scene: &Scene, cam: &Camera, tau_s: f64, nu: &[f64], sink: &(dyn Fn(&Tile) + Sync)) -> FrameReport {
     assert!(!nu.is_empty() && nu.iter().all(|v| *v > 0.0 && v.is_finite()), "bad frequency list {nu:?}");
+    if nu.len() <= 4 {
+        return run::<4>(scene, cam, tau_s, nu, sink);
+    }
     match nu.len().div_ceil(8) {
         1 => run::<8>(scene, cam, tau_s, nu, sink),
         2 => run::<16>(scene, cam, tau_s, nu, sink),
@@ -471,7 +474,21 @@ fn add_footprint<const NB: usize, const N: usize>(
     // The caller has checked -2 < x < w + 2, so the footprint fits the apron.
     let base = (iy + PAD as i32) as usize * stride + (ix + PAD as i32) as usize;
     let block = &mut pts[base..base + (TAPS - 1) * stride + TAPS];
-    for c in 0..NB / 8 {
+    if NB == 4 {
+        // Two pixels per register.
+        let v = lane(v, 0).twice();
+        let w = [F8::halves(wx[0][i], wx[1][i]), F8::halves(wx[2][i], wx[3][i])];
+        for r in 0..TAPS {
+            let vr = v.mul(F8::splat(wy[r][i]));
+            let row: &mut [f32; 16] = (&mut block[r * stride..r * stride + TAPS].as_flattened_mut()[..16]).try_into().unwrap();
+            for c in 0..2 {
+                let o = vr.mul_add(w[c], lane(row, c));
+                put(row, c, o);
+            }
+        }
+        return;
+    }
+    for c in 0..groups::<NB>() {
         let v = lane(v, c);
         for r in 0..TAPS {
             let vr = v.mul(F8::splat(wy[r][i]));
@@ -714,7 +731,7 @@ fn diffuse_tile<const NB: usize>(ctx: &Ctx<NB>, x0: usize, y0: usize, w: usize, 
                     let row = &mut out[(py + y) * w + px..][..BLOCK.min(w - px)];
                     for (x, o) in row.iter_mut().enumerate() {
                         let fx = (x as f32 + 0.5) / BLOCK as f32;
-                        for c in 0..NB / 8 {
+                        for c in 0..groups::<NB>() {
                             let v = lane(&l, c).mul_add(F8::splat(1.0 - fx), lane(&r, c).mul_add(F8::splat(fx), lane(o, c)));
                             put(o, c, v);
                         }

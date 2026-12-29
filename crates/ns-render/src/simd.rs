@@ -32,6 +32,26 @@ mod avx {
         pub fn store(self, o: &mut [f32; 8]) {
             unsafe { _mm256_storeu_ps(o.as_mut_ptr(), self.0) }
         }
+        /// Four values, then four zeros.
+        #[inline(always)]
+        pub fn load4(v: &[f32; 4]) -> F8 {
+            unsafe { F8(_mm256_zextps128_ps256(_mm_loadu_ps(v.as_ptr()))) }
+        }
+        /// The lower four lanes.
+        #[inline(always)]
+        pub fn store4(self, o: &mut [f32; 4]) {
+            unsafe { _mm_storeu_ps(o.as_mut_ptr(), _mm256_castps256_ps128(self.0)) }
+        }
+        /// The lower four lanes twice.
+        #[inline(always)]
+        pub fn twice(self) -> F8 {
+            unsafe { F8(_mm256_permute2f128_ps::<0>(self.0, self.0)) }
+        }
+        /// Four times `a`, four times `b`.
+        #[inline(always)]
+        pub fn halves(a: f32, b: f32) -> F8 {
+            unsafe { F8(_mm256_insertf128_ps::<1>(_mm256_castps128_ps256(_mm_set1_ps(a)), _mm_set1_ps(b))) }
+        }
         /// self * b + c, one rounding.
         #[inline(always)]
         pub fn mul_add(self, b: F8, c: F8) -> F8 {
@@ -82,6 +102,18 @@ mod plain {
         pub fn store(self, o: &mut [f32; 8]) {
             *o = self.0
         }
+        pub fn load4(v: &[f32; 4]) -> F8 {
+            F8(from_fn(|i| if i < 4 { v[i] } else { 0.0 }))
+        }
+        pub fn store4(self, o: &mut [f32; 4]) {
+            o.copy_from_slice(&self.0[..4])
+        }
+        pub fn twice(self) -> F8 {
+            F8(from_fn(|i| self.0[i % 4]))
+        }
+        pub fn halves(a: f32, b: f32) -> F8 {
+            F8(from_fn(|i| if i < 4 { a } else { b }))
+        }
         pub fn mul(self, b: F8) -> F8 {
             F8(from_fn(|i| self.0[i] * b.0[i]))
         }
@@ -131,20 +163,26 @@ pub use avx::F8;
 #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma")))]
 pub use plain::F8;
 
-/// Lane group `c` of a band array whose length is a multiple of 8.
+/// Bands per pixel are 4 or a multiple of 8; this is the number of `lane`
+/// groups they take.
+pub const fn groups<const NB: usize>() -> usize {
+    assert!(NB == 4 || NB % 8 == 0);
+    NB.div_ceil(8)
+}
+/// Lane group `c` of a band array.
 #[inline(always)]
 pub fn lane<const NB: usize>(v: &[f32; NB], c: usize) -> F8 {
-    F8::load(v[8 * c..8 * c + 8].try_into().unwrap())
+    if NB == 4 { F8::load4(v[..4].try_into().unwrap()) } else { F8::load(v[8 * c..8 * c + 8].try_into().unwrap()) }
 }
 #[inline(always)]
 pub fn put<const NB: usize>(v: &mut [f32; NB], c: usize, x: F8) {
-    x.store((&mut v[8 * c..8 * c + 8]).try_into().unwrap())
+    if NB == 4 { x.store4((&mut v[..4]).try_into().unwrap()) } else { x.store((&mut v[8 * c..8 * c + 8]).try_into().unwrap()) }
 }
 /// sum_k w[k] v[k], in that order.
 #[inline(always)]
 pub fn blend<const NB: usize, const K: usize>(v: [&[f32; NB]; K], w: [f32; K]) -> [f32; NB] {
     let mut o = [0f32; NB];
-    for c in 0..NB / 8 {
+    for c in 0..groups::<NB>() {
         let mut s = lane(v[0], c).mul(F8::splat(w[0]));
         for k in 1..K {
             s = lane(v[k], c).mul_add(F8::splat(w[k]), s);
@@ -157,7 +195,7 @@ pub fn blend<const NB: usize, const K: usize>(v: [&[f32; NB]; K], w: [f32; K]) -
 #[inline(always)]
 pub fn axpy<const NB: usize>(o: &mut [f32; NB], v: &[f32; NB], k: f32) {
     let k = F8::splat(k);
-    for c in 0..NB / 8 {
+    for c in 0..groups::<NB>() {
         let s = lane(v, c).mul_add(k, lane(o, c));
         put(o, c, s);
     }
@@ -166,7 +204,7 @@ pub fn axpy<const NB: usize>(o: &mut [f32; NB], v: &[f32; NB], k: f32) {
 pub fn scaled<const NB: usize>(v: &[f32; NB], k: f32) -> [f32; NB] {
     let mut o = [0f32; NB];
     let k = F8::splat(k);
-    for c in 0..NB / 8 {
+    for c in 0..groups::<NB>() {
         put(&mut o, c, lane(v, c).mul(k));
     }
     o
@@ -214,7 +252,11 @@ mod tests {
             macro_rules! run {
                 ($m:ident) => {{
                     let (x, y, z) = ($m::F8::load(&a), $m::F8::load(&b), $m::F8::load(&c));
+                    let four = |v: &[f32; 8]| $m::F8::load4(v[..4].try_into().unwrap());
+                    let mut low = [0f32; 4];
+                    x.store4(&mut low);
                     let list = [
+                        four(&a), four(&b).twice(), $m::F8::halves(a[0], b[0]), $m::F8::load4(&low),
                         x.mul(y), x.add(y), x.sub(y), x.div(y), x.min(y), x.max(y), x.mul_add(y, z), x.sqrt(), x.floor(), x.lt(y), x.lt(y).and(y.lt(z)),
                         x.lt(y).select(y, z), x.select(y, z), $m::F8::splat(a[0]),
                     ];
